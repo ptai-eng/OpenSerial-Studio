@@ -1,0 +1,22 @@
+[Unit]
+Description=OpenSerial Studio Bridge (Unified HTTP + WebSocket)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pt
+Group=pt
+SupplementaryGroups=dialout plugdev
+WorkingDirectory=/home/pt/Project/OpenSerial-Studio
+Environment=NODE_ENV=production
+Environment=PATH=/home/pt/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/pt/.local/bin/node /home/pt/Project/OpenSerial-Studio/bridge/cli.ts --no-mcp --ws-host 127.0.0.1 --ws-port 8765 --static-dir /home/pt/Project/OpenSerial-Studio/dist
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

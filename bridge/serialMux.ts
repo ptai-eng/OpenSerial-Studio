@@ -1,5 +1,16 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { WebSocketServer, WebSocket } from 'ws';
 import { VirtualMcuSimulator, type SimulationScenario } from './virtualMcu.ts';
+import { BRIDGE_VERSION } from './version.ts';
+import {
+  isOriginAllowed,
+  isTokenValid,
+  mergeLinuxByIdPorts,
+  readLinuxSerialById,
+  sendJson,
+  serveStatic,
+} from './httpServer.ts';
 import {
   parseSerialPayloadDetailed,
   extractWidgetsFromBatch,
@@ -19,6 +30,16 @@ export interface SerialPortInfo {
   manufacturer?: string;
   serialNumber?: string;
   isVirtual?: boolean;
+  byIdPath?: string;
+  label?: string;
+}
+
+export interface SerialMultiplexerOptions {
+  wsPort?: number;
+  wsHost?: string;
+  staticDir?: string | null;
+  authToken?: string | null;
+  allowedOrigins?: string[];
 }
 
 export interface MultiplexerStatus {
@@ -63,6 +84,7 @@ export class SerialMultiplexer {
   public baudRate = 115200;
   public isVirtual = false;
 
+  private httpServer: Server | null = null;
   private wss: WebSocketServer | null = null;
   private wsClients: Set<WebSocket> = new Set();
   private simulator: VirtualMcuSimulator | null = null;
@@ -89,19 +111,84 @@ export class SerialMultiplexer {
   private minCommandIntervalMs = 20; // max 50 commands/sec to prevent UART FIFO overrun
 
   public wsPort: number;
+  public wsHost: string;
+  public staticDir: string | null;
+  public authToken: string | null;
+  public allowedOrigins: string[];
 
-  constructor(wsPort = 8765) {
-    this.wsPort = wsPort;
+  constructor(portOrOptions: number | SerialMultiplexerOptions = 8765) {
+    if (typeof portOrOptions === 'number') {
+      this.wsPort = portOrOptions;
+      this.wsHost = '127.0.0.1';
+      this.staticDir = null;
+      this.authToken = null;
+      this.allowedOrigins = [];
+    } else {
+      this.wsPort = portOrOptions.wsPort ?? 8765;
+      this.wsHost = portOrOptions.wsHost ?? '127.0.0.1';
+      this.staticDir = portOrOptions.staticDir ?? null;
+      this.authToken = portOrOptions.authToken ?? null;
+      this.allowedOrigins = [...(portOrOptions.allowedOrigins ?? [])];
+    }
+  }
+
+  private async handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const rawPath = (req.url ?? '/').split('?')[0] || '/';
+
+    if (rawPath === '/api/health') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.setHeader('Allow', 'GET, HEAD');
+        sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+        return;
+      }
+      sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          version: BRIDGE_VERSION,
+          status: this.status,
+          activePort: this.activePort,
+          clients: this.wsClients.size,
+        },
+        req.method === 'HEAD',
+      );
+      return;
+    }
+
+    if (this.staticDir) {
+      await serveStatic(req, res, this.staticDir, rawPath);
+      return;
+    }
+
+    sendJson(
+      res,
+      404,
+      {
+        ok: false,
+        error: 'Not Found',
+        hint: 'Pass --static-dir dist to serve the Web UI on this port, or connect via WebSocket on /ws.',
+      },
+      req.method === 'HEAD',
+    );
   }
 
   /**
-   * Starts local WebSocket broadcast server for Web UI clients.
+   * Starts unified HTTP + WebSocket server for Web UI clients and health checks.
    */
   public startServer(): Promise<void> {
     return new Promise((resolve, reject) => {
+      let settled = false;
       try {
-        this.wss = new WebSocketServer({ port: this.wsPort }, () => {
-          resolve();
+        this.wss = new WebSocketServer({ noServer: true });
+        this.httpServer = createServer((req, res) => {
+          this.handleHttpRequest(req, res).catch(() => {
+            if (!res.headersSent) {
+              sendJson(res, 500, { ok: false, error: 'Internal Server Error' });
+            } else {
+              res.destroy();
+            }
+          });
         });
 
         this.wss.on('connection', (ws) => {
@@ -147,11 +234,66 @@ export class SerialMultiplexer {
           });
         });
 
-        this.wss.on('error', (err) => {
-          reject(err);
+        this.httpServer.on('upgrade', (req, socket, head) => {
+          let parsedUrl: URL;
+          try {
+            parsedUrl = new URL(req.url ?? '/', 'http://localhost');
+          } catch {
+            socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+
+          if (parsedUrl.pathname !== '/ws' && parsedUrl.pathname !== '/') {
+            socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+
+          const rawForwardedHost = req.headers['x-forwarded-host'];
+          const forwardedHost = Array.isArray(rawForwardedHost)
+            ? rawForwardedHost.join(',')
+            : rawForwardedHost;
+
+          if (!isOriginAllowed(req.headers.origin, [req.headers.host, forwardedHost], this.allowedOrigins)) {
+            socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+
+          if (!isTokenValid(this.authToken, parsedUrl.searchParams.get('token'), req.headers.authorization)) {
+            socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+
+          this.wss?.handleUpgrade(req, socket, head, (ws) => {
+            this.wss?.emit('connection', ws, req);
+          });
+        });
+
+        this.httpServer.on('error', (err) => {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        });
+
+        this.httpServer.listen(this.wsPort, this.wsHost, () => {
+          const addr = this.httpServer?.address();
+          if (addr && typeof addr === 'object') {
+            this.wsPort = (addr as AddressInfo).port;
+          }
+          if (!settled) {
+            settled = true;
+            resolve();
+          }
         });
       } catch (err) {
-        reject(err);
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
       }
     });
   }
@@ -159,19 +301,39 @@ export class SerialMultiplexer {
   public stopServer(): Promise<void> {
     return new Promise((resolve) => {
       this.disconnect();
-      if (this.wss) {
-        this.wss.close(() => {
-          this.wss = null;
+      for (const client of this.wsClients) {
+        try {
+          client.terminate();
+        } catch {
+          // Ignore close errors during shutdown
+        }
+      }
+      this.wsClients.clear();
+
+      const closeHttp = () => {
+        if (this.httpServer) {
+          const server = this.httpServer;
+          this.httpServer = null;
+          server.close(() => resolve());
+          server.closeAllConnections?.();
+        } else {
           resolve();
-        });
+        }
+      };
+
+      if (this.wss) {
+        const wss = this.wss;
+        this.wss = null;
+        wss.close(() => closeHttp());
       } else {
-        resolve();
+        closeHttp();
       }
     });
   }
 
   /**
-   * Lists available physical COM ports and virtual simulation channels.
+   * Lists available physical COM ports (including stable Linux /dev/serial/by-id symlinks)
+   * and virtual simulation channels.
    */
   public async listPorts(): Promise<SerialPortInfo[]> {
     const ports: SerialPortInfo[] = [
@@ -200,8 +362,11 @@ export class SerialMultiplexer {
       // serialport not available; virtual ports always available
     }
 
-    this.cachedPorts = ports;
-    return ports;
+    const byIdMap = await readLinuxSerialById();
+    const mergedPorts = mergeLinuxByIdPorts(ports, byIdMap);
+
+    this.cachedPorts = mergedPorts;
+    return mergedPorts;
   }
 
   /**

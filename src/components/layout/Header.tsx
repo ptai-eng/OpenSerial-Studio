@@ -11,10 +11,12 @@ import {
   Unlock,
   Lock,
   ChevronDown,
+  RefreshCw,
 } from 'lucide-react';
 import type { ConnectionStatus, TransportMode } from '../../hooks/useWebSerial';
 import { useStudioStore, type SourceMode } from '../../store/useStudioStore';
 import type { DemoPreset } from '../../lib/workspace';
+import { redactBridgeUrl, resolveEffectiveBridgeWsUrl } from '../../lib/bridgeUrl';
 import { cn } from '../../lib/utils';
 
 interface HeaderProps {
@@ -24,6 +26,7 @@ interface HeaderProps {
   bridgeStatus?: any;
   onSelectBridgePort?: (port: string) => void;
   onReleaseBridgePort?: () => void;
+  onRefreshBridgePorts?: () => void;
   onConnect: () => void;
   onDisconnect: () => void;
   onOpenCodeGen: () => void;
@@ -52,6 +55,7 @@ export const Header: React.FC<HeaderProps> = ({
   bridgeStatus,
   onSelectBridgePort,
   onReleaseBridgePort,
+  onRefreshBridgePorts,
   onConnect,
   onDisconnect,
   onOpenCodeGen,
@@ -69,6 +73,12 @@ export const Header: React.FC<HeaderProps> = ({
   const setSourceMode = useStudioStore((s) => s.setSourceMode);
   const demoPreset = useStudioStore((s) => s.demoPreset);
   const setActiveTab = useStudioStore((s) => s.setActiveTab);
+  const bridgeWsUrl = useStudioStore((s) => s.bridgeWsUrl);
+
+  const effectiveBridgeUrl = redactBridgeUrl(
+    resolveEffectiveBridgeWsUrl(bridgeWsUrl, typeof window !== 'undefined' ? window.location : null)
+  );
+  const shortVersion = `v${__APP_VERSION__.split('.').slice(0, 2).join('.')}`;
 
   const handleSourceChange = (mode: SourceMode) => {
     setSourceMode(mode);
@@ -102,7 +112,9 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-baseline gap-1.5">
           <span className="font-semibold text-sm text-zinc-100 tracking-tight">OpenSerial</span>
           <span className="text-xs text-zinc-500 font-mono">Studio</span>
-          <span className="text-[10px] font-mono text-zinc-600 ml-1">v3.2</span>
+          <span className="text-[10px] font-mono text-zinc-600 ml-1" title={`v${__APP_VERSION__}`}>
+            {shortVersion}
+          </span>
         </div>
       </div>
 
@@ -118,7 +130,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? 'bg-zinc-800 text-zinc-100 font-medium'
                 : 'text-zinc-400 hover:text-zinc-200'
             )}
-            title="Direct Browser Web Serial (Chrome/Edge)"
+            title="Direct Browser Web Serial — USB ports plugged into THIS computer (Chrome/Edge)"
           >
             <Plug className="w-3.5 h-3.5 text-cyan-400" />
             <span>USB</span>
@@ -133,7 +145,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? 'bg-zinc-800 text-zinc-100 font-medium'
                 : 'text-zinc-400 hover:text-zinc-200'
             )}
-            title="Local WebSocket Bridge Daemon + MCP AI Agent (ws://127.0.0.1:8765)"
+            title={`WebSocket Bridge — USB ports plugged into the Bridge host (${effectiveBridgeUrl})`}
           >
             <Radio className="w-3.5 h-3.5 text-cyan-400" />
             <span>Bridge</span>
@@ -175,12 +187,19 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Bridge Port Dropdown & Flash Release */}
         {sourceMode === 'bridge' && (status === 'connected' || status === 'released_for_flash') && (
-          <div className="flex items-center gap-1.5 bg-[#111113] border border-white/[0.08] rounded-lg p-0.5">
+          <div className="flex items-center gap-1 bg-[#111113] border border-white/[0.08] rounded-lg p-0.5">
             <select
-              value={bridgeStatus?.activePort || 'sim://dsp_harmonics'}
-              onChange={(e) => onSelectBridgePort?.(e.target.value)}
-              className="bg-transparent text-zinc-200 text-xs px-2 py-1 font-mono focus:outline-none"
+              value={bridgeStatus?.activePort || ''}
+              onChange={(e) => {
+                if (e.target.value) onSelectBridgePort?.(e.target.value);
+              }}
+              className="bg-transparent text-zinc-200 text-xs px-2 py-1 font-mono focus:outline-none max-w-[220px]"
             >
+              {!bridgeStatus?.activePort && (
+                <option value="" disabled className="bg-zinc-900 text-zinc-500">
+                  Select bridge port...
+                </option>
+              )}
               {(bridgeStatus?.availablePorts?.length
                 ? bridgeStatus.availablePorts
                 : [
@@ -190,11 +209,22 @@ export const Header: React.FC<HeaderProps> = ({
                     { path: 'sim://raymarcher_gpu' },
                   ]
               ).map((p: any) => (
-                <option key={p.path} value={p.path} className="bg-zinc-900">
-                  {p.path}
+                <option key={p.path} value={p.path} title={p.path} className="bg-zinc-900">
+                  {p.label || p.path}
                 </option>
               ))}
             </select>
+
+            {onRefreshBridgePorts && (
+              <button
+                type="button"
+                onClick={onRefreshBridgePorts}
+                className="p-1 text-zinc-400 hover:text-cyan-400 rounded transition-colors"
+                title="Refresh serial ports on Bridge host"
+              >
+                <RefreshCw className="w-3 h-3" />
+              </button>
+            )}
 
             <button
               type="button"
@@ -205,8 +235,9 @@ export const Header: React.FC<HeaderProps> = ({
                   onReleaseBridgePort?.();
                 }
               }}
+              disabled={!bridgeStatus?.activePort && status !== 'released_for_flash'}
               className={cn(
-                'flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors',
+                'flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors disabled:opacity-40',
                 status === 'released_for_flash'
                   ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                   : 'text-zinc-400 hover:text-zinc-200'

@@ -1,12 +1,12 @@
 import React, { useRef, useEffect } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import type { TerminalLogItem } from '../../components/widgets/TerminalLog';
+import type { TerminalLogEntry } from '../../components/widgets/TerminalLog';
 import { highlightMatches, formatLogTimestamp } from './logFilter';
 import { toHexString } from '../../lib/parser';
 import { cn } from '../../lib/utils';
 
 interface LogListProps {
-  items: TerminalLogItem[];
+  items: TerminalLogEntry[];
   searchQuery: string;
   isRegex: boolean;
   isCaseSensitive: boolean;

@@ -1,6 +1,6 @@
 ﻿export interface ControlSpec {
   id: string;
-  type: 'button' | 'slider';
+  type: 'button' | 'slider' | 'toggle' | 'numeric';
 }
 
 export type CodegenPlatform = 'arduino' | 'plotter' | 'stm32' | 'micropython';

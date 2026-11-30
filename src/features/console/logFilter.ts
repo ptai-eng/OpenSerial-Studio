@@ -1,4 +1,4 @@
-import type { TerminalLogItem } from '../../components/widgets/TerminalLog';
+import type { TerminalLogEntry } from '../../components/widgets/TerminalLog.tsx';
 
 export type StreamFilter = 'all' | 'rx' | 'tx' | 'mcp';
 
@@ -29,10 +29,10 @@ export function compileSafeRegex(pattern: string, isCaseSensitive: boolean): Reg
 /**
  * Evaluates whether a log item matches the stream filter
  */
-export function matchesStream(item: TerminalLogItem, stream: StreamFilter): boolean {
+export function matchesStream(item: TerminalLogEntry, stream: StreamFilter): boolean {
   if (stream === 'all') return true;
   if (stream === 'rx') return !item.isTx && !item.isMcpTx;
-  if (stream === 'tx') return item.isTx && !item.isMcpTx;
+  if (stream === 'tx') return Boolean(item.isTx) && !item.isMcpTx;
   if (stream === 'mcp') return Boolean(item.isMcpTx);
   return true;
 }
@@ -40,7 +40,7 @@ export function matchesStream(item: TerminalLogItem, stream: StreamFilter): bool
 /**
  * Evaluates whether a log item matches the query, regex, and stream options
  */
-export function matchesLogFilter(item: TerminalLogItem, options: LogFilterOptions): boolean {
+export function matchesLogFilter(item: TerminalLogEntry, options: LogFilterOptions): boolean {
   if (!matchesStream(item, options.stream)) {
     return false;
   }
@@ -66,10 +66,10 @@ export function matchesLogFilter(item: TerminalLogItem, options: LogFilterOption
  * Filters an array of logs and returns both the matching items and their indices
  */
 export function filterLogs(
-  logs: TerminalLogItem[],
+  logs: TerminalLogEntry[],
   options: LogFilterOptions
-): { filtered: TerminalLogItem[]; indices: number[] } {
-  const filtered: TerminalLogItem[] = [];
+): { filtered: TerminalLogEntry[]; indices: number[] } {
+  const filtered: TerminalLogEntry[] = [];
   const indices: number[] = [];
 
   for (let i = 0; i < logs.length; i++) {

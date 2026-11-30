@@ -1,4 +1,5 @@
 import { SerialMultiplexer } from './serialMux.ts';
+import { BRIDGE_VERSION } from './version.ts';
 import {
   generateArduinoCode,
   generateArduinoPlotterCode,
@@ -309,7 +310,7 @@ export class OpenSerialMcpServer {
           },
           serverInfo: {
             name: 'openserial-mcp',
-            version: '3.2.0',
+            version: BRIDGE_VERSION,
           },
         },
       };

@@ -1,6 +1,11 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { parseHexInput, toHexString } from '../lib/parser';
 import { StatefulBinaryDemuxer } from '../lib/framebuffer';
+import {
+  appendBridgeToken,
+  describeBridgeConnectionError,
+  resolveEffectiveBridgeWsUrl,
+} from '../lib/bridgeUrl';
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'released_for_flash' | 'error';
 export type TransportMode = 'usb' | 'bridge';
@@ -11,6 +16,7 @@ export interface SerialConnectionOptions {
   stopBits?: 1 | 2;
   parity?: 'none' | 'even' | 'odd';
   wsUrl?: string;
+  wsToken?: string;
 }
 
 export function useWebSerial() {
@@ -33,15 +39,23 @@ export function useWebSerial() {
     onRawData?: (chunk: Uint8Array) => void;
   }>({});
 
-  const connectBridge = useCallback((wsUrl = 'ws://127.0.0.1:8765') => {
+  const connectBridge = useCallback((customWsUrl?: string, wsToken?: string) => {
     setStatus('connecting');
     setError(null);
 
+    const loc = typeof window !== 'undefined' ? window.location : null;
+    const baseUrl = resolveEffectiveBridgeWsUrl(customWsUrl, loc);
+    const fullUrl = appendBridgeToken(baseUrl, wsToken);
+    const pageProtocol = loc?.protocol;
+    const hasToken = Boolean(wsToken?.trim());
+
+    let didOpen = false;
     try {
-      const socket = new WebSocket(wsUrl);
+      const socket = new WebSocket(fullUrl);
       wsRef.current = socket;
 
       socket.onopen = () => {
+        didOpen = true;
         setStatus('connected');
         setError(null);
       };
@@ -70,11 +84,14 @@ export function useWebSerial() {
             if (isMcp && bridgeCallbacksRef.current.onData) {
               bridgeCallbacksRef.current.onData(msg.text, true);
             }
+          } else if (msg.type === 'ports_list' && Array.isArray(msg.ports)) {
+            setBridgeStatus((prev: any) => ({ ...(prev ?? {}), availablePorts: msg.ports }));
           } else if (msg.type === 'status') {
             setBridgeStatus(msg.data);
             if (msg.data?.status === 'released_for_flash') {
               setStatus('released_for_flash');
-            } else if (msg.data?.status === 'connected') {
+            } else if (msg.data?.status === 'connected' || msg.data?.status === 'disconnected') {
+              // Keep WS connected even while no physical/sim port is active (idle homelab mode)
               setStatus('connected');
             }
           }
@@ -85,16 +102,26 @@ export function useWebSerial() {
 
       socket.onerror = () => {
         setStatus('error');
-        setError('Cannot connect to Bridge daemon at ' + wsUrl + '. Make sure "npm run bridge" is running.');
+        setError(describeBridgeConnectionError(baseUrl, pageProtocol, hasToken));
       };
 
       socket.onclose = () => {
-        setStatus((prev) => (prev === 'connected' ? 'disconnected' : prev));
+        if (!didOpen) {
+          setStatus('error');
+          setError(describeBridgeConnectionError(baseUrl, pageProtocol, hasToken));
+        } else {
+          setStatus((prev) => (prev === 'connected' || prev === 'released_for_flash' ? 'disconnected' : prev));
+        }
         wsRef.current = null;
       };
     } catch (err: any) {
       setStatus('error');
-      setError(err?.message || 'WebSocket connection error');
+      const rawMsg = err?.message || '';
+      if (rawMsg.toLowerCase().includes('insecure') || rawMsg.toLowerCase().includes('security')) {
+        setError(describeBridgeConnectionError(baseUrl, pageProtocol, hasToken));
+      } else {
+        setError(rawMsg || describeBridgeConnectionError(baseUrl, pageProtocol, hasToken));
+      }
     }
   }, []);
 
@@ -129,7 +156,7 @@ export function useWebSerial() {
 
   const connect = useCallback(async (baudRate = 115200, options?: SerialConnectionOptions) => {
     if (transportMode === 'bridge') {
-      connectBridge(options?.wsUrl ?? 'ws://127.0.0.1:8765');
+      connectBridge(options?.wsUrl, options?.wsToken);
     } else {
       await connectUsb(baudRate, options);
     }
@@ -238,6 +265,12 @@ export function useWebSerial() {
     }
   }, []);
 
+  const refreshBridgePorts = useCallback(() => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'list_ports' }));
+    }
+  }, []);
+
   const write = useCallback(async (data: string) => {
     if (transportMode === 'bridge') {
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -330,7 +363,9 @@ export function useWebSerial() {
     bridgeStatus,
     selectBridgePort,
     releaseBridgePort,
+    refreshBridgePorts,
     error,
+    clearError: () => setError(null),
     connect,
     disconnect,
     write,

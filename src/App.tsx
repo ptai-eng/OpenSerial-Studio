@@ -1,4 +1,5 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { AlertTriangle, Radio, X } from 'lucide-react';
 import { Header } from './components/layout/Header';
 import { TabRail } from './components/shell/TabRail';
 import { StatusBar } from './components/shell/StatusBar';
@@ -30,7 +31,8 @@ import {
   raymarchPixel,
   type PixelData,
 } from './lib/framebuffer';
-import type { TerminalLogItem } from './components/widgets/TerminalLog';
+import type { TerminalLogEntry } from './components/widgets/TerminalLog';
+import { getBrowserContextWarnings } from './lib/bridgeUrl';
 import { cn } from './lib/utils';
 
 export type { DemoPreset };
@@ -45,12 +47,14 @@ function App() {
     bridgeStatus,
     selectBridgePort,
     releaseBridgePort,
+    refreshBridgePorts,
     connect,
     disconnect,
     readLoop,
     write,
     writeBytes,
     error,
+    clearError,
   } = useWebSerial();
 
   const { isRecording, startRecording, stopRecording, clearLog, exportCSV, logData, logCount } =
@@ -59,10 +63,15 @@ function App() {
   // Zustand Studio Store Selectors & Actions
   const activeTab = useStudioStore((s) => s.activeTab);
   const setActiveTab = useStudioStore((s) => s.setActiveTab);
+  const sourceMode = useStudioStore((s) => s.sourceMode);
+  const setSourceMode = useStudioStore((s) => s.setSourceMode);
   const baudRate = useStudioStore((s) => s.baudRate);
   const setBaudRate = useStudioStore((s) => s.setBaudRate);
   const bufferSize = useStudioStore((s) => s.bufferSize);
   const setBufferSize = useStudioStore((s) => s.setBufferSize);
+  const bridgeWsUrl = useStudioStore((s) => s.bridgeWsUrl);
+  const bridgeToken = useStudioStore((s) => s.bridgeToken);
+  const setBridgeConfig = useStudioStore((s) => s.setBridgeConfig);
   const controls = useStudioStore((s) => s.controls);
   const setControls = useStudioStore((s) => s.setControls);
   const widgetPrefs = useStudioStore((s) => s.widgetPrefs);
@@ -97,18 +106,24 @@ function App() {
 
   // Demo simulation state
   const [isDemoMode, setIsDemoMode] = useState(false);
+  const [dismissedContextWarning, setDismissedContextWarning] = useState(false);
+  const contextWarnings = useMemo(() => getBrowserContextWarnings(), []);
+  const activeContextWarning =
+    sourceMode === 'usb' && !isDemoMode && !dismissedContextWarning
+      ? contextWarnings[0] ?? null
+      : null;
   const demoIntervalRef = useRef<number | null>(null);
   const demoCamRotRef = useRef<{ x: number; y: number; light: number }>({ x: 18, y: 45, light: 1.0 });
 
   // Fast Buffering Queues between 50ms UI frames
-  const logsBuffer = useRef<TerminalLogItem[]>([]);
+  const logsBuffer = useRef<TerminalLogEntry[]>([]);
   const payloadQueueRef = useRef<ParsedTelemetryFrame[]>([]);
   const latestRawChunkRef = useRef<Uint8Array | null>(null);
   const binaryDemuxerRef = useRef<StatefulBinaryDemuxer>(new StatefulBinaryDemuxer());
   const incomingPixelsBufferRef = useRef<PixelData[]>([]);
   const [incomingPixelsBatch, setIncomingPixelsBatch] = useState<PixelData[]>([]);
   const [hasPixels, setHasPixels] = useState(false);
-  const [logs, setLogs] = useState<TerminalLogItem[]>([]);
+  const [logs, setLogs] = useState<TerminalLogEntry[]>([]);
 
   const handleRawChunk = useCallback((chunk: Uint8Array) => {
     latestRawChunkRef.current = chunk;
@@ -123,7 +138,7 @@ function App() {
 
   const handleData = useCallback(
     (data: string, sampleTimestamp?: number, rawBytes?: Uint8Array, isMcpTx = false) => {
-      const entry: TerminalLogItem = {
+      const entry: TerminalLogEntry = {
         text: data,
         isTx: isMcpTx,
         isMcpTx,
@@ -393,7 +408,7 @@ function App() {
 
   const handleWrite = (data: string) => {
     const cleanEcho = data.replace(/\r?\n$/, '');
-    const entry: TerminalLogItem = {
+    const entry: TerminalLogEntry = {
       text: `> ${cleanEcho}`,
       isTx: true,
       rawBytes: new TextEncoder().encode(data),
@@ -417,7 +432,7 @@ function App() {
   };
 
   const handleWriteBytes = (bytes: Uint8Array, displayHex: string) => {
-    const entry: TerminalLogItem = {
+    const entry: TerminalLogEntry = {
       text: `> [HEX] ${displayHex}`,
       isTx: true,
       rawBytes: bytes,
@@ -471,7 +486,8 @@ function App() {
         bridgeStatus={bridgeStatus}
         onSelectBridgePort={(port) => selectBridgePort(port, baudRate)}
         onReleaseBridgePort={releaseBridgePort}
-        onConnect={() => connect(baudRate)}
+        onRefreshBridgePorts={refreshBridgePorts}
+        onConnect={() => connect(baudRate, { wsUrl: bridgeWsUrl, wsToken: bridgeToken })}
         onDisconnect={disconnect}
         onOpenCodeGen={() => openCodeGen(true)}
         onOpenSettings={() => openSettings(true)}
@@ -487,6 +503,58 @@ function App() {
 
       {/* 2. Sub-Header Tab Rail (44px) */}
       <TabRail />
+
+      {/* Non-intrusive browser context notice for USB mode (HTTP / non-Chromium) */}
+      {activeContextWarning && (
+        <div className="bg-amber-950/40 border-b border-amber-500/25 px-4 py-2 flex items-center justify-between gap-3 text-xs text-amber-200 z-20">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="font-semibold shrink-0">{activeContextWarning.title}:</span>
+            <span className="text-amber-200/85 truncate">{activeContextWarning.message}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSourceMode('bridge');
+                setTransportMode('bridge');
+              }}
+              className="flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 font-medium transition-colors"
+            >
+              <Radio className="w-3 h-3" />
+              Switch to Bridge
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedContextWarning(true)}
+              aria-label="Dismiss notice"
+              className="text-amber-300/70 hover:text-amber-100 p-0.5"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Actionable connection error banner */}
+      {error && (
+        <div className="bg-red-950/50 border-b border-red-500/30 px-4 py-2 flex items-center justify-between gap-3 text-xs text-red-200 z-20">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+            <span className="font-mono truncate" title={error}>
+              {error}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={clearError}
+            aria-label="Dismiss error"
+            className="text-red-300/70 hover:text-red-100 p-0.5 shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* 3. Main Workspace & Collapsible Inspector */}
       <div className="flex-1 flex overflow-hidden relative">
@@ -565,6 +633,9 @@ function App() {
         onSaveBaudRate={setBaudRate}
         currentBufferSize={bufferSize}
         onSaveBufferSize={setBufferSize}
+        currentBridgeWsUrl={bridgeWsUrl}
+        currentBridgeToken={bridgeToken}
+        onSaveBridgeConfig={setBridgeConfig}
         onExportProfile={handleExportProfile}
         onImportProfile={handleImportProfile}
       />

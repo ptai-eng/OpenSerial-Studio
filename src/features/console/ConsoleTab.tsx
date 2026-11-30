@@ -19,6 +19,7 @@ import {
   compileSafeRegex,
 } from './logFilter';
 import { parseHexInput, toHexString } from '../../lib/parser';
+import { copyTextToClipboard } from '../../lib/clipboard';
 import { useStudioStore } from '../../store/useStudioStore';
 import type { TerminalLogItem, TerminalLogEntry } from '../../components/widgets/TerminalLog';
 import { cn } from '../../lib/utils';
@@ -104,7 +105,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   // Filter logs based on query and stream
   const { filteredLogs, matchingIndices } = useMemo(() => {
     // Normalize string items to entry items
-    const normalized: TerminalLogItem[] = allLogs.map((l) =>
+    const normalized: TerminalLogEntry[] = allLogs.map((l) =>
       typeof l === 'string' ? ({ text: l } as TerminalLogEntry) : l
     );
 
@@ -123,9 +124,10 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         : null;
 
       for (let i = 0; i < filtered.length; i++) {
-        const text = isHexView && filtered[i].rawBytes
-          ? toHexString(filtered[i].rawBytes)
-          : filtered[i].text;
+        const entry = filtered[i];
+        const text = isHexView && entry.rawBytes
+          ? toHexString(entry.rawBytes)
+          : entry.text;
 
         if (rx) {
           if (rx.test(text)) matchRowIndices.push(i);
@@ -174,9 +176,11 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
     const text = filteredLogs
       .map((item) => (isHexView && item.rawBytes ? toHexString(item.rawBytes) : item.text))
       .join('\n');
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
   };
 
   // Export visible logs as .log file

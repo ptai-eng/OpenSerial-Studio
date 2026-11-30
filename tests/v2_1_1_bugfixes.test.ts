@@ -131,6 +131,7 @@ describe('OpenSerial Studio v2.1.1 — Hardware Bugfixes & Timing Metrology', ()
   describe('Fix 6: Sampling Timebase Estimation and Jitter Warning in DSP', () => {
     it('computes low jitter (< 5%) on a steady periodic sample stream', () => {
       const steadyData = Array.from({ length: 40 }, (_, i) => ({
+        time: '',
         timestamp: 1000 + i * 25, // Exactly 40 Hz (25ms step)
         value: Math.sin((2 * Math.PI * 4 * i * 25) / 1000),
       }));
@@ -146,10 +147,10 @@ describe('OpenSerial Studio v2.1.1 — Hardware Bugfixes & Timing Metrology', ()
     it('detects high jitter (> 20%) on irregular or bursty serial packet arrivals', () => {
       // Simulate erratic USB packet delivery (alternating 5ms and 45ms intervals)
       let t = 1000;
-      const jitteryData = [{ timestamp: t, value: 1.0 }];
+      const jitteryData = [{ time: '', timestamp: t, value: 1.0 }];
       for (let i = 1; i <= 20; i++) {
         t += i % 2 === 0 ? 5 : 45;
-        jitteryData.push({ timestamp: t, value: Math.sin(i) });
+        jitteryData.push({ time: '', timestamp: t, value: Math.sin(i) });
       }
 
       const timing = estimateSamplingTiming(jitteryData);

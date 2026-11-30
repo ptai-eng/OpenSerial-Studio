@@ -1,4 +1,4 @@
-import type { DataPoint } from './parser';
+import type { DataPoint } from './parser.ts';
 
 export type WindowFunctionType = 'hann' | 'hamming' | 'rectangular';
 export type PeakInterpolationMethod = 'lagrange_linear' | 'gaussian_log';

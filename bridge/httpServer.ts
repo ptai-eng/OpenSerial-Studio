@@ -1,0 +1,295 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createReadStream } from 'node:fs';
+import { readdir, realpath, stat } from 'node:fs/promises';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import path from 'node:path';
+
+/**
+ * HTTP helpers for the unified single-port Bridge (static dist/ + /api + WS upgrade guards).
+ * Everything here is either pure or touches only the filesystem, so it is unit-testable
+ * without opening sockets.
+ */
+
+export const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.wasm': 'application/wasm',
+  '.txt': 'text/plain; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+};
+
+/** Files that must always be revalidated so PWA clients pick up new deployments. */
+const NO_CACHE_FILES = new Set(['index.html', 'sw.js', 'registerSW.js', 'manifest.webmanifest']);
+
+export type StaticPathResult =
+  | { kind: 'ok'; filePath: string; relPath: string }
+  | { kind: 'forbidden' }
+  | { kind: 'bad_request' };
+
+/**
+ * Maps a URL pathname onto a file inside rootDir, rejecting anything that escapes the root
+ * (`..%2f`, encoded backslashes, NUL bytes).
+ */
+export function resolveStaticPath(rootDir: string, urlPathname: string): StaticPathResult {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(urlPathname);
+  } catch {
+    return { kind: 'bad_request' };
+  }
+  if (decoded.includes('\0')) return { kind: 'forbidden' };
+
+  const root = path.resolve(rootDir);
+  const slashNormalized = decoded.replace(/\\/g, '/');
+  const normalized = slashNormalized.startsWith('/') ? slashNormalized : `/${slashNormalized}`;
+  const target = path.resolve(root, `.${normalized}`);
+
+  if (target !== root && !target.startsWith(root + path.sep)) {
+    return { kind: 'forbidden' };
+  }
+
+  const relPath = path.relative(root, target).split(path.sep).join('/');
+  return { kind: 'ok', filePath: target, relPath };
+}
+
+export function cacheControlFor(relPath: string): string {
+  const base = relPath.split('/').pop() ?? '';
+  if (NO_CACHE_FILES.has(base) || base.endsWith('.html')) return 'no-cache';
+  if (relPath.startsWith('assets/')) return 'public, max-age=31536000, immutable';
+  return 'public, max-age=3600';
+}
+
+export function contentTypeFor(filePath: string): string {
+  return MIME_TYPES[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream';
+}
+
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+/**
+ * Cross-Site WebSocket Hijacking guard. Browsers always send `Origin` on WS upgrades,
+ * so a page on an arbitrary website cannot drive the serial port unless it is:
+ *  - same-origin with the Bridge (Origin host == Host / X-Forwarded-Host),
+ *  - a loopback dev origin (Vite on localhost), or
+ *  - explicitly allow-listed via --allow-origin.
+ * Requests without an Origin header come from non-browser clients (Node, CLI) and are allowed.
+ */
+export function isOriginAllowed(
+  originHeader: string | undefined,
+  hostHeaders: Array<string | undefined>,
+  allowedOrigins: readonly string[] = [],
+): boolean {
+  if (originHeader === undefined || originHeader === '') return true;
+
+  let origin: URL;
+  try {
+    origin = new URL(originHeader);
+  } catch {
+    return false;
+  }
+  if (origin.protocol !== 'http:' && origin.protocol !== 'https:') return false;
+
+  const normalizedAllow = allowedOrigins.map((o) => o.trim().replace(/\/+$/, '').toLowerCase());
+  if (normalizedAllow.includes(origin.origin.toLowerCase())) return true;
+
+  const originHost = origin.host.toLowerCase();
+  const defaultPort = origin.protocol === 'https:' ? ':443' : ':80';
+  const originHostWithDefaultPort = origin.port ? originHost : `${originHost}${defaultPort}`;
+  for (const host of hostHeaders) {
+    if (!host) continue;
+    for (const candidate of host.split(',')) {
+      const normalized = candidate.trim().toLowerCase();
+      if (normalized === originHost || normalized === originHostWithDefaultPort) return true;
+    }
+  }
+
+  return LOOPBACK_HOSTNAMES.has(origin.hostname.toLowerCase());
+}
+
+function digest(value: string): Buffer {
+  return createHash('sha256').update(value, 'utf8').digest();
+}
+
+/** Constant-time token check against `?token=` or `Authorization: Bearer <token>`. */
+export function isTokenValid(
+  expectedToken: string | null | undefined,
+  queryToken: string | null,
+  authorizationHeader: string | undefined,
+): boolean {
+  if (!expectedToken) return true;
+  let candidate = queryToken ?? '';
+  if (!candidate && authorizationHeader?.toLowerCase().startsWith('bearer ')) {
+    candidate = authorizationHeader.slice(7).trim();
+  }
+  if (!candidate) return false;
+  return timingSafeEqual(digest(candidate), digest(expectedToken));
+}
+
+/** Pure helper: map resolved device node (/dev/ttyUSB0) -> stable by-id symlink path. */
+export function buildSerialByIdMap(
+  entries: ReadonlyArray<{ linkPath: string; targetPath: string }>,
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const { linkPath, targetPath } of entries) {
+    if (!map.has(targetPath)) map.set(targetPath, linkPath);
+  }
+  return map;
+}
+
+export interface LinuxSerialPortEntry {
+  path: string;
+  manufacturer?: string;
+  serialNumber?: string;
+  isVirtual?: boolean;
+  byIdPath?: string;
+  label?: string;
+}
+
+/**
+ * Pure helper: upgrades Linux /dev/ttyUSB* / /dev/ttyACM* entries to stable
+ * /dev/serial/by-id/* symlinks while keeping a compact human-readable label.
+ */
+export function mergeLinuxByIdPorts(
+  ports: readonly LinuxSerialPortEntry[],
+  byIdMap: ReadonlyMap<string, string>,
+): LinuxSerialPortEntry[] {
+  if (byIdMap.size === 0) return [...ports];
+
+  const matchedTargets = new Set<string>();
+  const result: LinuxSerialPortEntry[] = ports.map((port) => {
+    if (port.isVirtual) return port;
+    const byId = byIdMap.get(port.path);
+    if (!byId) return port;
+    matchedTargets.add(port.path);
+    const shortDev = path.posix.basename(port.path);
+    const shortById = path.posix.basename(byId);
+    return {
+      ...port,
+      path: byId,
+      byIdPath: byId,
+      label: `${shortDev} · ${shortById}`,
+    };
+  });
+
+  for (const [targetPath, linkPath] of byIdMap.entries()) {
+    if (matchedTargets.has(targetPath)) continue;
+    const shortDev = path.posix.basename(targetPath);
+    const shortById = path.posix.basename(linkPath);
+    result.push({
+      path: linkPath,
+      byIdPath: linkPath,
+      label: `${shortDev} · ${shortById}`,
+      isVirtual: false,
+    });
+  }
+
+  return result;
+}
+
+/** Reads /dev/serial/by-id on Linux. Returns an empty map elsewhere or when no device is plugged in. */
+export async function readLinuxSerialById(dir = '/dev/serial/by-id'): Promise<Map<string, string>> {
+  if (process.platform !== 'linux') return new Map();
+  try {
+    const names = await readdir(dir);
+    const entries: Array<{ linkPath: string; targetPath: string }> = [];
+    for (const name of names) {
+      const linkPath = path.posix.join(dir, name);
+      try {
+        entries.push({ linkPath, targetPath: await realpath(linkPath) });
+      } catch {
+        // Dangling symlink (device unplugged mid-scan)
+      }
+    }
+    return buildSerialByIdMap(entries);
+  } catch {
+    return new Map();
+  }
+}
+
+function sendPlain(res: ServerResponse, statusCode: number, body: string): void {
+  res.writeHead(statusCode, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(body);
+}
+
+export function sendJson(res: ServerResponse, statusCode: number, payload: unknown, headOnly = false): void {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(headOnly ? undefined : body);
+}
+
+async function statFile(filePath: string): Promise<{ size: number } | null> {
+  try {
+    const s = await stat(filePath);
+    return s.isFile() ? { size: s.size } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Serves a built SPA (dist/) with path-traversal protection, correct MIME types,
+ * PWA-safe cache headers and SPA fallback for extensionless routes.
+ */
+export async function serveStatic(req: IncomingMessage, res: ServerResponse, rootDir: string, pathname: string): Promise<void> {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD');
+    sendPlain(res, 405, 'Method Not Allowed');
+    return;
+  }
+
+  const resolved = resolveStaticPath(rootDir, pathname === '/' ? '/index.html' : pathname);
+  if (resolved.kind === 'bad_request') return sendPlain(res, 400, 'Bad Request');
+  if (resolved.kind === 'forbidden') return sendPlain(res, 403, 'Forbidden');
+
+  let filePath = resolved.filePath;
+  let relPath = resolved.relPath;
+  let info = await statFile(filePath);
+
+  if (!info && path.extname(filePath) === '') {
+    // SPA fallback: client-side route such as /workspace/foo
+    filePath = path.join(path.resolve(rootDir), 'index.html');
+    relPath = 'index.html';
+    info = await statFile(filePath);
+  }
+
+  if (!info) return sendPlain(res, 404, 'Not Found');
+
+  res.writeHead(200, {
+    'Content-Type': contentTypeFor(filePath),
+    'Content-Length': info.size,
+    'Cache-Control': cacheControlFor(relPath),
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+  });
+
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+
+  const stream = createReadStream(filePath);
+  stream.on('error', () => res.destroy());
+  stream.pipe(res);
+}

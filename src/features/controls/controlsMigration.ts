@@ -1,4 +1,4 @@
-import type { ControlConfig, WorkspaceTab } from '../../lib/workspace';
+import type { ControlConfig, WorkspaceTab } from '../../lib/workspace.ts';
 
 const VALID_TABS = new Set<WorkspaceTab>(['telemetry', 'framebuffer', 'console', 'controls']);
 
@@ -17,7 +17,7 @@ export function migrateControlConfig(raw: Partial<ControlConfig>): ControlConfig
 
   let pinTo: WorkspaceTab[] = [];
   if (Array.isArray(raw.pinTo)) {
-    pinTo = raw.pinTo.filter((t): t is WorkspaceTab => VALID_TABS.has(t as WorkspaceTab));
+    pinTo = raw.pinTo.filter((t: unknown): t is WorkspaceTab => VALID_TABS.has(t as WorkspaceTab));
   }
   if (pinTo.length === 0) {
     pinTo = ['controls'];

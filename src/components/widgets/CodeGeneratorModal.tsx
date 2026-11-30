@@ -8,6 +8,7 @@ import {
   type ControlSpec,
   type CodegenPlatform,
 } from '../../lib/codegen';
+import { copyTextToClipboard } from '../../lib/clipboard';
 
 interface CodeGeneratorModalProps {
   isOpen: boolean;
@@ -65,10 +66,12 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
 
   const currentPlatform = PLATFORM_TABS.find((t) => t.id === activeTab)!;
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    const ok = await copyTextToClipboard(code);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
   };
 
   const handleDownload = () => {
@@ -91,7 +94,9 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
           <div className="flex items-center gap-2.5">
             <Code2 className="w-5 h-5 text-accent-blue" />
             <div>
-              <h2 className="text-lg font-bold text-zinc-100">Auto Firmware Code Generator v3.2</h2>
+              <h2 className="text-lg font-bold text-zinc-100">
+                Auto Firmware Code Generator v{__APP_VERSION__.split('.').slice(0, 2).join('.')}
+              </h2>
               <p className="text-xs text-zinc-400">{currentPlatform.subtitle}</p>
             </div>
           </div>

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useStudioStore } from '../../store/useStudioStore';
+import { redactBridgeUrl, resolveEffectiveBridgeWsUrl } from '../../lib/bridgeUrl';
 import { cn } from '../../lib/utils';
 
 export const StatusBar: React.FC = () => {
@@ -7,6 +8,7 @@ export const StatusBar: React.FC = () => {
   const sourceMode = useStudioStore((s) => s.sourceMode);
   const demoPreset = useStudioStore((s) => s.demoPreset);
   const baudRate = useStudioStore((s) => s.baudRate);
+  const bridgeWsUrl = useStudioStore((s) => s.bridgeWsUrl);
   const activeProtocol = useStudioStore((s) => s.activeProtocol);
   const bridgeStatus = useStudioStore((s) => s.bridgeStatus);
   const lastRxLine = useStudioStore((s) => s.lastRxLine);
@@ -24,13 +26,16 @@ export const StatusBar: React.FC = () => {
   }, [rateMeter]);
 
   const kbPerSec = (rates.bytesPerSec / 1024).toFixed(1);
+  const effectiveBridgeUrl = redactBridgeUrl(
+    resolveEffectiveBridgeWsUrl(bridgeWsUrl, typeof window !== 'undefined' ? window.location : null)
+  );
 
   // Compute active port or source label
   let sourceLabel = 'No Port';
   if (sourceMode === 'demo') {
     sourceLabel = `demo://${demoPreset}`;
   } else if (sourceMode === 'bridge') {
-    sourceLabel = bridgeStatus?.activePort || 'ws://127.0.0.1:8765';
+    sourceLabel = bridgeStatus?.activePort || effectiveBridgeUrl;
   } else if (status === 'connected') {
     sourceLabel = 'USB CDC';
   }

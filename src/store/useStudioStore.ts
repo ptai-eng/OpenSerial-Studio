@@ -12,9 +12,40 @@ import {
 } from '../lib/workspace';
 import type { ConnectionStatus } from '../hooks/useWebSerial';
 import type { WidgetConfig, SerialProtocol } from '../lib/parser';
-import type { TerminalLogItem } from '../components/widgets/TerminalLog';
+import type { TerminalLogEntry } from '../components/widgets/TerminalLog';
 
 export type SourceMode = 'usb' | 'bridge' | 'demo';
+
+const BRIDGE_CONFIG_STORAGE_KEY = 'openserial_studio_bridge_v1';
+
+interface PersistedBridgeConfig {
+  bridgeWsUrl: string;
+  bridgeToken: string;
+}
+
+function loadBridgeConfigFromStorage(): PersistedBridgeConfig {
+  try {
+    if (typeof localStorage === 'undefined') return { bridgeWsUrl: '', bridgeToken: '' };
+    const raw = localStorage.getItem(BRIDGE_CONFIG_STORAGE_KEY);
+    if (!raw) return { bridgeWsUrl: '', bridgeToken: '' };
+    const parsed = JSON.parse(raw) as Partial<PersistedBridgeConfig>;
+    return {
+      bridgeWsUrl: typeof parsed.bridgeWsUrl === 'string' ? parsed.bridgeWsUrl : '',
+      bridgeToken: typeof parsed.bridgeToken === 'string' ? parsed.bridgeToken : '',
+    };
+  } catch {
+    return { bridgeWsUrl: '', bridgeToken: '' };
+  }
+}
+
+function saveBridgeConfigToStorage(config: PersistedBridgeConfig): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(BRIDGE_CONFIG_STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export interface StudioState {
   // Navigation & Shell
@@ -24,6 +55,8 @@ export interface StudioState {
   demoPreset: DemoPreset;
   baudRate: number;
   bufferSize: number;
+  bridgeWsUrl: string;
+  bridgeToken: string;
   status: ConnectionStatus;
   error: string | null;
   bridgeStatus: any | null;
@@ -35,7 +68,7 @@ export interface StudioState {
   controls: ControlConfig[];
 
   // Streaming Data & Buffers
-  logBuffer: RingBuffer<TerminalLogItem>;
+  logBuffer: RingBuffer<TerminalLogEntry>;
   rateMeter: RateMeter;
   unreadLogsCount: number;
   hasNewPixels: boolean;
@@ -53,6 +86,7 @@ export interface StudioState {
   setDemoPreset: (preset: DemoPreset) => void;
   setBaudRate: (rate: number) => void;
   setBufferSize: (size: number) => void;
+  setBridgeConfig: (wsUrl: string, token: string) => void;
   setStatus: (status: ConnectionStatus) => void;
   setError: (err: string | null) => void;
   setBridgeStatus: (status: any) => void;
@@ -63,7 +97,7 @@ export interface StudioState {
   addControl: (ctrl: ControlConfig) => void;
   updateControl: (id: string, patch: Partial<ControlConfig>) => void;
   deleteControl: (id: string) => void;
-  pushLog: (log: TerminalLogItem) => void;
+  pushLog: (log: TerminalLogEntry) => void;
   clearLogs: () => void;
   resetUnreadLogs: () => void;
   markNewPixels: (val: boolean) => void;
@@ -73,6 +107,7 @@ export interface StudioState {
 }
 
 const initialProfile = loadWorkspaceFromStorage();
+const initialBridgeConfig = loadBridgeConfigFromStorage();
 
 export const useStudioStore = create<StudioState>((set, get) => ({
   activeTab: initialProfile?.activeTab ?? 'telemetry',
@@ -81,6 +116,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   demoPreset: initialProfile?.demoPreset ?? 'dsp_harmonics',
   baudRate: initialProfile?.baudRate ?? 115200,
   bufferSize: initialProfile?.bufferSize ?? DEFAULT_BUFFER_SIZE,
+  bridgeWsUrl: initialBridgeConfig.bridgeWsUrl,
+  bridgeToken: initialBridgeConfig.bridgeToken,
   status: 'disconnected',
   error: null,
   bridgeStatus: null,
@@ -90,7 +127,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   widgetPrefs: initialProfile?.widgetPrefs ?? {},
   controls: initialProfile?.controls ?? [],
 
-  logBuffer: new RingBuffer<TerminalLogItem>(10000),
+  logBuffer: new RingBuffer<TerminalLogEntry>(10000),
   rateMeter: new RateMeter(1000),
   unreadLogsCount: 0,
   hasNewPixels: false,
@@ -135,6 +172,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setBufferSize: (size) => {
     set({ bufferSize: size });
     get().saveWorkspace();
+  },
+
+  setBridgeConfig: (bridgeWsUrl, bridgeToken) => {
+    const cleanUrl = bridgeWsUrl.trim();
+    const cleanToken = bridgeToken.trim();
+    set({ bridgeWsUrl: cleanUrl, bridgeToken: cleanToken });
+    saveBridgeConfigToStorage({ bridgeWsUrl: cleanUrl, bridgeToken: cleanToken });
   },
 
   setStatus: (status) => set({ status }),

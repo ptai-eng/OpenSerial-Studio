@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Terminal, Trash2, Send, Pause, Play, Binary } from 'lucide-react';
-import { parseHexInput, toHexString } from '../../lib/parser';
+import { parseHexInput, toHexString } from '../../lib/parser.ts';
 
 export interface TerminalLogEntry {
   text: string;

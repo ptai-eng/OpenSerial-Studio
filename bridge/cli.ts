@@ -1,27 +1,34 @@
 #!/usr/bin/env node
 
+import path from 'node:path';
 import { SerialMultiplexer } from './serialMux.ts';
 import { OpenSerialMcpServer } from './mcpServer.ts';
+import { BRIDGE_VERSION } from './version.ts';
 
 function printHelp(): void {
   console.error(`
-OpenSerial-Studio Hybrid Bridge & MCP Server (v3.0.0)
+OpenSerial-Studio Hybrid Bridge & MCP Server (v${BRIDGE_VERSION})
 
 Usage:
   openserial-bridge [options]
 
 Options:
-  --port <path>          Physical serial port (e.g. COM3, /dev/ttyUSB0)
-  --baud <rate>          Baud rate (default: 115200)
-  --sim <scenario>       Virtual MCU simulator (dsp_harmonics, pid_motor, iot_env, raymarcher_gpu)
-  --ws-port <port>       WebSocket server port (default: 8765)
-  --no-mcp               Disable stdio MCP server (WebSocket bridge only)
-  --help, -h             Show this help message
+  --port <path>             Physical serial port (e.g. COM3, /dev/ttyUSB0, /dev/serial/by-id/...)
+  --baud <rate>             Baud rate (default: 115200)
+  --sim <scenario>          Virtual MCU simulator (dsp_harmonics, pid_motor, iot_env, raymarcher_gpu)
+  --ws-host <addr>          HTTP/WebSocket bind host (default: 127.0.0.1)
+  --ws-port <port>          HTTP/WebSocket server port (default: 8765)
+  --static-dir <dir>        Serve built Web UI (e.g. dist) on the same port
+  --token <secret>          Require auth token on WebSocket upgrades (or OPENSERIAL_BRIDGE_TOKEN env)
+  --allow-origin <origin>   Allow extra browser Origin for WebSocket upgrades (repeatable)
+  --no-mcp                  Disable stdio MCP server (HTTP/WebSocket bridge only)
+  --help, -h                Show this help message
 
 Examples:
   openserial-bridge --sim dsp_harmonics
   openserial-bridge --port COM5 --baud 115200
-  openserial-bridge --sim pid_motor --ws-port 8765
+  openserial-bridge --no-mcp --ws-host 127.0.0.1 --ws-port 8765 --static-dir dist
+  openserial-bridge --no-mcp --allow-origin https://openserial-studio.pages.dev
 `);
 }
 
@@ -30,7 +37,11 @@ async function main(): Promise<void> {
   let port: string | null = null;
   let baud = 115200;
   let sim: string | null = null;
+  let wsHost = '127.0.0.1';
   let wsPort = 8765;
+  let staticDir: string | null = null;
+  let authToken: string | null = process.env.OPENSERIAL_BRIDGE_TOKEN?.trim() || null;
+  const allowedOrigins: string[] = [];
   let enableMcp = true;
 
   for (let i = 0; i < args.length; i++) {
@@ -44,19 +55,42 @@ async function main(): Promise<void> {
       baud = parseInt(args[++i], 10) || 115200;
     } else if (arg === '--sim' && i + 1 < args.length) {
       sim = args[++i];
+    } else if (arg === '--ws-host' && i + 1 < args.length) {
+      wsHost = args[++i];
     } else if (arg === '--ws-port' && i + 1 < args.length) {
       wsPort = parseInt(args[++i], 10) || 8765;
+    } else if (arg === '--static-dir' && i + 1 < args.length) {
+      staticDir = path.resolve(args[++i]);
+    } else if (arg === '--token' && i + 1 < args.length) {
+      authToken = args[++i];
+    } else if (arg === '--allow-origin' && i + 1 < args.length) {
+      allowedOrigins.push(args[++i]);
     } else if (arg === '--no-mcp') {
       enableMcp = false;
     }
   }
 
-  console.error(`[OpenSerial Bridge] Starting v3.0.0 daemon...`);
-  const mux = new SerialMultiplexer(wsPort);
+  console.error(`[OpenSerial Bridge] Starting v${BRIDGE_VERSION} daemon...`);
+  const mux = new SerialMultiplexer({
+    wsHost,
+    wsPort,
+    staticDir,
+    authToken,
+    allowedOrigins,
+  });
 
   try {
     await mux.startServer();
-    console.error(`[OpenSerial Bridge] WebSocket server running at ws://127.0.0.1:${wsPort}`);
+    console.error(`[OpenSerial Bridge] HTTP + WS listening on http://${wsHost}:${mux.wsPort} (WS: /ws, Health: /api/health)`);
+    if (staticDir) {
+      console.error(`[OpenSerial Bridge] Serving static Web UI from: ${staticDir}`);
+    }
+    if (authToken) {
+      console.error(`[OpenSerial Bridge] WebSocket token authentication enabled`);
+    }
+    if (allowedOrigins.length > 0) {
+      console.error(`[OpenSerial Bridge] Extra allowed WS origins: ${allowedOrigins.join(', ')}`);
+    }
 
     if (sim) {
       const simUri = sim.startsWith('sim://') ? sim : `sim://${sim}`;
