@@ -4,9 +4,11 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { VirtualMcuSimulator, type SimulationScenario } from './virtualMcu.ts';
 import { BRIDGE_VERSION } from './version.ts';
 import {
+  filterPhysicalLinuxPorts,
   isOriginAllowed,
   isTokenValid,
   mergeLinuxByIdPorts,
+  probeLinuxTtySRealDriverSet,
   readLinuxSerialById,
   sendJson,
   serveStatic,
@@ -29,6 +31,9 @@ export interface SerialPortInfo {
   path: string;
   manufacturer?: string;
   serialNumber?: string;
+  vendorId?: string;
+  productId?: string;
+  pnpId?: string;
   isVirtual?: boolean;
   byIdPath?: string;
   label?: string;
@@ -40,6 +45,7 @@ export interface SerialMultiplexerOptions {
   staticDir?: string | null;
   authToken?: string | null;
   allowedOrigins?: string[];
+  showAllPorts?: boolean;
 }
 
 export interface MultiplexerStatus {
@@ -115,6 +121,7 @@ export class SerialMultiplexer {
   public staticDir: string | null;
   public authToken: string | null;
   public allowedOrigins: string[];
+  public showAllPorts: boolean;
 
   constructor(portOrOptions: number | SerialMultiplexerOptions = 8765) {
     if (typeof portOrOptions === 'number') {
@@ -123,12 +130,14 @@ export class SerialMultiplexer {
       this.staticDir = null;
       this.authToken = null;
       this.allowedOrigins = [];
+      this.showAllPorts = false;
     } else {
       this.wsPort = portOrOptions.wsPort ?? 8765;
       this.wsHost = portOrOptions.wsHost ?? '127.0.0.1';
       this.staticDir = portOrOptions.staticDir ?? null;
       this.authToken = portOrOptions.authToken ?? null;
       this.allowedOrigins = [...(portOrOptions.allowedOrigins ?? [])];
+      this.showAllPorts = Boolean(portOrOptions.showAllPorts);
     }
   }
 
@@ -354,6 +363,9 @@ export class SerialMultiplexer {
             path: p.path,
             manufacturer: p.manufacturer,
             serialNumber: p.serialNumber,
+            vendorId: p.vendorId,
+            productId: p.productId,
+            pnpId: p.pnpId,
             isVirtual: false,
           });
         }
@@ -363,7 +375,12 @@ export class SerialMultiplexer {
     }
 
     const byIdMap = await readLinuxSerialById();
-    const mergedPorts = mergeLinuxByIdPorts(ports, byIdMap);
+    const realTtyS = this.showAllPorts ? new Set<string>() : await probeLinuxTtySRealDriverSet(ports);
+    const filteredPorts = filterPhysicalLinuxPorts(ports, byIdMap, {
+      showAll: this.showAllPorts,
+      hasRealDriver: (portPath) => realTtyS.has(portPath),
+    });
+    const mergedPorts = mergeLinuxByIdPorts(filteredPorts, byIdMap);
 
     this.cachedPorts = mergedPorts;
     return mergedPorts;

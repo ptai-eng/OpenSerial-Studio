@@ -64,7 +64,7 @@ export const NumericControl: React.FC<NumericControlProps> = ({
     >
       <div className="flex items-center justify-between">
         <span className="text-xs font-mono font-medium text-zinc-200 truncate">{label}</span>
-        {unit && <span className="text-[10px] font-mono text-zinc-500">{unit}</span>}
+        {unit && <span className="text-[0.625rem] font-mono text-zinc-500">{unit}</span>}
       </div>
 
       <form onSubmit={handleCommit} className="flex items-center gap-1.5">

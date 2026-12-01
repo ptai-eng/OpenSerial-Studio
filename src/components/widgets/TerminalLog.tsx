@@ -99,7 +99,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
         <div className="flex items-center gap-2 text-zinc-400">
           <Terminal className="w-4 h-4 text-accent-blue" />
           <h3 className="text-sm font-semibold text-zinc-300">Serial Console</h3>
-          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">
+          <span className="text-[0.625rem] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">
             {logs.length} lines
           </span>
         </div>
@@ -108,7 +108,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
           <button
             type="button"
             onClick={() => setHexView(!hexView)}
-            className={`px-2 py-1 rounded text-[11px] font-mono flex items-center gap-1 transition-colors border ${
+            className={`px-2 py-1 rounded text-[0.6875rem] font-mono flex items-center gap-1 transition-colors border ${
               hexView
                 ? 'bg-accent-blue/15 text-accent-blue border-accent-blue/40'
                 : 'text-zinc-500 border-transparent hover:text-zinc-300 hover:bg-white/5'
@@ -179,7 +179,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
             return (
               <div key={i} className="break-all flex items-start gap-1.5 leading-relaxed">
                 <span
-                  className={`text-[10px] font-bold px-1 rounded mt-0.5 select-none ${
+                  className={`text-[0.625rem] font-bold px-1 rounded mt-0.5 select-none ${
                     isMcpTx
                       ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-[0_0_8px_rgba(168,85,247,0.25)]'
                       : isTx
@@ -199,7 +199,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
       </div>
 
       {txError && (
-        <div className="px-3 py-1 bg-red-500/15 border-t border-red-500/30 text-[11px] text-red-400 font-mono">
+        <div className="px-3 py-1 bg-red-500/15 border-t border-red-500/30 text-[0.6875rem] text-red-400 font-mono">
           {txError}
         </div>
       )}
@@ -215,7 +215,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
             setTxMode(txMode === 'ascii' ? 'hex' : 'ascii');
             setTxError(null);
           }}
-          className={`px-2 py-1.5 rounded-lg text-[11px] font-mono font-semibold border transition-colors ${
+          className={`px-2 py-1.5 rounded-lg text-[0.6875rem] font-mono font-semibold border transition-colors ${
             txMode === 'hex'
               ? 'bg-purple-500/15 text-purple-300 border-purple-500/40'
               : 'bg-zinc-950 text-zinc-400 border-white/10 hover:text-zinc-200'
@@ -248,7 +248,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
               const v = e.target.value;
               setLineEnding(v === 'lf' ? '\n' : v === 'crlf' ? '\r\n' : v === 'cr' ? '\r' : '');
             }}
-            className="bg-zinc-950 border border-white/10 rounded-lg px-1.5 py-1.5 text-[11px] font-mono text-zinc-400 focus:outline-none focus:border-accent-blue"
+            className="bg-zinc-950 border border-white/10 rounded-lg px-1.5 py-1.5 text-[0.6875rem] font-mono text-zinc-400 focus:outline-none focus:border-accent-blue"
             title="Line Ending"
           >
             <option value="lf">\n (LF)</option>

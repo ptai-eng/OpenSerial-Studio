@@ -9,18 +9,19 @@ import { cn } from '../../lib/utils';
 interface TelemetryTabProps {
   isActive: boolean;
   onClearDashboard: () => void;
-  onSelectDemo: (preset: 'dsp_harmonics' | 'pid_motor' | 'iot_env') => void;
+  onOpenCodeGen: () => void;
 }
 
 export const TelemetryTab: React.FC<TelemetryTabProps> = ({
   isActive: _isActive,
   onClearDashboard,
-  onSelectDemo,
+  onOpenCodeGen,
 }) => {
   const widgets = useStudioStore((s) => s.widgets);
   const widgetPrefs = useStudioStore((s) => s.widgetPrefs);
   const setWidgetPref = useStudioStore((s) => s.setWidgetPref);
   const bufferSize = useStudioStore((s) => s.bufferSize);
+  const bufferMode = useStudioStore((s) => s.bufferMode);
   const baudRate = useStudioStore((s) => s.baudRate);
   const activeProtocol = useStudioStore((s) => s.activeProtocol);
 
@@ -37,14 +38,21 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
             Telemetry Channels
           </span>
           {activeProtocol && (
-            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+            <span className="px-2 py-0.5 rounded text-[0.6875rem] font-mono font-semibold uppercase bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
               {activeProtocol}
             </span>
           )}
-          <span className="px-2 py-0.5 rounded text-[10px] font-mono text-zinc-400 bg-zinc-900 border border-white/5">
-            N = {bufferSize}
+          <span
+            className="px-2 py-0.5 rounded text-[0.6875rem] font-mono text-zinc-400 bg-zinc-900 border border-white/5"
+            title={
+              bufferMode === 'auto'
+                ? 'Auto FFT Window Size (adjusts automatically from measured sample rate Fs)'
+                : 'Manual FFT Window Size'
+            }
+          >
+            {bufferMode === 'auto' ? `Auto · N = ${bufferSize}` : `N = ${bufferSize}`}
           </span>
-          <span className="px-2 py-0.5 rounded text-[10px] font-mono text-zinc-500 bg-zinc-900 border border-white/5">
+          <span className="px-2 py-0.5 rounded text-[0.6875rem] font-mono text-zinc-500 bg-zinc-900 border border-white/5">
             {baudRate} bps
           </span>
         </div>
@@ -106,10 +114,10 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
         <EmptyState
           badge="Telemetry Stream"
           title="No Telemetry Frames Received"
-          description="Connect your MCU via Web Serial (or local bridge) and transmit JSON, Arduino Serial Plotter, or raw CSV packets."
+          description="Connect your MCU via USB (Web Serial) or Bridge and transmit JSON, Arduino Serial Plotter, or raw CSV packets."
           codeSnippet={`// 1. JSON Telemetry\n{"Signal_V": 3.14, "Vibration_g": 0.85}\n\n// 2. Arduino Serial Plotter\nTemp:24.5,Humid:60.2,Vbat:3.8\n\n// 3. Raw CSV Stream\n12.4,55.1,1024`}
-          actionLabel="Try DSP Harmonics Demo"
-          onAction={() => onSelectDemo('dsp_harmonics')}
+          actionLabel="Open Firmware Code Generator"
+          onAction={onOpenCodeGen}
         />
       ) : (
         <div

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createReadStream } from 'node:fs';
-import { readdir, realpath, stat } from 'node:fs/promises';
+import { readdir, readFile, readlink, realpath, stat } from 'node:fs/promises';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 
@@ -153,9 +153,88 @@ export interface LinuxSerialPortEntry {
   path: string;
   manufacturer?: string;
   serialNumber?: string;
+  vendorId?: string;
+  productId?: string;
+  pnpId?: string;
   isVirtual?: boolean;
   byIdPath?: string;
   label?: string;
+}
+
+const LINUX_LEGACY_TTYS_RE = /^\/dev\/ttyS\d+$/;
+
+export interface FilterLinuxPortsOptions {
+  showAll?: boolean;
+  hasRealDriver?: (portPath: string) => boolean;
+}
+
+/**
+ * Pure helper: hides unpopulated Linux 8250/ISA `/dev/ttyS*` placeholder nodes
+ * while preserving virtual simulators (`sim://*`), USB/ACM/AMA/THS UARTs,
+ * `/dev/serial/by-id/*` symlinks, ports carrying USB/PNP metadata, and real
+ * SoC/PCI UARTs detected by `hasRealDriver`.
+ */
+export function filterPhysicalLinuxPorts(
+  ports: readonly LinuxSerialPortEntry[],
+  byIdMap: ReadonlyMap<string, string> = new Map(),
+  options: FilterLinuxPortsOptions = {},
+): LinuxSerialPortEntry[] {
+  if (options.showAll) return [...ports];
+
+  return ports.filter((port) => {
+    if (port.isVirtual || port.path.startsWith('sim://')) return true;
+    if (!LINUX_LEGACY_TTYS_RE.test(port.path)) return true;
+    if (port.vendorId || port.productId || port.pnpId || port.byIdPath || byIdMap.has(port.path)) {
+      return true;
+    }
+    return options.hasRealDriver?.(port.path) === true;
+  });
+}
+
+/**
+ * Inspects Linux sysfs for `/dev/ttyS*` nodes to distinguish real SBC/SoC/PCI
+ * UARTs (e.g. Raspberry Pi mini-UART `fe215040.serial` with DeviceTree OF_COMPATIBLE)
+ * from inactive x86 `serial8250` placeholder slots.
+ */
+export async function probeLinuxTtySRealDriverSet(
+  ports: readonly LinuxSerialPortEntry[],
+  sysfsRoot = '/sys/class/tty',
+): Promise<Set<string>> {
+  const kept = new Set<string>();
+  if (process.platform !== 'linux') return kept;
+
+  for (const port of ports) {
+    if (!LINUX_LEGACY_TTYS_RE.test(port.path)) continue;
+    const name = path.posix.basename(port.path);
+    const ttyDir = path.posix.join(sysfsRoot, name);
+    try {
+      const uartType = (await readFile(path.posix.join(ttyDir, 'type'), 'utf8')).trim();
+      if (!uartType || uartType === '0') continue; // PORT_UNKNOWN placeholder slot
+
+      const deviceTarget = await readlink(path.posix.join(ttyDir, 'device'));
+      if (deviceTarget.includes('serial8250')) continue;
+
+      const lowerDev = deviceTarget.toLowerCase();
+      if (
+        lowerDev.includes('.serial') ||
+        lowerDev.includes('.uart') ||
+        lowerDev.includes('usb') ||
+        lowerDev.includes('pci')
+      ) {
+        kept.add(port.path);
+        continue;
+      }
+
+      const uevent = await readFile(path.posix.join(ttyDir, 'device', 'uevent'), 'utf8').catch(() => '');
+      if (uevent.includes('OF_COMPATIBLE=')) {
+        kept.add(port.path);
+      }
+    } catch {
+      // Missing sysfs attributes -> treat as placeholder
+    }
+  }
+
+  return kept;
 }
 
 /**

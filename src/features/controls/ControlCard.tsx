@@ -77,7 +77,7 @@ export const ControlCard: React.FC<ControlCardProps> = ({
             <GripVertical className="w-3.5 h-3.5" />
           </button>
 
-          <span className="text-[10px] font-mono uppercase px-1.5 py-0.2 rounded bg-zinc-900 text-zinc-400 border border-white/5">
+          <span className="text-[0.625rem] font-mono uppercase px-1.5 py-0.2 rounded bg-zinc-900 text-zinc-400 border border-white/5">
             {control.type}
           </span>
 
@@ -88,7 +88,7 @@ export const ControlCard: React.FC<ControlCardProps> = ({
 
         <div className="flex items-center gap-1">
           {control.pinTo && control.pinTo.length > 0 && (
-            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 px-1.5 py-0.2 rounded">
+            <span className="hidden sm:inline-flex items-center gap-1 text-[0.625rem] font-mono text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 px-1.5 py-0.2 rounded">
               <Pin className="w-2.5 h-2.5 text-cyan-400" />
               <span>{control.pinTo.join(', ')}</span>
             </span>
@@ -168,7 +168,7 @@ export const ControlCard: React.FC<ControlCardProps> = ({
         <div className="px-3 pb-3 pt-1 border-t border-white/[0.04] bg-zinc-950/60 rounded-b-xl text-xs space-y-2.5">
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="text-[10px] font-mono text-zinc-500 uppercase block mb-1">
+              <label className="text-[0.625rem] font-mono text-zinc-500 uppercase block mb-1">
                 Display Label
               </label>
               <input
@@ -179,7 +179,7 @@ export const ControlCard: React.FC<ControlCardProps> = ({
               />
             </div>
             <div>
-              <label className="text-[10px] font-mono text-zinc-500 uppercase block mb-1">
+              <label className="text-[0.625rem] font-mono text-zinc-500 uppercase block mb-1">
                 Group
               </label>
               <input
@@ -193,7 +193,7 @@ export const ControlCard: React.FC<ControlCardProps> = ({
 
           {/* Pin to Tabs */}
           <div>
-            <label className="text-[10px] font-mono text-zinc-500 uppercase block mb-1">
+            <label className="text-[0.625rem] font-mono text-zinc-500 uppercase block mb-1">
               Pin to Inspector in Tabs:
             </label>
             <div className="flex flex-wrap gap-1.5">
@@ -205,7 +205,7 @@ export const ControlCard: React.FC<ControlCardProps> = ({
                     type="button"
                     onClick={() => togglePin(t.id)}
                     className={cn(
-                      'px-2 py-0.5 rounded text-[11px] font-mono transition-colors border',
+                      'px-2 py-0.5 rounded text-[0.6875rem] font-mono transition-colors border',
                       isPinned
                         ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
                         : 'bg-zinc-900 text-zinc-500 border-white/5 hover:border-white/10 hover:text-zinc-300'

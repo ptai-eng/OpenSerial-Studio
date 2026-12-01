@@ -9,7 +9,7 @@
     <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19.2-61DAFB.svg?logo=react" alt="React 19"></a>
     <a href="https://vitejs.dev/"><img src="https://img.shields.io/badge/Vite-8.1-646CFF.svg?logo=vite" alt="Vite 8"></a>
     <a href="https://tailwindcss.com/"><img src="https://img.shields.io/badge/TailwindCSS-v4.3-38B2AC.svg?logo=tailwind-css" alt="Tailwind CSS v4"></a>
-    <a href="https://github.com/ptai-eng/OpenSerial-Studio/releases"><img src="https://img.shields.io/badge/Release-v3.2.0-cyan.svg" alt="Release v3.2.0"></a>
+    <a href="https://github.com/ptai-eng/OpenSerial-Studio/releases"><img src="https://img.shields.io/badge/Release-v3.3.0-cyan.svg" alt="Release v3.3.0"></a>
     <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-Compatible-green.svg" alt="MCP Compatible"></a>
     <a href="https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps"><img src="https://img.shields.io/badge/PWA-Ready-5A0FC8.svg?logo=pwa" alt="PWA Ready"></a>
     <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -27,7 +27,8 @@
 1. **Zero-Install Web Serial Mode:** Connects directly from modern browsers (Chrome, Edge, Opera) to hardware COM ports via the native Web Serial API without requiring local installations or custom drivers.
 2. **Local Bridge Daemon & MCP Server Mode (`v3.0+`):** Runs a lightweight local daemon multiplexing physical serial ports or closed-loop virtual simulators (`dsp_harmonics`, `pid_motor`, `iot_env`, `raymarcher_gpu`) to both the Web Dashboard (`ws://127.0.0.1:8765`) and AI Coding Assistants (Claude, Cursor, Antigravity) via the official **Model Context Protocol (MCP)**.
 3. **2D/3D Canvas Framebuffer & Binary Stream Demuxing (`v3.1+`):** Ingests compact 8-byte binary pixel packets (`[0xAA, 0x55, ...]`) alongside standard JSON/CSV telemetry, rendering real-time camera feeds, thermal arrays, or custom hardware graphics with optional worker-node heatmap overlays.
-4. **Industrial Precision 4-Tab Workstation (`v3.2+`):** Overhauls the cluttered single-page interface into an uncluttered 4-tab engineering console (Telemetry & DSP, Framebuffer Studio, Virtualized 10k-Line Console, Control Panel) paired with a collapsible contextual Inspector panel for closed-loop tuning and a 28px global Status Bar.
+4. **Industrial Precision 4-Tab Workstation (`v3.2+`):** Overhauls the cluttered single-page interface into an uncluttered 4-tab engineering console (Telemetry & DSP, Framebuffer Studio, Virtualized 10k-Line Console, Control Panel) paired with a collapsible contextual Inspector panel for closed-loop tuning and a global Status Bar.
+5. **Unified Homelab Bridge, Adaptive Auto-FFT & UX Ergonomics (`v3.3+`):** Serves the compiled web app, `/api/health`, and WebSocket bridge (`/ws`) from a single port with CSWSH Origin/Token guards, automatic Linux `/dev/serial/by-id/*` resolution & `/dev/ttyS*` noise filtering, scalable `rem` typography (`15 / 17 / 18 px`), adaptive Auto FFT window sizing (`N`), and a non-intrusive Baud Suggestion banner.
 
 ```mermaid
 flowchart TD
@@ -36,11 +37,11 @@ flowchart TD
         SIM["Virtual MCU Simulator\n(DSP Harmonics / PID Motor / IoT / Framebuffer)"]
     end
 
-    subgraph BridgeDaemon ["OpenSerial Bridge Daemon (v3.2.0)"]
+    subgraph BridgeDaemon ["OpenSerial Bridge Daemon (v3.3.0)"]
         DEMUX["Stateful Binary/Text Stream Demuxer\n(8-Byte Pixel Stripper + UTF-8 Line Parser)"]
-        MUX["Single-Owner Serial Multiplexer\n(Rate Limiter / Flasher Release Lock)"]
+        MUX["Single-Owner Serial Multiplexer\n(Rate Limiter / Flasher Release Lock / Linux Port Filter)"]
         MCP["MCP Server (JSON-RPC stdio)\n6 Autonomous Tools"]
-        WSS["WebSocket Server\n(ws://127.0.0.1:8765)"]
+        WSS["Unified HTTP + WebSocket Server\n(Static dist/ + /api/health + /ws Origin/Token Guard)"]
     end
 
     subgraph ClientLayer ["Clients & AI Ecosystem"]
@@ -105,36 +106,48 @@ Instantly generates memory-safe, production-ready embedded firmware templates:
 - **STM32 HAL C (Idle Line DMA):** `HAL_UARTEx_ReceiveToIdle_DMA` circular reception with atomic IRQ protection (`__disable_irq()` / `__enable_irq()`), half-transfer interrupt suppression, and `-u _printf_float` linker guidance.
 - **MicroPython (ESP32 & RP2040 Pico):** Non-blocking `select.poll` event loop with `duty_u16` PWM control and ADC1 pin routing (`GPIO 32..39`) to prevent driver panics when Wi-Fi is active.
 
-### 6. Local Bridge Daemon & MCP Server Ecosystem
-- **Single-Owner Serial Multiplexer:** Solves the physical single-owner constraint of UART hardware. Web dashboards and AI assistants read and write simultaneously through a local WebSocket server (`ws://127.0.0.1:8765`), complete with a **Header Target Port Selector** and **1-Click Flash Unlock (`released_for_flash`)** button.
-- **Closed-Loop Virtual MCU Simulator:** Provides 4 real-time hardware simulation channels (`sim://dsp_harmonics`, `sim://pid_motor`, `sim://iot_env`, `sim://raymarcher_gpu`) responding dynamically to incoming commands.
+### 6. Unified Bridge Daemon, Homelab Deployment & MCP Server Ecosystem
+- **Single-Port HTTP + WebSocket Server (`v3.3.0`):** Pass `--serve-dist ./dist` to serve the built SPA, `/api/health`, and WebSocket bridge (`/ws` and legacy `/`) from one port (`127.0.0.1:8765`), ready for reverse proxies like `tailscale serve --bg 8765` with CSWSH `Origin` validation (`--allow-origin`) and optional constant-time Bearer/query auth (`--token`).
+- **Single-Owner Serial Multiplexer:** Solves the physical single-owner constraint of UART hardware. Web dashboards and AI assistants read and write simultaneously through the bridge, complete with a **Header Target Port Selector** and **1-Click Flash Unlock (`released_for_flash`)** button.
+- **Linux Port Hygiene (`by-id` + `/dev/ttyS*` Filter):** Automatically upgrades Linux USB/ACM ports to stable `/dev/serial/by-id/*` symlinks and hides unpopulated legacy x86 8250 `/dev/ttyS*` placeholder nodes (while keeping SBC DeviceTree/SoC/PCI UARTs and offering `--show-all-ports` / `OPENSERIAL_SHOW_ALL_PORTS=1` as an escape hatch).
+- **Closed-Loop Virtual MCU Simulator (Bridge / MCP):** Provides 4 real-time hardware simulation channels (`sim://dsp_harmonics`, `sim://pid_motor`, `sim://iot_env`, `sim://raymarcher_gpu`) accessible via Bridge mode and MCP tools.
 - **Standard Model Context Protocol (MCP) Tools:**
   - `serial_list_ports`: Enumerates available COM ports and virtual simulation channels.
   - `serial_connect`: Connects to hardware or virtual simulator.
   - `serial_release_port`: Temporarily releases port lock for external CLI flashers (`arduino-cli`, `esptool`, `stm32cubeprog`) without "Port busy" errors.
   - `serial_read_telemetry`: Progressive token detail (`summary` vs `complete`), coverage tracking, and `_meta.provenance.untrusted_content = true` defense against indirect prompt injection.
-  - `serial_send_command`: Injects command to hardware and broadcasts purple `[MCP TX]` badge on connected dashboards.
+  - `serial_send_command`: Injects command to hardware and broadcasts `[MCP TX]` badge on connected dashboards.
   - `serial_generate_firmware`: Generates target-specific embedded firmware.
 
-### 7. Industrial Precision 4-Tab Workstation & Contextual Inspector (`v3.2.0`)
+### 7. Industrial Precision 4-Tab Workstation, Auto-FFT & UX Ergonomics (`v3.2–v3.3`)
 - **Dedicated 4-Tab Workspace Architecture:**
   - `1 · Telemetry & DSP`: Dedicated waveform and spectral metrology workstation with 1, 2, or 3 column grid layouts, real-time FFT, and signal statistics.
   - `2 · Framebuffer Studio`: High-performance rAF canvas rendering loop pulling directly from typed pixel memory (`framebufferStore`), with `1x`, `2x`, `4x`, and `Fit` zoom presets, RGB vs 64-Core Heatmap view modes, PNG snapshots, and real-time cursor hover readout (`X, Y → #RRGGBB · CoreID`).
   - `3 · Console & Sniffer`: 10,000-line zero-allocation virtualized ring buffer (`@tanstack/react-virtual`), live regex and case-sensitive search with match navigation ("match 3 of 41"), stream filters (`All | RX | TX | MCP`), ASCII vs HEX byte view, timestamps toggle, autoscroll lock, and `.log` file export.
   - `4 · Control Panel`: Drag-and-drop grouped controls (`@dnd-kit/sortable`), supporting Button (momentary), Slider (range), **Toggle** (latched ON/OFF), and **Numeric** (exact typed input) controls.
+- **Streamlined Connection Header (`USB | Bridge`):** Focused strictly on real hardware transports (Web Serial USB & Bridge WS), with hardware chip identification (`Espressif Native USB`, `WCH CH343/CH9102`, `CP210x`, `FTDI`, `ST-Link`, `RP2040`, `Arduino`) displayed in the Status Bar.
+- **Scalable `rem` Typography (`v3.3.0`):** Full UI scales cleanly via **Settings → UI Text Size** (`Compact 15px` · **`Default 17px`** · `Large 18px`) with instant live preview and virtualized log re-measurement.
+- **Adaptive Auto FFT Window Size `N` (`v3.3.0`):** Automatically selects $N \in \{64, 128, 256, 512, 1024\}$ from the measured telemetry sampling rate $F_s$ with $\pm 15\%$ hysteresis and a 3-second stability debounce, or locks to any manual $N$ in Settings.
+- **Passive Baud Rate Suggestion Banner (`v3.3.0`):** Passively flags framing garbage after a 1.5s boot grace window and offers 1-click reconnect pills without ever auto-reopening the port (preventing unintended ESP32 DTR/RTS resets) — automatically bypassed on binary `0xAA 0x55` pixel streams and native USB CDC (`0x303A`) devices.
 - **Contextual Inspector Panel (320px, hotkey `]`):** Enables closed-loop parameter tuning (e.g. camera orientation or PID gains) directly beside active waveforms or graphics without leaving the tab.
-- **Global Status Bar (28px):** Displays connected port/simulator, baud rate, active protocol, lines/s, kB/s throughput (1-second sliding window), dropped frames, and truncated latest RX line (clickable to jump to Console).
+- **Global Status Bar:** Displays connected USB chip / Bridge port, baud rate, active protocol, lines/s, kB/s throughput (1-second sliding window), dropped frames, and truncated latest RX line (clickable to jump to Console).
 - **Industrial Precision Design Tokens:** Matte zinc surfaces (`#09090b` / `#111113`), 1px borders, restrained cyan accent (`#22d3ee`), self-hosted Geist & Geist Mono fonts, and motion only where it communicates state changes.
 
-#### Quickstart OpenSerial Bridge Daemon:
+#### Quickstart OpenSerial Bridge Daemon & Homelab Deployment:
 ```bash
 # Start bridge with virtual PID motor simulator
-npx tsx bridge/cli.ts --sim pid_motor
-# or using Node v24+ native TypeScript runner:
-npm run bridge -- --sim dsp_harmonics
+npm run bridge -- --sim pid_motor
 
 # Start bridge with physical hardware COM port
 npm run bridge -- --port COM3 --baud 115200
+
+# Unified single-port Homelab server (static dist/ + /api/health + /ws)
+npm run build
+npm run bridge -- --serve-dist ./dist --host 127.0.0.1 --port 8765
+# Optional flags: --token <secret> --allow-origin https://your-site.pages.dev --show-all-ports
+
+# Deploy static frontend to Cloudflare Pages (direct upload, no remote native serialport build)
+npx wrangler pages deploy dist --project-name openserial-studio
 
 # Configure in Claude Desktop or Cursor (claude_desktop_config.json):
 {
@@ -146,6 +159,8 @@ npm run bridge -- --port COM3 --baud 115200
   }
 }
 ```
+
+> **Note for Public HTTPS Deployments (Cloudflare Pages):** Web Serial (`USB` mode) works natively on any HTTPS origin in Chromium browsers. When connecting from a public `https://*.pages.dev` page to a local Bridge (`ws://127.0.0.1:8765`), modern Chrome/Edge may prompt for **Local Network Access** permission — click **Allow** to let the browser reach your local daemon.
 
 ---
 
@@ -249,7 +264,7 @@ npm install
 # 3. Launch Vite development server
 npm run dev
 
-# 4. Execute full verification test suite (70 tests across 21 suites)
+# 4. Execute full verification test suite (87 tests across 27 suites)
 npm test
 ```
 
@@ -338,9 +353,15 @@ $ npm test
 ▶ OpenSerial Studio v3.1 — Closed-Loop Framebuffer Simulator (2/2 PASS)
 ▶ OpenSerial Studio v3.2 — Bridge Multiplexer Raymarcher Channel (5/5 PASS)
 ▶ OpenSerial Studio v3.2 — UI Logic & Metrology Buffers (6/6 PASS)
-▶ OpenSerial Studio — Workspace Persistence & Profile Serialization (4/4 PASS)
+▶ OpenSerial Studio v3.3 — Serial Reader Error Classification (2/2 PASS)
+▶ OpenSerial Studio v3.3 — USB VID/PID Identification & Baud Garbage Heuristic (4/4 PASS)
+▶ OpenSerial Studio v3.3 — Auto FFT Window Size (N) with Hysteresis & Debounce (2/2 PASS)
+▶ OpenSerial Studio v3.3 — Linux /dev/ttyS* Physical Port Filter (1/1 PASS)
+▶ OpenSerial Studio v3.3 — Pure Bridge URL, Security & Linux by-id Helpers (5/5 PASS)
+▶ OpenSerial Studio v3.3 — Unified Single-Port HTTP + WS Bridge Integration (2/2 PASS)
+▶ OpenSerial Studio — Workspace Persistence & Profile Serialization (5/5 PASS)
 
-✔ All 70 tests passing across 21 suites (0 warnings, 0 errors)
+✔ All 87 tests passing across 27 suites (0 warnings, 0 errors)
 ```
 
 ---

@@ -21,14 +21,14 @@ interface FramebufferTabProps {
   isActive: boolean;
   hasPixels: boolean;
   onClear: () => void;
-  onSelectDemo: () => void;
+  onOpenCodeGen: () => void;
 }
 
 export const FramebufferTab: React.FC<FramebufferTabProps> = ({
   isActive,
   hasPixels,
   onClear,
-  onSelectDemo,
+  onOpenCodeGen,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -153,10 +153,10 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
         <EmptyState
           badge="8-Byte Pixel Framebuffer"
           title="No Framebuffer Pixels Ingested"
-          description="Send binary 8-byte pixel packets [0xAA, 0x55, X, Y, R, G, B, CoreID] or JSON pixel streams over UART to render real-time graphical displays."
+          description="Connect your MCU via USB or Bridge and send binary 8-byte pixel packets [0xAA, 0x55, X, Y, R, G, B, CoreID] or JSON pixel streams over UART."
           codeSnippet={`// Binary Packet Format (8 bytes):\n[0xAA, 0x55, X_COORD, Y_COORD, R, G, B, CORE_ID]\n\n// Fast C++ Macro:\n#define SEND_PIXEL(x, y, r, g, b, core) \\\n  uint8_t pkt[8] = {0xAA, 0x55, (uint8_t)(x), (uint8_t)(y), (r), (g), (b), (core)}; \\\n  Serial.write(pkt, 8);`}
-          actionLabel="Try 3D GPU Raymarcher Demo"
-          onAction={onSelectDemo}
+          actionLabel="Open Firmware Code Generator"
+          onAction={onOpenCodeGen}
         />
       </div>
     );
@@ -218,7 +218,7 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
         </div>
 
         {/* Middle: Zoom Controls */}
-        <div className="flex items-center bg-[#111113] border border-white/[0.08] rounded-lg p-0.5 font-mono text-[11px]">
+        <div className="flex items-center bg-[#111113] border border-white/[0.08] rounded-lg p-0.5 font-mono text-[0.6875rem]">
           {(['1x', '2x', '4x', 'fit'] as const).map((z) => (
             <button
               key={z}

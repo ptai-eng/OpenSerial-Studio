@@ -10,10 +10,11 @@ import { ControlsTab } from './features/controls/ControlsTab';
 import { Inspector } from './features/inspector/Inspector';
 import { CodeGeneratorModal } from './components/widgets/CodeGeneratorModal';
 import { SettingsModal } from './components/widgets/SettingsModal';
+import { BaudSuggestionBanner } from './components/widgets/BaudSuggestionBanner';
 import { useWebSerial } from './hooks/useWebSerial';
 import { useDataLogger } from './hooks/useDataLogger';
 import { useHotkeys } from './hooks/useHotkeys';
-import { useStudioStore } from './store/useStudioStore';
+import { useStudioStore, UI_FONT_SCALE_PX } from './store/useStudioStore';
 import { framebufferStore } from './store/framebufferStore';
 import {
   parseSerialPayloadDetailed,
@@ -23,19 +24,27 @@ import {
 import {
   serializeWorkspaceProfile,
   parseWorkspaceProfile,
-  type DemoPreset,
+  VALID_BUFFER_SIZES,
+  DEFAULT_BUFFER_SIZE,
+  type ValidBufferSize,
 } from './lib/workspace';
+import {
+  AUTO_N_DEBOUNCE_MS,
+  BAUD_GRACE_WINDOW_MS,
+  BAUD_MIN_SAMPLE_BYTES,
+  describeUsbDevice,
+  scoreBaudSample,
+  stepAutoBufferTracker,
+  type AutoBufferTracker,
+} from './lib/autoSerial';
 import {
   StatefulBinaryDemuxer,
   extractPixelsFromJson,
-  raymarchPixel,
   type PixelData,
 } from './lib/framebuffer';
 import type { TerminalLogEntry } from './components/widgets/TerminalLog';
 import { getBrowserContextWarnings } from './lib/bridgeUrl';
 import { cn } from './lib/utils';
-
-export type { DemoPreset };
 
 function App() {
   useHotkeys();
@@ -50,6 +59,10 @@ function App() {
     refreshBridgePorts,
     connect,
     disconnect,
+    reconnectWithBaud,
+    usbPortInfo,
+    sessionId,
+    registerCallbacks,
     readLoop,
     write,
     writeBytes,
@@ -65,22 +78,27 @@ function App() {
   const setActiveTab = useStudioStore((s) => s.setActiveTab);
   const sourceMode = useStudioStore((s) => s.sourceMode);
   const setSourceMode = useStudioStore((s) => s.setSourceMode);
+  const uiFontScale = useStudioStore((s) => s.uiFontScale);
+  const setUiFontScale = useStudioStore((s) => s.setUiFontScale);
   const baudRate = useStudioStore((s) => s.baudRate);
   const setBaudRate = useStudioStore((s) => s.setBaudRate);
+  const baudMode = useStudioStore((s) => s.baudMode);
+  const setBaudMode = useStudioStore((s) => s.setBaudMode);
   const bufferSize = useStudioStore((s) => s.bufferSize);
   const setBufferSize = useStudioStore((s) => s.setBufferSize);
+  const setBufferSizeAuto = useStudioStore((s) => s.setBufferSizeAuto);
+  const bufferMode = useStudioStore((s) => s.bufferMode);
+  const setBufferMode = useStudioStore((s) => s.setBufferMode);
   const bridgeWsUrl = useStudioStore((s) => s.bridgeWsUrl);
   const bridgeToken = useStudioStore((s) => s.bridgeToken);
   const setBridgeConfig = useStudioStore((s) => s.setBridgeConfig);
   const controls = useStudioStore((s) => s.controls);
   const setControls = useStudioStore((s) => s.setControls);
   const widgetPrefs = useStudioStore((s) => s.widgetPrefs);
-  const setWidgetPref = useStudioStore((s) => s.setWidgetPref);
-  const demoPreset = useStudioStore((s) => s.demoPreset);
-  const setDemoPreset = useStudioStore((s) => s.setDemoPreset);
   const setStoreStatus = useStudioStore((s) => s.setStatus);
   const setStoreError = useStudioStore((s) => s.setError);
   const setBridgeStatus = useStudioStore((s) => s.setBridgeStatus);
+  const setUsbDeviceLabel = useStudioStore((s) => s.setUsbDeviceLabel);
   const setActiveProtocol = useStudioStore((s) => s.setActiveProtocol);
   const setWidgets = useStudioStore((s) => s.setWidgets);
   const pushLog = useStudioStore((s) => s.pushLog);
@@ -90,6 +108,17 @@ function App() {
   const openCodeGen = useStudioStore((s) => s.openCodeGen);
   const isSettingsOpen = useStudioStore((s) => s.isSettingsOpen);
   const openSettings = useStudioStore((s) => s.openSettings);
+
+  // Apply root typography scale (15px Compact / 17px Default / 18px Large)
+  useEffect(() => {
+    const px = UI_FONT_SCALE_PX[uiFontScale] ?? 17;
+    document.documentElement.style.fontSize = `${px}px`;
+  }, [uiFontScale]);
+
+  // Keep transportMode synced with persisted sourceMode on mount / profile import
+  useEffect(() => {
+    setTransportMode(sourceMode === 'bridge' ? 'bridge' : 'usb');
+  }, [sourceMode, setTransportMode]);
 
   // Sync connection state with store
   useEffect(() => {
@@ -104,20 +133,60 @@ function App() {
     setBridgeStatus(bridgeStatus);
   }, [bridgeStatus, setBridgeStatus]);
 
-  // Demo simulation state
-  const [isDemoMode, setIsDemoMode] = useState(false);
+  // Identify connected USB-UART chip (for StatusBar label + native USB CDC check)
+  const activeDeviceDesc = useMemo(() => {
+    if (sourceMode === 'bridge') {
+      const ports: any[] = Array.isArray(bridgeStatus?.availablePorts)
+        ? bridgeStatus.availablePorts
+        : [];
+      const activePortObj = ports.find((p) => p?.path === bridgeStatus?.activePort);
+      return describeUsbDevice(
+        activePortObj
+          ? { vendorId: activePortObj.vendorId, productId: activePortObj.productId }
+          : null
+      );
+    }
+    return describeUsbDevice(usbPortInfo);
+  }, [sourceMode, bridgeStatus, usbPortInfo]);
+
+  useEffect(() => {
+    setUsbDeviceLabel(status === 'connected' ? activeDeviceDesc.chipLabel : null);
+  }, [status, activeDeviceDesc.chipLabel, setUsbDeviceLabel]);
+
+  // Baud suggestion banner state (suggestion only — never auto-reopens port)
+  const [showBaudSuggestion, setShowBaudSuggestion] = useState(false);
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const isNativeUsbCdcRef = useRef(false);
+  isNativeUsbCdcRef.current = activeDeviceDesc.isNativeUsbCdc;
+  const connectedAtMsRef = useRef<number>(0);
+  const baudSampleBufRef = useRef<number[]>([]);
+  const consecutiveGarbageRef = useRef<number>(0);
+  const baudDismissedRef = useRef<boolean>(false);
+  const showBaudSuggestionRef = useRef<boolean>(false);
+  showBaudSuggestionRef.current = showBaudSuggestion;
+
+  useEffect(() => {
+    baudSampleBufRef.current = [];
+    consecutiveGarbageRef.current = 0;
+    baudDismissedRef.current = false;
+    setShowBaudSuggestion(false);
+    if (status === 'connected') {
+      connectedAtMsRef.current = Date.now();
+    }
+  }, [status, sessionId]);
+
   const [dismissedContextWarning, setDismissedContextWarning] = useState(false);
   const contextWarnings = useMemo(() => getBrowserContextWarnings(), []);
   const activeContextWarning =
-    sourceMode === 'usb' && !isDemoMode && !dismissedContextWarning
+    sourceMode === 'usb' && !dismissedContextWarning
       ? contextWarnings[0] ?? null
       : null;
-  const demoIntervalRef = useRef<number | null>(null);
-  const demoCamRotRef = useRef<{ x: number; y: number; light: number }>({ x: 18, y: 45, light: 1.0 });
 
   // Fast Buffering Queues between 50ms UI frames
   const logsBuffer = useRef<TerminalLogEntry[]>([]);
   const payloadQueueRef = useRef<ParsedTelemetryFrame[]>([]);
+  const telemetryTimestampsRef = useRef<number[]>([]);
   const latestRawChunkRef = useRef<Uint8Array | null>(null);
   const binaryDemuxerRef = useRef<StatefulBinaryDemuxer>(new StatefulBinaryDemuxer());
   const incomingPixelsBufferRef = useRef<PixelData[]>([]);
@@ -133,6 +202,37 @@ function App() {
       framebufferStore.putPixels(pixels);
       setHasPixels(true);
       markNewPixels(true);
+      // Binary pixel stream confirmed — suppress baud warning for this session
+      baudDismissedRef.current = true;
+      if (showBaudSuggestionRef.current) setShowBaudSuggestion(false);
+    }
+
+    // Passive baud garbage detector (skips first 1.5s grace window & native USB CDC)
+    if (
+      statusRef.current === 'connected' &&
+      !isNativeUsbCdcRef.current &&
+      !baudDismissedRef.current &&
+      !showBaudSuggestionRef.current &&
+      Date.now() - connectedAtMsRef.current >= BAUD_GRACE_WINDOW_MS
+    ) {
+      const buf = baudSampleBufRef.current;
+      for (let i = 0; i < chunk.length && buf.length < 256; i++) {
+        buf.push(chunk[i]);
+      }
+      if (buf.length >= BAUD_MIN_SAMPLE_BYTES) {
+        const res = scoreBaudSample(new Uint8Array(buf));
+        baudSampleBufRef.current = [];
+        if (res.verdict === 'binary') {
+          baudDismissedRef.current = true;
+        } else if (res.verdict === 'garbage') {
+          consecutiveGarbageRef.current += 1;
+          if (consecutiveGarbageRef.current >= 2) {
+            setShowBaudSuggestion(true);
+          }
+        } else if (res.verdict === 'ok') {
+          consecutiveGarbageRef.current = 0;
+        }
+      }
     }
   }, [markNewPixels]);
 
@@ -163,11 +263,16 @@ function App() {
           }
         }
 
-        const frame = parseSerialPayloadDetailed(data, sampleTimestamp ?? Date.now());
+        const nowTs = sampleTimestamp ?? Date.now();
+        const frame = parseSerialPayloadDetailed(data, nowTs);
         if (frame) {
           payloadQueueRef.current.push(frame);
           if (payloadQueueRef.current.length > 512) {
             payloadQueueRef.current = payloadQueueRef.current.slice(-256);
+          }
+          telemetryTimestampsRef.current.push(Date.now());
+          if (telemetryTimestampsRef.current.length > 2048) {
+            telemetryTimestampsRef.current = telemetryTimestampsRef.current.slice(-1024);
           }
           logData(frame.values);
         }
@@ -175,6 +280,62 @@ function App() {
     },
     [logData, pushLog, markNewPixels]
   );
+
+  const bufferSizeRef = useRef<number>(bufferSize);
+  bufferSizeRef.current = bufferSize;
+  const bufferModeRef = useRef(bufferMode);
+  bufferModeRef.current = bufferMode;
+
+  const toValidBufferSize = (n: number): ValidBufferSize =>
+    VALID_BUFFER_SIZES.includes(n as ValidBufferSize) ? (n as ValidBufferSize) : DEFAULT_BUFFER_SIZE;
+
+  const autoBufferTrackerRef = useRef<AutoBufferTracker>({
+    activeN: toValidBufferSize(bufferSize),
+    pendingN: null,
+    pendingSinceMs: null,
+  });
+
+  useEffect(() => {
+    autoBufferTrackerRef.current = {
+      activeN: toValidBufferSize(bufferSize),
+      pendingN: null,
+      pendingSinceMs: null,
+    };
+  }, [bufferSize, bufferMode]);
+
+  // Auto FFT Window Size N (hysteresis ±15% + 3s stability window)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (bufferModeRef.current !== 'auto' || statusRef.current !== 'connected') {
+        return;
+      }
+      const now = Date.now();
+      const cutoff = now - 2000;
+      const times = telemetryTimestampsRef.current;
+      let firstValidIdx = 0;
+      while (firstValidIdx < times.length && times[firstValidIdx] < cutoff) {
+        firstValidIdx++;
+      }
+      if (firstValidIdx > 0) {
+        times.splice(0, firstValidIdx);
+      }
+      if (times.length < 2) {
+        return;
+      }
+      const spanSec = (times[times.length - 1] - times[0]) / 1000;
+      if (spanSec < 0.25) {
+        return;
+      }
+      const fsHz = (times.length - 1) / spanSec;
+      const next = stepAutoBufferTracker(autoBufferTrackerRef.current, fsHz, now, AUTO_N_DEBOUNCE_MS);
+      const changed = next.activeN !== autoBufferTrackerRef.current.activeN;
+      autoBufferTrackerRef.current = next;
+      if (changed) {
+        setBufferSizeAuto(next.activeN);
+      }
+    }, 500);
+    return () => clearInterval(interval);
+  }, [setBufferSizeAuto]);
 
   // UI Refresh Loop (20 FPS = 50ms)
   useEffect(() => {
@@ -190,7 +351,7 @@ function App() {
         const lastProto = batch[batch.length - 1].protocol;
         setActiveProtocol(lastProto);
         setWidgets((currentWidgets) =>
-          extractWidgetsFromBatch(batch, currentWidgets, bufferSize)
+          extractWidgetsFromBatch(batch, currentWidgets, bufferSizeRef.current)
         );
       }
       if (incomingPixelsBufferRef.current.length > 0) {
@@ -200,198 +361,22 @@ function App() {
       }
     }, 50);
     return () => clearInterval(interval);
-  }, [bufferSize, setActiveProtocol, setWidgets]);
+  }, [setActiveProtocol, setWidgets]);
+
+  // Keep stream callbacks fresh via refs without re-entering readLoop
+  useEffect(() => {
+    registerCallbacks(
+      (line, isMcpTx, rawBytes) =>
+        handleData(line, undefined, rawBytes ?? (latestRawChunkRef.current ?? undefined), isMcpTx),
+      (chunk) => handleRawChunk(chunk)
+    );
+  }, [registerCallbacks, handleData, handleRawChunk]);
 
   useEffect(() => {
     if (status === 'connected') {
-      readLoop(
-        (line, isMcpTx, rawBytes) =>
-          handleData(line, undefined, rawBytes ?? (latestRawChunkRef.current ?? undefined), isMcpTx),
-        (chunk) => handleRawChunk(chunk)
-      );
+      readLoop();
     }
-  }, [status, readLoop, handleData, handleRawChunk]);
-
-  const startDemoStream = useCallback(
-    (preset: DemoPreset) => {
-      if (demoIntervalRef.current) {
-        clearInterval(demoIntervalRef.current);
-      }
-      setWidgets(() => new Map());
-      setActiveProtocol(null);
-      payloadQueueRef.current = [];
-
-      if (preset === 'dsp_harmonics') {
-        setWidgetPref('Signal_V', 'fft');
-        setWidgetPref('Vibration_g', 'line');
-        const dtMs = 25; // f_s = 40 Hz
-        let sampleIdx = 0;
-        const baseEpoch = Date.now();
-
-        demoIntervalRef.current = window.setInterval(() => {
-          for (let s = 0; s < 2; s++) {
-            sampleIdx++;
-            const tSec = (sampleIdx * dtMs) / 1000;
-            const syntheticTs = baseEpoch + sampleIdx * dtMs;
-
-            const sigV =
-              2.5 +
-              2.0 * Math.sin(2 * Math.PI * 4.0 * tSec) +
-              0.85 * Math.sin(2 * Math.PI * 9.5 * tSec);
-
-            const vib = 1.4 * Math.sin(2 * Math.PI * 6.25 * tSec);
-
-            const payload = {
-              Signal_V: Number(sigV.toFixed(4)),
-              Vibration_g: Number(vib.toFixed(4)),
-            };
-            handleData(JSON.stringify(payload), syntheticTs);
-          }
-        }, 50);
-      } else if (preset === 'pid_motor') {
-        setWidgetPref('Rotor_rpm', 'line');
-        setWidgetPref('Setpoint_rpm', 'line');
-        let stepCount = 0;
-        let rpm = 0;
-        let velocity = 0;
-        const baseEpoch = Date.now();
-
-        demoIntervalRef.current = window.setInterval(() => {
-          stepCount++;
-          const setpoint = Math.floor(stepCount / 60) % 2 === 0 ? 1200 : 600;
-          const errorVal = setpoint - rpm;
-          velocity = 0.82 * velocity + 0.14 * errorVal;
-          rpm += velocity;
-          const currentMa = Math.max(80, 150 + velocity * 1.8 + rpm * 0.12);
-
-          const payload = {
-            Setpoint_rpm: setpoint,
-            Rotor_rpm: Number(rpm.toFixed(1)),
-            Current_ma: Number(currentMa.toFixed(1)),
-          };
-          handleData(JSON.stringify(payload), baseEpoch + stepCount * 50);
-        }, 50);
-      } else if (preset === 'raymarcher_gpu') {
-        setWidgetPref('GPU_FPS', 'line');
-        setWidgetPref('Active_Cores', 'gauge');
-        setWidgetPref('Scanline', 'line');
-        setHasPixels(true);
-
-        // Inject default 3D camera controls pinned to Framebuffer
-        const ids = new Set(controls.map((c) => c.id));
-        const next = [...controls];
-        if (!ids.has('cam_rot_y')) {
-          next.push({
-            id: 'cam_rot_y',
-            type: 'slider',
-            label: 'Camera Yaw (°)',
-            min: 0,
-            max: 360,
-            step: 5,
-            group: 'Camera',
-            pinTo: ['framebuffer'],
-          });
-        }
-        if (!ids.has('cam_rot_x')) {
-          next.push({
-            id: 'cam_rot_x',
-            type: 'slider',
-            label: 'Camera Pitch (°)',
-            min: -90,
-            max: 90,
-            step: 5,
-            group: 'Camera',
-            pinTo: ['framebuffer'],
-          });
-        }
-        if (!ids.has('light_val')) {
-          next.push({
-            id: 'light_val',
-            type: 'slider',
-            label: 'Light Intensity (%)',
-            min: 10,
-            max: 100,
-            step: 5,
-            group: 'Camera',
-            pinTo: ['framebuffer'],
-          });
-        }
-        setControls(next);
-
-        let currentScanY = 0;
-        const baseEpoch = Date.now();
-        let tick = 0;
-
-        demoIntervalRef.current = window.setInterval(() => {
-          tick++;
-          const linesPerTick = 3;
-          const w = 160;
-          const h = 120;
-          const pixelsBatch: PixelData[] = [];
-
-          demoCamRotRef.current.y = (demoCamRotRef.current.y + 0.6) % 360;
-
-          for (let l = 0; l < linesPerTick; l++) {
-            const y = currentScanY;
-            currentScanY = (currentScanY + 1) % h;
-            for (let x = 0; x < w; x++) {
-              pixelsBatch.push(
-                raymarchPixel(
-                  x,
-                  y,
-                  w,
-                  h,
-                  demoCamRotRef.current.x,
-                  demoCamRotRef.current.y,
-                  demoCamRotRef.current.light
-                )
-              );
-            }
-          }
-
-          incomingPixelsBufferRef.current.push(...pixelsBatch);
-          framebufferStore.putPixels(pixelsBatch);
-
-          const companionPayload = {
-            t_us: baseEpoch * 1000 + tick * 35000,
-            GPU_FPS: 28.5,
-            Active_Cores: 64,
-            Scanline: currentScanY,
-          };
-          handleData(JSON.stringify(companionPayload), baseEpoch + tick * 35);
-        }, 35);
-      } else {
-        let tick = 0;
-        const baseEpoch = Date.now();
-        demoIntervalRef.current = window.setInterval(() => {
-          tick++;
-          const t = tick * 0.08;
-          const temp = (26.5 + Math.sin(t) * 3.2).toFixed(2);
-          const humid = (58.0 + Math.cos(t * 0.7) * 8.5).toFixed(2);
-          const vbat = (3.85 + Math.sin(t * 0.2) * 0.15).toFixed(2);
-          const plotterLine = `Temp:${temp}C, Humid:${humid}%, Vbat:${vbat}V, State:ONLINE`;
-          handleData(plotterLine, baseEpoch + tick * 80);
-        }, 80);
-      }
-    },
-    [controls, handleData, setActiveProtocol, setControls, setWidgetPref, setWidgets]
-  );
-
-  const toggleDemoMode = () => {
-    if (isDemoMode) {
-      setIsDemoMode(false);
-      if (demoIntervalRef.current) clearInterval(demoIntervalRef.current);
-    } else {
-      setIsDemoMode(true);
-      startDemoStream(demoPreset);
-    }
-  };
-
-  const handleSelectDemoPreset = (preset: DemoPreset) => {
-    setDemoPreset(preset);
-    setIsDemoMode(true);
-    startDemoStream(preset);
-  };
+  }, [status, sessionId, readLoop]);
 
   const handleClearDashboard = () => {
     setWidgets(() => new Map());
@@ -415,20 +400,7 @@ function App() {
     };
     logsBuffer.current.push(entry);
     pushLog(entry);
-
-    if (isDemoMode) {
-      try {
-        const parsed = JSON.parse(cleanEcho);
-        if (typeof parsed.cam_rot_x === 'number') demoCamRotRef.current.x = parsed.cam_rot_x;
-        if (typeof parsed.cam_rot_y === 'number') demoCamRotRef.current.y = parsed.cam_rot_y;
-        if (typeof parsed.light_intensity === 'number') demoCamRotRef.current.light = parsed.light_intensity;
-        if (typeof parsed.light_val === 'number') demoCamRotRef.current.light = parsed.light_val / 100.0;
-      } catch {
-        // Not JSON
-      }
-    } else {
-      write(data);
-    }
+    write(data);
   };
 
   const handleWriteBytes = (bytes: Uint8Array, displayHex: string) => {
@@ -439,18 +411,18 @@ function App() {
     };
     logsBuffer.current.push(entry);
     pushLog(entry);
-    if (!isDemoMode) {
-      writeBytes(bytes);
-    }
+    writeBytes(bytes);
   };
 
   const handleExportProfile = () => {
     const json = serializeWorkspaceProfile({
       baudRate,
+      baudMode,
       bufferSize,
+      bufferMode,
+      sourceMode,
       controls,
       widgetPrefs,
-      demoPreset,
       activeTab,
       inspectorOpen: useStudioStore.getState().inspectorOpen,
     });
@@ -469,9 +441,11 @@ function App() {
     const profile = parseWorkspaceProfile(rawJson);
     if (!profile) return false;
     setBaudRate(profile.baudRate);
+    if (profile.baudMode) setBaudMode(profile.baudMode);
     if (profile.bufferSize) setBufferSize(profile.bufferSize);
+    if (profile.bufferMode) setBufferMode(profile.bufferMode);
+    if (profile.sourceMode) setSourceMode(profile.sourceMode);
     setControls(profile.controls);
-    if (profile.demoPreset) setDemoPreset(profile.demoPreset);
     if (profile.activeTab) setActiveTab(profile.activeTab);
     return true;
   };
@@ -491,9 +465,6 @@ function App() {
         onDisconnect={disconnect}
         onOpenCodeGen={() => openCodeGen(true)}
         onOpenSettings={() => openSettings(true)}
-        onDemo={toggleDemoMode}
-        isDemoMode={isDemoMode}
-        onSelectDemoPreset={handleSelectDemoPreset}
         isRecording={isRecording}
         onStartRecording={startRecording}
         onStopRecording={stopRecording}
@@ -538,7 +509,7 @@ function App() {
 
       {/* Actionable connection error banner */}
       {error && (
-        <div className="bg-red-950/50 border-b border-red-500/30 px-4 py-2 flex items-center justify-between gap-3 text-xs text-red-200 z-20">
+        <div className="bg-red-950/50 border-b border-red-500/30 px-4 py-2 flex items-center justify-between gap-3 text-xs text-red-200 z-20 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
             <span className="font-mono truncate" title={error}>
@@ -556,6 +527,24 @@ function App() {
         </div>
       )}
 
+      {/* Non-intrusive baud rate suggestion banner (user-confirmed reconnect only) */}
+      {showBaudSuggestion && status === 'connected' && (
+        <BaudSuggestionBanner
+          currentBaudRate={baudRate}
+          chipLabel={activeDeviceDesc.chipLabel}
+          onSelectBaud={(nextBaud) => {
+            setBaudRate(nextBaud);
+            setBaudMode('manual');
+            setShowBaudSuggestion(false);
+            reconnectWithBaud(nextBaud);
+          }}
+          onDismiss={() => {
+            baudDismissedRef.current = true;
+            setShowBaudSuggestion(false);
+          }}
+        />
+      )}
+
       {/* 3. Main Workspace & Collapsible Inspector */}
       <div className="flex-1 flex overflow-hidden relative">
         <main className="flex-1 overflow-hidden relative flex flex-col bg-[#09090b]">
@@ -567,7 +556,7 @@ function App() {
             <TelemetryTab
               isActive={activeTab === 'telemetry'}
               onClearDashboard={handleClearDashboard}
-              onSelectDemo={(p) => handleSelectDemoPreset(p)}
+              onOpenCodeGen={() => openCodeGen(true)}
             />
           </div>
 
@@ -581,7 +570,7 @@ function App() {
               isActive={activeTab === 'framebuffer'}
               hasPixels={hasPixels}
               onClear={handleClearCanvas}
-              onSelectDemo={() => handleSelectDemoPreset('raymarcher_gpu')}
+              onOpenCodeGen={() => openCodeGen(true)}
             />
           </div>
 
@@ -629,10 +618,27 @@ function App() {
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => openSettings(false)}
+        isConnected={
+          status === 'connected' && (sourceMode === 'usb' || Boolean(bridgeStatus?.activePort))
+        }
         currentBaudRate={baudRate}
-        onSaveBaudRate={setBaudRate}
+        onSaveBaudRate={(rate) => {
+          setBaudRate(rate);
+          setBaudMode('manual');
+        }}
+        onReconnectWithBaud={(rate) => {
+          reconnectWithBaud(rate);
+        }}
         currentBufferSize={bufferSize}
-        onSaveBufferSize={setBufferSize}
+        currentBufferMode={bufferMode}
+        onSaveBufferConfig={(size, mode) => {
+          setBufferMode(mode);
+          if (mode === 'manual') {
+            setBufferSize(size);
+          }
+        }}
+        currentUiFontScale={uiFontScale}
+        onChangeUiFontScale={setUiFontScale}
         currentBridgeWsUrl={bridgeWsUrl}
         currentBridgeToken={bridgeToken}
         onSaveBridgeConfig={setBridgeConfig}

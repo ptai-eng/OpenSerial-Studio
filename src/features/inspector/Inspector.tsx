@@ -34,7 +34,7 @@ export const Inspector: React.FC<InspectorProps> = ({ onSend }) => {
     if (c.pinTo && c.pinTo.length > 0) {
       return c.pinTo.includes(activeTab);
     }
-    // Heuristic fallback for standard demo presets
+    // Heuristic fallback for common camera and PID control IDs
     if (activeTab === 'framebuffer') {
       return c.id.startsWith('cam_') || c.id.startsWith('light_');
     }
@@ -82,7 +82,7 @@ export const Inspector: React.FC<InspectorProps> = ({ onSend }) => {
             <div className="p-6 rounded-xl border border-dashed border-white/10 text-center flex flex-col items-center justify-center my-auto">
               <SlidersHorizontal className="w-6 h-6 text-zinc-600 mb-2" />
               <p className="text-xs font-medium text-zinc-400 mb-1">No Pinned Controls</p>
-              <p className="text-[11px] text-zinc-500 leading-relaxed mb-4">
+              <p className="text-[0.6875rem] text-zinc-500 leading-relaxed mb-4">
                 Pin controls in the Control Panel to tweak parameters here without switching tabs.
               </p>
               <button
@@ -96,14 +96,14 @@ export const Inspector: React.FC<InspectorProps> = ({ onSend }) => {
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500 pb-1">
+              <div className="flex items-center justify-between text-[0.6875rem] font-mono text-zinc-500 pb-1">
                 <span>
                   {pinnedControls.length} pinned control{pinnedControls.length > 1 ? 's' : ''}
                 </span>
                 <button
                   type="button"
                   onClick={() => setActiveTab('controls')}
-                  className="hover:text-cyan-400 transition-colors flex items-center gap-1 text-[10px]"
+                  className="hover:text-cyan-400 transition-colors flex items-center gap-1 text-[0.625rem]"
                 >
                   <span>Edit</span>
                   <ExternalLink className="w-2.5 h-2.5" />

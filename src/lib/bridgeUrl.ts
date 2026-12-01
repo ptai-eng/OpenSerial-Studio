@@ -23,7 +23,7 @@ const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 /**
  * Resolves the default WebSocket Bridge URL from the current page origin:
- * - Public static demo hosts (Cloudflare Pages, GitHub Pages, etc.) -> local bridge on 127.0.0.1:8765.
+ * - Public static hosts (Cloudflare Pages, GitHub Pages, etc.) -> local bridge on 127.0.0.1:8765.
  * - Everything else (self-hosted Bridge, Tailscale Serve HTTPS, LAN IP, Vite dev/preview proxy)
  *   -> same-origin `${ws|wss}://${host}/ws`.
  */
@@ -146,7 +146,7 @@ export function getBrowserContextWarnings(env?: {
       id: 'no_web_serial',
       title: 'Web Serial API unavailable',
       message:
-        'Direct USB mode requires a Chromium browser (Chrome, Edge, or Opera). You can still use Bridge mode for homelab USB devices or Demo mode.',
+        'Direct USB mode requires a Chromium browser (Chrome, Edge, or Opera). You can still use Bridge mode to connect to USB devices on your Bridge host.',
     });
   }
 

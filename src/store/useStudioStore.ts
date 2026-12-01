@@ -3,9 +3,9 @@ import { RingBuffer } from './ringBuffer';
 import { RateMeter } from './rateMeter';
 import {
   type WorkspaceTab,
-  type DemoPreset,
   type ChartType,
   type ControlConfig,
+  type AutoOrManual,
   DEFAULT_BUFFER_SIZE,
   loadWorkspaceFromStorage,
   saveWorkspaceToStorage,
@@ -14,13 +14,25 @@ import type { ConnectionStatus } from '../hooks/useWebSerial';
 import type { WidgetConfig, SerialProtocol } from '../lib/parser';
 import type { TerminalLogEntry } from '../components/widgets/TerminalLog';
 
-export type SourceMode = 'usb' | 'bridge' | 'demo';
+export type SourceMode = 'usb' | 'bridge';
+export type UiFontScale = 'compact' | 'default' | 'large';
+
+export const UI_FONT_SCALE_PX: Record<UiFontScale, number> = {
+  compact: 15,
+  default: 17,
+  large: 18,
+};
 
 const BRIDGE_CONFIG_STORAGE_KEY = 'openserial_studio_bridge_v1';
+const UI_PREFS_STORAGE_KEY = 'openserial_studio_ui_v1';
 
 interface PersistedBridgeConfig {
   bridgeWsUrl: string;
   bridgeToken: string;
+}
+
+interface PersistedUiPrefs {
+  uiFontScale: UiFontScale;
 }
 
 function loadBridgeConfigFromStorage(): PersistedBridgeConfig {
@@ -47,19 +59,47 @@ function saveBridgeConfigToStorage(config: PersistedBridgeConfig): void {
   }
 }
 
+function loadUiPrefsFromStorage(): PersistedUiPrefs {
+  try {
+    if (typeof localStorage === 'undefined') return { uiFontScale: 'default' };
+    const raw = localStorage.getItem(UI_PREFS_STORAGE_KEY);
+    if (!raw) return { uiFontScale: 'default' };
+    const parsed = JSON.parse(raw) as Partial<PersistedUiPrefs>;
+    const scale = parsed.uiFontScale;
+    if (scale === 'compact' || scale === 'default' || scale === 'large') {
+      return { uiFontScale: scale };
+    }
+    return { uiFontScale: 'default' };
+  } catch {
+    return { uiFontScale: 'default' };
+  }
+}
+
+function saveUiPrefsToStorage(prefs: PersistedUiPrefs): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(UI_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export interface StudioState {
   // Navigation & Shell
   activeTab: WorkspaceTab;
   inspectorOpen: boolean;
   sourceMode: SourceMode;
-  demoPreset: DemoPreset;
+  uiFontScale: UiFontScale;
   baudRate: number;
+  baudMode: AutoOrManual;
   bufferSize: number;
+  bufferMode: AutoOrManual;
   bridgeWsUrl: string;
   bridgeToken: string;
   status: ConnectionStatus;
   error: string | null;
   bridgeStatus: any | null;
+  usbDeviceLabel: string | null;
   activeProtocol: SerialProtocol | null;
 
   // Telemetry & Widgets
@@ -83,13 +123,17 @@ export interface StudioState {
   toggleInspector: () => void;
   setInspectorOpen: (open: boolean) => void;
   setSourceMode: (mode: SourceMode) => void;
-  setDemoPreset: (preset: DemoPreset) => void;
+  setUiFontScale: (scale: UiFontScale) => void;
   setBaudRate: (rate: number) => void;
+  setBaudMode: (mode: AutoOrManual) => void;
   setBufferSize: (size: number) => void;
+  setBufferSizeAuto: (size: number) => void;
+  setBufferMode: (mode: AutoOrManual) => void;
   setBridgeConfig: (wsUrl: string, token: string) => void;
   setStatus: (status: ConnectionStatus) => void;
   setError: (err: string | null) => void;
   setBridgeStatus: (status: any) => void;
+  setUsbDeviceLabel: (label: string | null) => void;
   setActiveProtocol: (proto: SerialProtocol | null) => void;
   setWidgets: (updater: (prev: Map<string, WidgetConfig>) => Map<string, WidgetConfig>) => void;
   setWidgetPref: (id: string, type: ChartType) => void;
@@ -108,19 +152,23 @@ export interface StudioState {
 
 const initialProfile = loadWorkspaceFromStorage();
 const initialBridgeConfig = loadBridgeConfigFromStorage();
+const initialUiPrefs = loadUiPrefsFromStorage();
 
 export const useStudioStore = create<StudioState>((set, get) => ({
   activeTab: initialProfile?.activeTab ?? 'telemetry',
   inspectorOpen: initialProfile?.inspectorOpen ?? true,
-  sourceMode: 'usb',
-  demoPreset: initialProfile?.demoPreset ?? 'dsp_harmonics',
+  sourceMode: initialProfile?.sourceMode ?? 'usb',
+  uiFontScale: initialUiPrefs.uiFontScale,
   baudRate: initialProfile?.baudRate ?? 115200,
+  baudMode: initialProfile?.baudMode ?? 'auto',
   bufferSize: initialProfile?.bufferSize ?? DEFAULT_BUFFER_SIZE,
+  bufferMode: initialProfile?.bufferMode ?? 'auto',
   bridgeWsUrl: initialBridgeConfig.bridgeWsUrl,
   bridgeToken: initialBridgeConfig.bridgeToken,
   status: 'disconnected',
   error: null,
   bridgeStatus: null,
+  usbDeviceLabel: null,
   activeProtocol: null,
 
   widgets: new Map<string, WidgetConfig>(),
@@ -157,11 +205,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().saveWorkspace();
   },
 
-  setSourceMode: (mode) => set({ sourceMode: mode }),
-
-  setDemoPreset: (preset) => {
-    set({ demoPreset: preset });
+  setSourceMode: (mode) => {
+    set({ sourceMode: mode });
     get().saveWorkspace();
+  },
+
+  setUiFontScale: (uiFontScale) => {
+    set({ uiFontScale });
+    saveUiPrefsToStorage({ uiFontScale });
   },
 
   setBaudRate: (rate) => {
@@ -169,8 +220,25 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().saveWorkspace();
   },
 
+  setBaudMode: (baudMode) => {
+    set({ baudMode });
+    get().saveWorkspace();
+  },
+
   setBufferSize: (size) => {
     set({ bufferSize: size });
+    get().saveWorkspace();
+  },
+
+  // Updates active N from Auto FFT without overwriting workspace or forcing manual mode
+  setBufferSizeAuto: (size) => {
+    if (get().bufferSize !== size) {
+      set({ bufferSize: size });
+    }
+  },
+
+  setBufferMode: (bufferMode) => {
+    set({ bufferMode });
     get().saveWorkspace();
   },
 
@@ -186,6 +254,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setError: (error) => set({ error }),
 
   setBridgeStatus: (bridgeStatus) => set({ bridgeStatus }),
+
+  setUsbDeviceLabel: (usbDeviceLabel) => set({ usbDeviceLabel }),
 
   setActiveProtocol: (activeProtocol) => set({ activeProtocol }),
 
@@ -250,10 +320,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const s = get();
     saveWorkspaceToStorage({
       baudRate: s.baudRate,
+      baudMode: s.baudMode,
       bufferSize: s.bufferSize,
+      bufferMode: s.bufferMode,
+      sourceMode: s.sourceMode,
       controls: s.controls,
       widgetPrefs: s.widgetPrefs,
-      demoPreset: s.demoPreset,
       activeTab: s.activeTab,
       inspectorOpen: s.inspectorOpen,
     });

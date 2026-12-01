@@ -21,6 +21,7 @@ Options:
   --static-dir <dir>        Serve built Web UI (e.g. dist) on the same port
   --token <secret>          Require auth token on WebSocket upgrades (or OPENSERIAL_BRIDGE_TOKEN env)
   --allow-origin <origin>   Allow extra browser Origin for WebSocket upgrades (repeatable)
+  --show-all-ports          Include legacy Linux /dev/ttyS* nodes (or OPENSERIAL_SHOW_ALL_PORTS=1)
   --no-mcp                  Disable stdio MCP server (HTTP/WebSocket bridge only)
   --help, -h                Show this help message
 
@@ -42,6 +43,9 @@ async function main(): Promise<void> {
   let staticDir: string | null = null;
   let authToken: string | null = process.env.OPENSERIAL_BRIDGE_TOKEN?.trim() || null;
   const allowedOrigins: string[] = [];
+  let showAllPorts =
+    process.env.OPENSERIAL_SHOW_ALL_PORTS === '1' ||
+    process.env.OPENSERIAL_SHOW_ALL_PORTS === 'true';
   let enableMcp = true;
 
   for (let i = 0; i < args.length; i++) {
@@ -65,6 +69,8 @@ async function main(): Promise<void> {
       authToken = args[++i];
     } else if (arg === '--allow-origin' && i + 1 < args.length) {
       allowedOrigins.push(args[++i]);
+    } else if (arg === '--show-all-ports') {
+      showAllPorts = true;
     } else if (arg === '--no-mcp') {
       enableMcp = false;
     }
@@ -77,6 +83,7 @@ async function main(): Promise<void> {
     staticDir,
     authToken,
     allowedOrigins,
+    showAllPorts,
   });
 
   try {

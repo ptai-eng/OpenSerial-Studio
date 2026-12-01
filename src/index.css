@@ -49,6 +49,10 @@
     --border: 240 3.7% 15.9%;
   }
 
+  html {
+    font-size: 17px;
+  }
+
   * {
     border-color: var(--color-line);
   }

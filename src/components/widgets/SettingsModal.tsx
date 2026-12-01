@@ -1,14 +1,21 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, Settings2, Check, Download, Upload, Radio, RotateCcw } from 'lucide-react';
+import { X, Settings2, Check, Download, Upload, Radio, RotateCcw, Type, RefreshCw } from 'lucide-react';
 import { resolveDefaultBridgeWsUrl } from '../../lib/bridgeUrl';
+import type { AutoOrManual } from '../../lib/workspace';
+import type { UiFontScale } from '../../store/useStudioStore';
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isConnected?: boolean;
   currentBaudRate: number;
   onSaveBaudRate: (baud: number) => void;
+  onReconnectWithBaud?: (baud: number) => void;
   currentBufferSize?: number;
-  onSaveBufferSize?: (size: number) => void;
+  currentBufferMode?: AutoOrManual;
+  onSaveBufferConfig?: (size: number, mode: AutoOrManual) => void;
+  currentUiFontScale?: UiFontScale;
+  onChangeUiFontScale?: (scale: UiFontScale) => void;
   currentBridgeWsUrl?: string;
   currentBridgeToken?: string;
   onSaveBridgeConfig?: (wsUrl: string, token: string) => void;
@@ -18,13 +25,24 @@ interface SettingsModalProps {
 
 const STANDARD_BAUD_RATES = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
 
+const FONT_SCALE_OPTIONS: { id: UiFontScale; label: string; hint: string }[] = [
+  { id: 'compact', label: 'Compact', hint: '15px' },
+  { id: 'default', label: 'Default', hint: '17px' },
+  { id: 'large', label: 'Large', hint: '18px' },
+];
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
+  isConnected = false,
   currentBaudRate,
   onSaveBaudRate,
+  onReconnectWithBaud,
   currentBufferSize = 128,
-  onSaveBufferSize,
+  currentBufferMode = 'auto',
+  onSaveBufferConfig,
+  currentUiFontScale = 'default',
+  onChangeUiFontScale,
   currentBridgeWsUrl = '',
   currentBridgeToken = '',
   onSaveBridgeConfig,
@@ -38,6 +56,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const [selectedBaud, setSelectedBaud] = useState<number>(currentBaudRate);
   const [selectedBufferSize, setSelectedBufferSize] = useState<number>(currentBufferSize);
+  const [selectedBufferMode, setSelectedBufferMode] = useState<AutoOrManual>(currentBufferMode);
   const [isCustom, setIsCustom] = useState<boolean>(!isStandard);
   const [customBaud, setCustomBaud] = useState<string>(!isStandard ? currentBaudRate.toString() : '');
   const [bridgeUrlInput, setBridgeUrlInput] = useState<string>(currentBridgeWsUrl);
@@ -52,29 +71,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setIsCustom(!std);
     setCustomBaud(!std ? currentBaudRate.toString() : '');
     setSelectedBufferSize(currentBufferSize);
+    setSelectedBufferMode(currentBufferMode);
     setBridgeUrlInput(currentBridgeWsUrl);
     setBridgeTokenInput(currentBridgeToken);
     setProfileFeedback(null);
-  }, [isOpen, currentBaudRate, currentBufferSize, currentBridgeWsUrl, currentBridgeToken]);
+  }, [isOpen, currentBaudRate, currentBufferSize, currentBufferMode, currentBridgeWsUrl, currentBridgeToken]);
 
   if (!isOpen) return null;
 
-  const handleSave = () => {
+  const resolvePendingBaud = (): number | null => {
     if (isCustom) {
       const parsed = parseInt(customBaud, 10);
-      if (!Number.isNaN(parsed) && parsed > 0) {
-        onSaveBaudRate(parsed);
-      }
-    } else {
-      onSaveBaudRate(selectedBaud);
+      return !Number.isNaN(parsed) && parsed > 0 ? parsed : null;
     }
-    if (onSaveBufferSize) {
-      onSaveBufferSize(selectedBufferSize);
+    return selectedBaud;
+  };
+
+  const pendingBaud = resolvePendingBaud();
+  const baudChangedWhileConnected = isConnected && pendingBaud !== null && pendingBaud !== currentBaudRate;
+
+  const commitSettings = (reconnect: boolean) => {
+    const nextBaud = resolvePendingBaud();
+    if (nextBaud !== null) {
+      onSaveBaudRate(nextBaud);
+    }
+    if (onSaveBufferConfig) {
+      onSaveBufferConfig(selectedBufferSize, selectedBufferMode);
     }
     if (onSaveBridgeConfig) {
       onSaveBridgeConfig(bridgeUrlInput, bridgeTokenInput);
     }
     onClose();
+    if (reconnect && nextBaud !== null && onReconnectWithBaud) {
+      onReconnectWithBaud(nextBaud);
+    }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -101,12 +131,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/5 bg-zinc-900/50 shrink-0">
           <div className="flex items-center gap-2">
-            <Settings2 className="w-5 h-5 text-accent-blue" />
-            <h2 className="text-lg font-bold text-zinc-100">Hardware & Workspace Settings</h2>
+            <Settings2 className="w-5 h-5 text-cyan-400" />
+            <h2 className="text-base font-bold text-zinc-100">Hardware & Workspace Settings</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close settings"
             className="text-zinc-500 hover:text-zinc-100 transition-colors p-1"
           >
             <X className="w-5 h-5" />
@@ -115,10 +146,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Content */}
         <div className="p-6 space-y-6 overflow-y-auto">
+          {/* UI Text Size */}
           <div>
-            <label className="text-sm font-semibold text-zinc-300 mb-3 block">
-              UART Baud Rate (bps)
-            </label>
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-1.5">
+                <Type className="w-4 h-4 text-cyan-400" />
+                <label className="text-sm font-semibold text-zinc-300">UI Text Size</label>
+              </div>
+              <span className="text-[0.6875rem] font-mono text-zinc-500">
+                {FONT_SCALE_OPTIONS.find((o) => o.id === currentUiFontScale)?.hint ?? '17px'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {FONT_SCALE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangeUiFontScale?.(opt.id)}
+                  className={`py-2 px-3 rounded-lg text-xs font-medium transition-all border ${
+                    currentUiFontScale === opt.id
+                      ? 'bg-cyan-500/15 border-cyan-400/60 text-cyan-300'
+                      : 'bg-zinc-900 border-white/5 text-zinc-400 hover:bg-zinc-800'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[0.6875rem] text-zinc-500 mt-1.5">
+              Saved locally for this browser. Changes apply immediately.
+            </p>
+          </div>
+
+          {/* UART Baud Rate */}
+          <div className="pt-4 border-t border-white/5">
+            <div className="flex items-center justify-between mb-3">
+              <label className="text-sm font-semibold text-zinc-300 block">
+                UART Baud Rate (bps)
+              </label>
+              <span className="text-[0.6875rem] font-mono text-zinc-500">
+                Applies on reconnect
+              </span>
+            </div>
             <div className="grid grid-cols-3 gap-2">
               {STANDARD_BAUD_RATES.map((baud) => (
                 <button
@@ -130,7 +199,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }}
                   className={`py-2 px-3 rounded-lg text-xs font-mono font-medium transition-all border ${
                     !isCustom && selectedBaud === baud
-                      ? 'bg-accent-blue/20 border-accent-blue text-accent-blue'
+                      ? 'bg-cyan-500/15 border-cyan-400/60 text-cyan-300'
                       : 'bg-zinc-900 border-white/5 text-zinc-400 hover:bg-zinc-800'
                   }`}
                 >
@@ -142,7 +211,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClick={() => setIsCustom(true)}
                 className={`py-2 px-3 rounded-lg text-xs font-medium transition-all border ${
                   isCustom
-                    ? 'bg-accent-blue/20 border-accent-blue text-accent-blue'
+                    ? 'bg-cyan-500/15 border-cyan-400/60 text-cyan-300'
                     : 'bg-zinc-900 border-white/5 text-zinc-400 hover:bg-zinc-800'
                 }`}
               >
@@ -159,7 +228,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   value={customBaud}
                   onChange={(e) => setCustomBaud(e.target.value)}
                   placeholder="e.g. 74880 or 1000000"
-                  className="w-full bg-zinc-900 border border-white/10 rounded-lg px-4 py-2 text-sm text-zinc-100 focus:outline-none focus:border-accent-blue focus:ring-1 focus:ring-accent-blue transition-all"
+                  className="w-full bg-zinc-900 border border-white/10 rounded-lg px-4 py-2 text-sm text-zinc-100 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all"
                 />
               </div>
             )}
@@ -169,21 +238,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="pt-4 border-t border-white/5">
             <div className="flex items-center justify-between mb-2">
               <label className="text-sm font-semibold text-zinc-300 block">
-                Telemetry Buffer / FFT Window Size (N)
+                Telemetry Buffer / FFT Size (N)
               </label>
-              <span className="text-xs font-mono text-purple-300 bg-purple-500/10 px-2 py-0.5 rounded border border-purple-500/20">
-                N = {selectedBufferSize}
+              <span className="text-xs font-mono text-cyan-300 bg-cyan-500/10 px-2 py-0.5 rounded border border-cyan-500/25">
+                {selectedBufferMode === 'auto' ? `Auto · N=${currentBufferSize}` : `N = ${selectedBufferSize}`}
               </span>
             </div>
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid grid-cols-6 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedBufferMode('auto')}
+                className={`py-2 px-1 rounded-lg text-xs font-mono font-semibold transition-all border text-center ${
+                  selectedBufferMode === 'auto'
+                    ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
+                    : 'bg-zinc-900 border-white/5 text-zinc-400 hover:bg-zinc-800'
+                }`}
+                title="Automatically pick N (64..1024) from live measured sample rate Fs with hysteresis"
+              >
+                Auto
+              </button>
               {([64, 128, 256, 512, 1024] as const).map((size) => (
                 <button
                   key={size}
                   type="button"
-                  onClick={() => setSelectedBufferSize(size)}
+                  onClick={() => {
+                    setSelectedBufferMode('manual');
+                    setSelectedBufferSize(size);
+                  }}
                   className={`py-2 px-1 rounded-lg text-xs font-mono font-medium transition-all border text-center ${
-                    selectedBufferSize === size
-                      ? 'bg-purple-500/20 border-purple-400 text-purple-300 shadow-[0_0_10px_rgba(168,85,247,0.15)]'
+                    selectedBufferMode === 'manual' && selectedBufferSize === size
+                      ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
                       : 'bg-zinc-900 border-white/5 text-zinc-400 hover:bg-zinc-800'
                   }`}
                 >
@@ -191,8 +275,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               ))}
             </div>
-            <p className="text-[11px] text-zinc-500 mt-2">
-              Larger N increases spectral resolution (Δf = Fs / N) for precision FFT analysis.
+            <p className="text-[0.6875rem] text-zinc-500 mt-2">
+              Auto scales N from measured sample rate Fs (3s stability window). Larger N increases FFT resolution (Δf = Fs / N).
             </p>
           </div>
 
@@ -209,7 +293,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="button"
                 onClick={() => setBridgeUrlInput('')}
                 title="Reset to automatic origin resolution"
-                className="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono text-cyan-400 hover:bg-cyan-500/10 border border-cyan-500/25 transition-colors"
+                className="flex items-center gap-1 px-2 py-0.5 rounded text-[0.6875rem] font-mono text-cyan-400 hover:bg-cyan-500/10 border border-cyan-500/25 transition-colors"
               >
                 <RotateCcw className="w-3 h-3" />
                 Auto
@@ -227,7 +311,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 placeholder={autoBridgeUrl}
                 className="w-full bg-zinc-900 border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-cyan-400 transition-colors"
               />
-              <p className="text-[11px] text-zinc-500 mt-1 font-mono truncate">
+              <p className="text-[0.6875rem] text-zinc-500 mt-1 font-mono truncate">
                 Auto: {autoBridgeUrl}
               </p>
             </div>
@@ -244,7 +328,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 autoComplete="off"
                 className="w-full bg-zinc-900 border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-cyan-400 transition-colors"
               />
-              <p className="text-[11px] text-zinc-500 mt-1">
+              <p className="text-[0.6875rem] text-zinc-500 mt-1">
                 Stored locally in this browser only; never included in exported profile JSON.
               </p>
             </div>
@@ -265,7 +349,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClick={onExportProfile}
                 className="flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-white/10 transition-colors"
               >
-                <Download className="w-3.5 h-3.5 text-accent-blue" />
+                <Download className="w-3.5 h-3.5 text-cyan-400" />
                 Export Profile
               </button>
 
@@ -301,15 +385,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-white/5 bg-zinc-900/30 flex justify-end">
-          <button
-            type="button"
-            onClick={handleSave}
-            className="bg-accent-blue hover:bg-accent-blue/90 text-zinc-950 px-6 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2"
-          >
-            <Check className="w-4 h-4" />
-            Save Settings
-          </button>
+        <div className="p-4 border-t border-white/5 bg-zinc-900/30 flex items-center justify-between gap-2 shrink-0">
+          <span className="text-[0.6875rem] font-mono text-zinc-600">
+            v{__APP_VERSION__}
+          </span>
+          <div className="flex items-center gap-2">
+            {baudChangedWhileConnected && onReconnectWithBaud && (
+              <button
+                type="button"
+                onClick={() => commitSettings(true)}
+                className="bg-zinc-800 hover:bg-zinc-700 text-cyan-300 border border-cyan-500/30 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Save & Reconnect
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => commitSettings(false)}
+              className="bg-cyan-400 hover:bg-cyan-300 text-zinc-950 px-5 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-1.5"
+            >
+              <Check className="w-4 h-4" />
+              Save Settings
+            </button>
+          </div>
         </div>
       </div>
     </div>

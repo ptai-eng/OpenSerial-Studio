@@ -1,6 +1,9 @@
 export type ChartType = 'line' | 'bar' | 'gauge' | 'fft';
+/** @deprecated Legacy v2/v3.2 field retained only for importing older profile JSON files. */
 export type DemoPreset = 'dsp_harmonics' | 'pid_motor' | 'iot_env' | 'raymarcher_gpu';
 export type WorkspaceTab = 'telemetry' | 'framebuffer' | 'console' | 'controls';
+export type AutoOrManual = 'auto' | 'manual';
+export type PersistedSourceMode = 'usb' | 'bridge';
 
 export interface ControlConfig {
   id: string;
@@ -20,13 +23,17 @@ export type ValidBufferSize = (typeof VALID_BUFFER_SIZES)[number];
 export const DEFAULT_BUFFER_SIZE: ValidBufferSize = 128;
 
 export interface WorkspaceProfile {
-  version: '2.2' | '3.2';
+  version: '2.2' | '3.2' | '3.3';
   name: string;
   exportedAt: string;
   baudRate: number;
+  baudMode?: AutoOrManual;
   bufferSize?: number;
+  bufferMode?: AutoOrManual;
+  sourceMode?: PersistedSourceMode;
   controls: ControlConfig[];
   widgetPrefs: Record<string, ChartType>;
+  /** Legacy field accepted on import; omitted from newly serialized profiles. */
   demoPreset?: DemoPreset;
   activeTab?: WorkspaceTab;
   inspectorOpen?: boolean;
@@ -37,12 +44,20 @@ export const WORKSPACE_STORAGE_KEY = 'openserial_studio_workspace_v2';
 const VALID_CHART_TYPES = new Set<ChartType>(['line', 'bar', 'gauge', 'fft']);
 const VALID_TABS = new Set<WorkspaceTab>(['telemetry', 'framebuffer', 'console', 'controls']);
 
+function parseAutoOrManual(raw: unknown): AutoOrManual | undefined {
+  return raw === 'auto' || raw === 'manual' ? raw : undefined;
+}
+
 export function serializeWorkspaceProfile(
   state: {
     baudRate: number;
+    baudMode?: AutoOrManual;
     bufferSize?: number;
+    bufferMode?: AutoOrManual;
+    sourceMode?: PersistedSourceMode;
     controls: ControlConfig[];
     widgetPrefs: Record<string, ChartType>;
+    /** Ignored on serialize (legacy callers remain source-compatible). */
     demoPreset?: DemoPreset;
     activeTab?: WorkspaceTab;
     inspectorOpen?: boolean;
@@ -50,14 +65,16 @@ export function serializeWorkspaceProfile(
   name = 'OpenSerial Studio Profile'
 ): string {
   const profile: WorkspaceProfile = {
-    version: '3.2',
+    version: '3.3',
     name,
     exportedAt: new Date().toISOString(),
     baudRate: state.baudRate,
+    baudMode: state.baudMode ?? 'auto',
     bufferSize: state.bufferSize ?? DEFAULT_BUFFER_SIZE,
+    bufferMode: state.bufferMode ?? 'auto',
+    sourceMode: state.sourceMode,
     controls: state.controls,
     widgetPrefs: state.widgetPrefs,
-    demoPreset: state.demoPreset,
     activeTab: state.activeTab,
     inspectorOpen: state.inspectorOpen,
   };
@@ -75,11 +92,29 @@ export function parseWorkspaceProfile(rawJson: string): WorkspaceProfile | null 
         ? Math.floor(obj.baudRate)
         : 115200;
 
-    const bufferSize =
+    const hasValidBufferSize =
       typeof obj.bufferSize === 'number' &&
-      VALID_BUFFER_SIZES.includes(obj.bufferSize as ValidBufferSize)
-        ? (obj.bufferSize as ValidBufferSize)
-        : DEFAULT_BUFFER_SIZE;
+      VALID_BUFFER_SIZES.includes(obj.bufferSize as ValidBufferSize);
+
+    const bufferSize: ValidBufferSize = hasValidBufferSize
+      ? (obj.bufferSize as ValidBufferSize)
+      : DEFAULT_BUFFER_SIZE;
+
+    const explicitBaudMode = parseAutoOrManual(obj.baudMode);
+    const baudMode: AutoOrManual = explicitBaudMode ?? 'auto';
+
+    // Respect explicit bufferSize on legacy profiles that did not carry bufferMode
+    const explicitBufferMode = parseAutoOrManual(obj.bufferMode);
+    const bufferMode: AutoOrManual =
+      explicitBufferMode ?? (hasValidBufferSize ? 'manual' : 'auto');
+
+    // Normalize legacy sourceMode: 'demo' -> 'usb'
+    let sourceMode: PersistedSourceMode | undefined;
+    if (obj.sourceMode === 'bridge') {
+      sourceMode = 'bridge';
+    } else if (obj.sourceMode === 'usb' || obj.sourceMode === 'demo') {
+      sourceMode = 'usb';
+    }
 
     const controls: ControlConfig[] = [];
     if (Array.isArray(obj.controls)) {
@@ -145,11 +180,14 @@ export function parseWorkspaceProfile(rawJson: string): WorkspaceProfile | null 
     const inspectorOpen = typeof obj.inspectorOpen === 'boolean' ? obj.inspectorOpen : undefined;
 
     return {
-      version: '3.2',
+      version: '3.3',
       name: typeof obj.name === 'string' ? obj.name : 'Imported Profile',
       exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
       baudRate,
+      baudMode,
       bufferSize,
+      bufferMode,
+      sourceMode,
       controls,
       widgetPrefs,
       demoPreset,
@@ -174,10 +212,12 @@ export function loadWorkspaceFromStorage(): WorkspaceProfile | null {
 
 export function saveWorkspaceToStorage(state: {
   baudRate: number;
+  baudMode?: AutoOrManual;
   bufferSize?: number;
+  bufferMode?: AutoOrManual;
+  sourceMode?: PersistedSourceMode;
   controls: ControlConfig[];
   widgetPrefs: Record<string, ChartType>;
-  demoPreset?: DemoPreset;
   activeTab?: WorkspaceTab;
   inspectorOpen?: boolean;
 }): void {

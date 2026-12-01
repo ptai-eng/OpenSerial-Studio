@@ -6,11 +6,11 @@ import { cn } from '../../lib/utils';
 export const StatusBar: React.FC = () => {
   const status = useStudioStore((s) => s.status);
   const sourceMode = useStudioStore((s) => s.sourceMode);
-  const demoPreset = useStudioStore((s) => s.demoPreset);
   const baudRate = useStudioStore((s) => s.baudRate);
   const bridgeWsUrl = useStudioStore((s) => s.bridgeWsUrl);
   const activeProtocol = useStudioStore((s) => s.activeProtocol);
   const bridgeStatus = useStudioStore((s) => s.bridgeStatus);
+  const usbDeviceLabel = useStudioStore((s) => s.usbDeviceLabel);
   const lastRxLine = useStudioStore((s) => s.lastRxLine);
   const error = useStudioStore((s) => s.error);
   const setActiveTab = useStudioStore((s) => s.setActiveTab);
@@ -32,18 +32,16 @@ export const StatusBar: React.FC = () => {
 
   // Compute active port or source label
   let sourceLabel = 'No Port';
-  if (sourceMode === 'demo') {
-    sourceLabel = `demo://${demoPreset}`;
-  } else if (sourceMode === 'bridge') {
+  if (sourceMode === 'bridge') {
     sourceLabel = bridgeStatus?.activePort || effectiveBridgeUrl;
   } else if (status === 'connected') {
-    sourceLabel = 'USB CDC';
+    sourceLabel = usbDeviceLabel || 'USB CDC';
   }
 
   return (
     <div
       className={cn(
-        'h-7 border-t border-white/[0.08] bg-[#09090b] px-3 flex items-center justify-between text-[11px] font-mono text-zinc-400 select-none z-20 transition-colors',
+        'h-7 border-t border-white/[0.08] bg-[#09090b] px-3 flex items-center justify-between text-[0.6875rem] font-mono text-zinc-400 select-none z-20 transition-colors shrink-0',
         error ? 'bg-red-950/40 text-red-300' : ''
       )}
     >
@@ -53,7 +51,7 @@ export const StatusBar: React.FC = () => {
           <span
             className={cn(
               'w-2 h-2 rounded-full',
-              status === 'connected' || sourceMode === 'demo'
+              status === 'connected'
                 ? 'bg-emerald-400'
                 : status === 'connecting'
                 ? 'bg-amber-400 animate-pulse'
@@ -64,7 +62,10 @@ export const StatusBar: React.FC = () => {
                 : 'bg-zinc-600'
             )}
           />
-          <span className="text-zinc-200 font-medium truncate max-w-[140px] sm:max-w-[200px]">
+          <span
+            className="text-zinc-200 font-medium truncate max-w-[10rem] sm:max-w-[15rem]"
+            title={sourceLabel}
+          >
             {sourceLabel}
           </span>
         </div>
@@ -98,7 +99,7 @@ export const StatusBar: React.FC = () => {
             type="button"
             onClick={() => setActiveTab('console')}
             title="Click to view full log in Console"
-            className="flex items-center gap-1.5 truncate max-w-[200px] sm:max-w-[320px] md:max-w-[480px] text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 px-1.5 py-0.5 rounded transition-colors text-left"
+            className="flex items-center gap-1.5 truncate max-w-[12.5rem] sm:max-w-[20rem] md:max-w-[30rem] text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 px-1.5 py-0.5 rounded transition-colors text-left"
           >
             <span className="text-zinc-600 shrink-0">RX:</span>
             <span className="truncate">{lastRxLine}</span>

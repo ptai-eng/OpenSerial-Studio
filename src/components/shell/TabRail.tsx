@@ -56,13 +56,13 @@ export const TabRail: React.FC = () => {
               )}
 
               <span className="relative z-10 flex items-center gap-2">
-                <span className="font-mono text-[11px] text-zinc-500">{tab.index}</span>
+                <span className="font-mono text-[0.6875rem] text-zinc-500">{tab.index}</span>
                 <Icon className={cn('w-3.5 h-3.5', isActive ? 'text-cyan-400' : 'text-zinc-400')} />
                 <span>{tab.label}</span>
 
                 {/* Badges */}
                 {tab.id === 'console' && unreadLogsCount > 0 && !isActive && (
-                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[0.625rem] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
                     {unreadLogsCount > 999 ? '999+' : unreadLogsCount}
                   </span>
                 )}
@@ -95,7 +95,7 @@ export const TabRail: React.FC = () => {
               <PanelRight className="w-3.5 h-3.5 text-zinc-400" />
             )}
             <span className="hidden sm:inline">Inspector</span>
-            <kbd className="hidden sm:inline font-mono text-[10px] px-1 py-0.2 bg-zinc-900 border border-white/10 rounded text-zinc-400">
+            <kbd className="hidden sm:inline font-mono text-[0.625rem] px-1 py-0.2 bg-zinc-900 border border-white/10 rounded text-zinc-400">
               ]
             </kbd>
           </button>

@@ -271,7 +271,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                 type="button"
                 onClick={() => setIsCaseSensitive(!isCaseSensitive)}
                 className={cn(
-                  'px-1 py-0.5 rounded text-[10px] font-mono transition-colors',
+                  'px-1 py-0.5 rounded text-[0.625rem] font-mono transition-colors',
                   isCaseSensitive
                     ? 'bg-cyan-500/20 text-cyan-400'
                     : 'text-zinc-500 hover:text-zinc-300'
@@ -284,7 +284,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                 type="button"
                 onClick={() => setIsRegex(!isRegex)}
                 className={cn(
-                  'px-1 py-0.5 rounded text-[10px] font-mono transition-colors',
+                  'px-1 py-0.5 rounded text-[0.625rem] font-mono transition-colors',
                   isRegex
                     ? 'bg-cyan-500/20 text-cyan-400'
                     : 'text-zinc-500 hover:text-zinc-300'
@@ -298,7 +298,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
 
           {/* Match counter and prev/next buttons */}
           {searchQuery && (
-            <div className="flex items-center gap-1 text-[11px] font-mono text-zinc-400 shrink-0">
+            <div className="flex items-center gap-1 text-[0.6875rem] font-mono text-zinc-400 shrink-0">
               <span>
                 {totalMatches > 0 ? `${matchCursor + 1} of ${totalMatches}` : '0 matches'}
               </span>
@@ -332,7 +332,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               type="button"
               onClick={() => setStreamFilter(mode)}
               className={cn(
-                'px-2 py-0.5 rounded text-[11px] font-mono uppercase transition-colors',
+                'px-2 py-0.5 rounded text-[0.6875rem] font-mono uppercase transition-colors',
                 streamFilter === mode
                   ? 'bg-zinc-800 text-cyan-400 font-bold'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -349,7 +349,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             type="button"
             onClick={() => setIsHexView(!isHexView)}
             className={cn(
-              'flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono border transition-colors',
+              'flex items-center gap-1 px-2 py-1 rounded text-[0.6875rem] font-mono border transition-colors',
               isHexView
                 ? 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30'
                 : 'text-zinc-400 border-white/5 hover:bg-zinc-800'
@@ -501,7 +501,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         </form>
 
         {txError && (
-          <p className="text-[11px] font-mono text-red-400 mt-1 pl-1">{txError}</p>
+          <p className="text-[0.6875rem] font-mono text-red-400 mt-1 pl-1">{txError}</p>
         )}
       </div>
     </div>

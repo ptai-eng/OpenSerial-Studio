@@ -10,12 +10,10 @@ import {
   Radio,
   Unlock,
   Lock,
-  ChevronDown,
   RefreshCw,
 } from 'lucide-react';
 import type { ConnectionStatus, TransportMode } from '../../hooks/useWebSerial';
 import { useStudioStore, type SourceMode } from '../../store/useStudioStore';
-import type { DemoPreset } from '../../lib/workspace';
 import { redactBridgeUrl, resolveEffectiveBridgeWsUrl } from '../../lib/bridgeUrl';
 import { cn } from '../../lib/utils';
 
@@ -31,22 +29,12 @@ interface HeaderProps {
   onDisconnect: () => void;
   onOpenCodeGen: () => void;
   onOpenSettings: () => void;
-  onDemo?: () => void;
-  isDemoMode?: boolean;
-  onSelectDemoPreset?: (preset: DemoPreset) => void;
   isRecording?: boolean;
   onStartRecording?: () => void;
   onStopRecording?: () => void;
   onExportCSV?: () => void;
   logCount?: number;
 }
-
-const DEMO_PRESET_OPTIONS: { id: DemoPreset; label: string; tab: 'telemetry' | 'framebuffer' }[] = [
-  { id: 'dsp_harmonics', label: 'DSP Harmonics (FFT)', tab: 'telemetry' },
-  { id: 'pid_motor', label: 'PID Motor Step', tab: 'telemetry' },
-  { id: 'iot_env', label: 'IoT Environment', tab: 'telemetry' },
-  { id: 'raymarcher_gpu', label: '3D GPU Raymarcher', tab: 'framebuffer' },
-];
 
 export const Header: React.FC<HeaderProps> = ({
   status,
@@ -60,9 +48,6 @@ export const Header: React.FC<HeaderProps> = ({
   onDisconnect,
   onOpenCodeGen,
   onOpenSettings,
-  onDemo,
-  isDemoMode,
-  onSelectDemoPreset,
   isRecording,
   onStartRecording,
   onStopRecording,
@@ -71,62 +56,42 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const sourceMode = useStudioStore((s) => s.sourceMode);
   const setSourceMode = useStudioStore((s) => s.setSourceMode);
-  const demoPreset = useStudioStore((s) => s.demoPreset);
-  const setActiveTab = useStudioStore((s) => s.setActiveTab);
   const bridgeWsUrl = useStudioStore((s) => s.bridgeWsUrl);
 
   const effectiveBridgeUrl = redactBridgeUrl(
     resolveEffectiveBridgeWsUrl(bridgeWsUrl, typeof window !== 'undefined' ? window.location : null)
   );
-  const shortVersion = `v${__APP_VERSION__.split('.').slice(0, 2).join('.')}`;
+  const availablePorts: any[] = Array.isArray(bridgeStatus?.availablePorts)
+    ? bridgeStatus.availablePorts
+    : [];
 
   const handleSourceChange = (mode: SourceMode) => {
     setSourceMode(mode);
-    if (mode === 'demo') {
-      if (!isDemoMode && onDemo) {
-        onDemo();
-      }
-    } else {
-      if (isDemoMode && onDemo) {
-        onDemo(); // Stop demo
-      }
-      onSelectTransportMode(mode === 'bridge' ? 'bridge' : 'usb');
-    }
-  };
-
-  const handlePresetSelect = (preset: DemoPreset) => {
-    const option = DEMO_PRESET_OPTIONS.find((p) => p.id === preset);
-    if (option) {
-      setActiveTab(option.tab);
-    }
-    onSelectDemoPreset?.(preset);
+    onSelectTransportMode(mode === 'bridge' ? 'bridge' : 'usb');
   };
 
   return (
-    <header className="h-14 border-b border-white/[0.08] bg-[#09090b] px-4 flex items-center justify-between select-none z-30">
+    <header className="h-14 border-b border-white/[0.08] bg-[#09090b] px-4 flex items-center justify-between gap-2 select-none z-30 shrink-0">
       {/* Brand & Logo */}
-      <div className="flex items-center gap-3">
-        <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-white/10 flex items-center justify-center">
+      <div className="flex items-center gap-2.5 shrink-0">
+        <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-white/10 flex items-center justify-center shrink-0">
           <Activity className="w-4 h-4 text-cyan-400" />
         </div>
-        <div className="flex items-baseline gap-1.5">
+        <div className="flex items-baseline gap-1.5 whitespace-nowrap">
           <span className="font-semibold text-sm text-zinc-100 tracking-tight">OpenSerial</span>
           <span className="text-xs text-zinc-500 font-mono">Studio</span>
-          <span className="text-[10px] font-mono text-zinc-600 ml-1" title={`v${__APP_VERSION__}`}>
-            {shortVersion}
-          </span>
         </div>
       </div>
 
-      {/* Middle: Unified Source Selector [USB | Bridge | Demo] & Context Menu */}
-      <div className="flex items-center gap-2">
-        <div className="flex items-center bg-[#111113] border border-white/[0.08] rounded-lg p-0.5 text-xs">
+      {/* Middle: Unified Source Selector [USB | Bridge] & Bridge Port Controls */}
+      <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center bg-[#111113] border border-white/[0.08] rounded-lg p-0.5 text-xs shrink-0">
           <button
             type="button"
             onClick={() => handleSourceChange('usb')}
             className={cn(
-              'flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors',
-              sourceMode === 'usb' && !isDemoMode
+              'flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors whitespace-nowrap',
+              sourceMode === 'usb'
                 ? 'bg-zinc-800 text-zinc-100 font-medium'
                 : 'text-zinc-400 hover:text-zinc-200'
             )}
@@ -140,8 +105,8 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={() => handleSourceChange('bridge')}
             className={cn(
-              'flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors',
-              sourceMode === 'bridge' && !isDemoMode
+              'flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors whitespace-nowrap',
+              sourceMode === 'bridge'
                 ? 'bg-zinc-800 text-zinc-100 font-medium'
                 : 'text-zinc-400 hover:text-zinc-200'
             )}
@@ -150,65 +115,24 @@ export const Header: React.FC<HeaderProps> = ({
             <Radio className="w-3.5 h-3.5 text-cyan-400" />
             <span>Bridge</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => handleSourceChange('demo')}
-            className={cn(
-              'flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors',
-              sourceMode === 'demo' || isDemoMode
-                ? 'bg-zinc-800 text-zinc-100 font-medium'
-                : 'text-zinc-400 hover:text-zinc-200'
-            )}
-            title="Synthetic Hardware Simulation Presets"
-          >
-            <Play className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Demo</span>
-          </button>
         </div>
-
-        {/* Demo Preset Dropdown */}
-        {(sourceMode === 'demo' || isDemoMode) && (
-          <div className="relative flex items-center">
-            <select
-              value={demoPreset}
-              onChange={(e) => handlePresetSelect(e.target.value as DemoPreset)}
-              className="appearance-none bg-[#111113] border border-white/[0.08] hover:border-white/20 text-zinc-200 text-xs rounded-lg pl-2.5 pr-7 py-1.5 font-mono focus:outline-none focus:border-cyan-400"
-            >
-              {DEMO_PRESET_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="w-3 h-3 text-zinc-500 absolute right-2 pointer-events-none" />
-          </div>
-        )}
 
         {/* Bridge Port Dropdown & Flash Release */}
         {sourceMode === 'bridge' && (status === 'connected' || status === 'released_for_flash') && (
-          <div className="flex items-center gap-1 bg-[#111113] border border-white/[0.08] rounded-lg p-0.5">
+          <div className="flex items-center gap-1 bg-[#111113] border border-white/[0.08] rounded-lg p-0.5 min-w-0">
             <select
               value={bridgeStatus?.activePort || ''}
               onChange={(e) => {
                 if (e.target.value) onSelectBridgePort?.(e.target.value);
               }}
-              className="bg-transparent text-zinc-200 text-xs px-2 py-1 font-mono focus:outline-none max-w-[220px]"
+              className="bg-transparent text-zinc-200 text-xs px-2 py-1 font-mono focus:outline-none max-w-[10.5rem] xl:max-w-[14rem] truncate"
             >
               {!bridgeStatus?.activePort && (
                 <option value="" disabled className="bg-zinc-900 text-zinc-500">
-                  Select bridge port...
+                  {availablePorts.length > 0 ? 'Select bridge port...' : 'No bridge ports'}
                 </option>
               )}
-              {(bridgeStatus?.availablePorts?.length
-                ? bridgeStatus.availablePorts
-                : [
-                    { path: 'sim://dsp_harmonics' },
-                    { path: 'sim://pid_motor' },
-                    { path: 'sim://iot_env' },
-                    { path: 'sim://raymarcher_gpu' },
-                  ]
-              ).map((p: any) => (
+              {availablePorts.map((p: any) => (
                 <option key={p.path} value={p.path} title={p.path} className="bg-zinc-900">
                   {p.label || p.path}
                 </option>
@@ -219,7 +143,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onRefreshBridgePorts}
-                className="p-1 text-zinc-400 hover:text-cyan-400 rounded transition-colors"
+                className="p-1 text-zinc-400 hover:text-cyan-400 rounded transition-colors shrink-0"
                 title="Refresh serial ports on Bridge host"
               >
                 <RefreshCw className="w-3 h-3" />
@@ -230,14 +154,15 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={() => {
                 if (status === 'released_for_flash') {
-                  onSelectBridgePort?.(bridgeStatus?.activePort || 'sim://dsp_harmonics');
+                  const resumeTarget = bridgeStatus?.activePort || availablePorts[0]?.path;
+                  if (resumeTarget) onSelectBridgePort?.(resumeTarget);
                 } else {
                   onReleaseBridgePort?.();
                 }
               }}
               disabled={!bridgeStatus?.activePort && status !== 'released_for_flash'}
               className={cn(
-                'flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors disabled:opacity-40',
+                'flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors disabled:opacity-40 whitespace-nowrap shrink-0',
                 status === 'released_for_flash'
                   ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -256,7 +181,8 @@ export const Header: React.FC<HeaderProps> = ({
               ) : (
                 <>
                   <Unlock className="w-3 h-3 text-zinc-400" />
-                  <span>Flash Unlock</span>
+                  <span className="hidden xl:inline">Flash Unlock</span>
+                  <span className="xl:hidden">Unlock</span>
                 </>
               )}
             </button>
@@ -265,13 +191,13 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Right Controls: Status Pill, Connect/Disconnect, REC/CSV, CodeGen, Settings */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 shrink-0">
         {/* Connection Status Pill */}
-        <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-[#111113] border border-white/[0.08]">
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#111113] border border-white/[0.08] whitespace-nowrap">
           <span
             className={cn(
-              'w-2 h-2 rounded-full transition-colors',
-              status === 'connected' || isDemoMode
+              'w-2 h-2 rounded-full transition-colors shrink-0',
+              status === 'connected'
                 ? 'bg-emerald-400'
                 : status === 'connecting'
                 ? 'bg-amber-400 animate-pulse'
@@ -282,13 +208,11 @@ export const Header: React.FC<HeaderProps> = ({
                 : 'bg-zinc-600'
             )}
           />
-          <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+          <span className="text-[0.6875rem] font-mono uppercase tracking-wider text-zinc-400">
             {status === 'connected'
               ? transportMode === 'bridge'
                 ? 'Bridge'
                 : 'Connected'
-              : isDemoMode
-              ? 'Demo'
               : status === 'connecting'
               ? 'Connecting'
               : status === 'released_for_flash'
@@ -300,40 +224,32 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Connect / Disconnect Action */}
-        {status !== 'connected' && status !== 'released_for_flash' && !isDemoMode ? (
+        {status !== 'connected' && status !== 'released_for_flash' ? (
           <button
             type="button"
-            onClick={sourceMode === 'demo' ? onDemo : onConnect}
+            onClick={onConnect}
             disabled={status === 'connecting'}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-100 hover:bg-white text-zinc-950 rounded-lg font-semibold text-xs transition-colors disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-100 hover:bg-white text-zinc-950 rounded-lg font-semibold text-xs transition-colors disabled:opacity-50 whitespace-nowrap"
           >
-            {sourceMode === 'demo' ? (
-              <Play className="w-3.5 h-3.5 fill-current" />
-            ) : sourceMode === 'bridge' ? (
+            {sourceMode === 'bridge' ? (
               <Radio className="w-3.5 h-3.5" />
             ) : (
               <Plug className="w-3.5 h-3.5" />
             )}
-            <span>
-              {sourceMode === 'demo'
-                ? 'Start Demo'
-                : sourceMode === 'bridge'
-                ? 'Connect Bridge'
-                : 'Connect'}
-            </span>
+            <span>{sourceMode === 'bridge' ? 'Connect Bridge' : 'Connect'}</span>
           </button>
         ) : (
           <button
             type="button"
-            onClick={isDemoMode ? onDemo : onDisconnect}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded-lg font-semibold text-xs transition-colors"
+            onClick={onDisconnect}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded-lg font-semibold text-xs transition-colors whitespace-nowrap"
           >
-            <span>{isDemoMode ? 'Stop Demo' : 'Disconnect'}</span>
+            <span>Disconnect</span>
           </button>
         )}
 
         {/* Recording Controls */}
-        <div className="flex items-center bg-[#111113] border border-white/[0.08] rounded-lg p-0.5">
+        <div className="flex items-center bg-[#111113] border border-white/[0.08] rounded-lg p-0.5 whitespace-nowrap">
           {!isRecording ? (
             <button
               type="button"

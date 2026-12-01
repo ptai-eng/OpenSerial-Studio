@@ -139,7 +139,7 @@ export const SliderControl: React.FC<SliderControlProps> = ({
       {showRangeConfig && (
         <div className="grid grid-cols-3 gap-2 pt-1 pb-2 border-y border-white/5 text-xs font-mono">
           <div>
-            <label className="text-[10px] text-zinc-500 block mb-1">MIN</label>
+            <label className="text-[0.625rem] text-zinc-500 block mb-1">MIN</label>
             <input
               type="number"
               value={min}
@@ -148,7 +148,7 @@ export const SliderControl: React.FC<SliderControlProps> = ({
             />
           </div>
           <div>
-            <label className="text-[10px] text-zinc-500 block mb-1">MAX</label>
+            <label className="text-[0.625rem] text-zinc-500 block mb-1">MAX</label>
             <input
               type="number"
               value={max}
@@ -157,7 +157,7 @@ export const SliderControl: React.FC<SliderControlProps> = ({
             />
           </div>
           <div>
-            <label className="text-[10px] text-zinc-500 block mb-1">STEP</label>
+            <label className="text-[0.625rem] text-zinc-500 block mb-1">STEP</label>
             <input
               type="number"
               step="any"
@@ -186,7 +186,7 @@ export const SliderControl: React.FC<SliderControlProps> = ({
           className="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-cyan-400 hover:accent-cyan-300 transition-all focus:outline-none"
         />
       </div>
-      <div className="flex justify-between text-[11px] text-zinc-600 font-mono">
+      <div className="flex justify-between text-[0.6875rem] text-zinc-600 font-mono">
         <span>{min}</span>
         <span>step: {step}</span>
         <span>{max}</span>

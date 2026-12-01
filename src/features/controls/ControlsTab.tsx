@@ -121,7 +121,7 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
               Create and manage controls to send JSON commands to your microcontroller.
             </p>
           </div>
-          <span className="text-[11px] font-mono text-zinc-500 bg-zinc-900 border border-white/5 px-2 py-0.5 rounded">
+          <span className="text-[0.6875rem] font-mono text-zinc-500 bg-zinc-900 border border-white/5 px-2 py-0.5 rounded">
             JSON + \n
           </span>
         </div>
@@ -175,7 +175,7 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
 
           {/* Pin to Tabs Checkbox Pills */}
           <div className="flex items-center gap-2 pt-1">
-            <span className="text-[11px] font-mono text-zinc-500">Pin to Inspector:</span>
+            <span className="text-[0.6875rem] font-mono text-zinc-500">Pin to Inspector:</span>
             {(['telemetry', 'framebuffer', 'console'] as WorkspaceTab[]).map((tab) => {
               const isPinned = newControlPinTo.includes(tab);
               return (
@@ -184,7 +184,7 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
                   type="button"
                   onClick={() => togglePinNew(tab)}
                   className={cn(
-                    'px-2 py-0.5 rounded text-[11px] font-mono transition-colors border',
+                    'px-2 py-0.5 rounded text-[0.6875rem] font-mono transition-colors border',
                     isPinned
                       ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
                       : 'bg-zinc-900 text-zinc-500 border-white/5 hover:text-zinc-300'
@@ -222,7 +222,7 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
                     <span className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
                       {groupName}
                     </span>
-                    <span className="text-[10px] font-mono text-zinc-600 bg-zinc-900 px-1.5 py-0.2 rounded border border-white/5">
+                    <span className="text-[0.625rem] font-mono text-zinc-600 bg-zinc-900 px-1.5 py-0.2 rounded border border-white/5">
                       {groupItems.length}
                     </span>
                   </div>

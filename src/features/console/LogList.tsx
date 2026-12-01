@@ -1,6 +1,7 @@
 import React, { useRef, useEffect } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { TerminalLogEntry } from '../../components/widgets/TerminalLog';
+import { useStudioStore } from '../../store/useStudioStore';
 import { highlightMatches, formatLogTimestamp } from './logFilter';
 import { toHexString } from '../../lib/parser';
 import { cn } from '../../lib/utils';
@@ -27,13 +28,19 @@ export const LogList: React.FC<LogListProps> = ({
   activeMatchVirtualIndex,
 }) => {
   const parentRef = useRef<HTMLDivElement | null>(null);
+  const uiFontScale = useStudioStore((s) => s.uiFontScale);
 
   const rowVirtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 22,
+    estimateSize: () => 26,
     overscan: 15,
   });
+
+  // Re-measure dynamic row heights when UI text scale changes
+  useEffect(() => {
+    rowVirtualizer.measure();
+  }, [uiFontScale, rowVirtualizer]);
 
   // Auto-scroll to bottom when new logs are added
   useEffect(() => {
@@ -99,13 +106,13 @@ export const LogList: React.FC<LogListProps> = ({
               }}
             >
               {/* Line Gutter */}
-              <span className="w-12 shrink-0 text-right pr-3 text-[11px] text-zinc-600 select-none tabular-nums">
+              <span className="w-12 shrink-0 text-right pr-3 text-[0.6875rem] text-zinc-600 select-none tabular-nums">
                 {virtualRow.index + 1}
               </span>
 
               {/* Timestamp */}
               {showTimestamps && (
-                <span className="shrink-0 text-[11px] text-zinc-500 pr-3 select-none tabular-nums">
+                <span className="shrink-0 text-[0.6875rem] text-zinc-500 pr-3 select-none tabular-nums">
                   {formatLogTimestamp(Date.now())}
                 </span>
               )}
@@ -113,13 +120,13 @@ export const LogList: React.FC<LogListProps> = ({
               {/* Tag / Origin Prefix */}
               <span className="shrink-0 pr-2 select-none">
                 {item.isMcpTx ? (
-                  <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-zinc-800 text-zinc-300 border border-white/10">
+                  <span className="px-1.5 py-0.2 rounded text-[0.625rem] font-semibold bg-zinc-800 text-zinc-300 border border-white/10">
                     MCP TX
                   </span>
                 ) : item.isTx ? (
-                  <span className="text-cyan-400 font-semibold text-[11px]">TX &gt;</span>
+                  <span className="text-cyan-400 font-semibold text-[0.6875rem]">TX &gt;</span>
                 ) : (
-                  <span className="text-zinc-500 font-medium text-[11px]">RX &lt;</span>
+                  <span className="text-zinc-500 font-medium text-[0.6875rem]">RX &lt;</span>
                 )}
               </span>
 

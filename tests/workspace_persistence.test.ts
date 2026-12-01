@@ -29,16 +29,66 @@ describe('OpenSerial Studio — Workspace Persistence & Profile Serialization', 
 
     const parsed = parseWorkspaceProfile(raw);
     assert.ok(parsed);
-    assert.equal(parsed.version, '3.2');
+    assert.equal(parsed.version, '3.3');
     assert.equal(parsed.name, 'STM32 Lab Profile');
     assert.equal(parsed.baudRate, 921600);
+    assert.equal(parsed.baudMode, 'auto');
     assert.equal(parsed.bufferSize, 512);
+    assert.equal(parsed.bufferMode, 'auto');
     assert.equal(parsed.controls.length, 2);
     assert.equal(parsed.controls[1].min, -50);
     assert.equal(parsed.controls[1].max, 50);
     assert.equal(parsed.controls[1].step, 0.1);
     assert.equal(parsed.widgetPrefs['Signal_V'], 'fft');
-    assert.equal(parsed.demoPreset, 'dsp_harmonics');
+    assert.equal(parsed.demoPreset, undefined);
+  });
+
+  it('imports legacy v3.2 profiles with sourceMode demo and explicit bufferSize safely', () => {
+    const legacyExplicit = parseWorkspaceProfile(
+      JSON.stringify({
+        version: '3.2',
+        baudRate: 115200,
+        bufferSize: 256,
+        sourceMode: 'demo',
+        demoPreset: 'dsp_harmonics',
+        controls: [],
+        widgetPrefs: {},
+      })
+    );
+    assert.ok(legacyExplicit);
+    assert.equal(legacyExplicit.version, '3.3');
+    assert.equal(legacyExplicit.sourceMode, 'usb');
+    assert.equal(legacyExplicit.bufferSize, 256);
+    assert.equal(legacyExplicit.bufferMode, 'manual');
+    assert.equal(legacyExplicit.demoPreset, 'dsp_harmonics');
+
+    const legacyMinimal = parseWorkspaceProfile(
+      JSON.stringify({
+        version: '3.2',
+        baudRate: 115200,
+        controls: [],
+        widgetPrefs: {},
+      })
+    );
+    assert.ok(legacyMinimal);
+    assert.equal(legacyMinimal.bufferSize, DEFAULT_BUFFER_SIZE);
+    assert.equal(legacyMinimal.bufferMode, 'auto');
+    assert.equal(legacyMinimal.baudMode, 'auto');
+
+    const explicitModesRaw = serializeWorkspaceProfile({
+      baudRate: 460800,
+      baudMode: 'manual',
+      bufferSize: 1024,
+      bufferMode: 'manual',
+      sourceMode: 'bridge',
+      controls: [],
+      widgetPrefs: {},
+    });
+    const explicitModes = parseWorkspaceProfile(explicitModesRaw);
+    assert.ok(explicitModes);
+    assert.equal(explicitModes.baudMode, 'manual');
+    assert.equal(explicitModes.bufferMode, 'manual');
+    assert.equal(explicitModes.sourceMode, 'bridge');
   });
 
   it('validates bufferSize across VALID_BUFFER_SIZES and falls back safely on invalid values', () => {

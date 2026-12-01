@@ -160,7 +160,7 @@ describe('OpenSerial Studio v3.2 — UI Logic & Metrology Buffers', () => {
 
     const parsed = parseWorkspaceProfile(raw);
     assert.ok(parsed);
-    assert.equal(parsed.version, '3.2');
+    assert.equal(parsed.version, '3.3');
     assert.equal(parsed.activeTab, 'framebuffer');
     assert.equal(parsed.inspectorOpen, true);
     assert.equal(parsed.controls.length, 1);

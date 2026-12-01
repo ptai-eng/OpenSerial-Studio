@@ -285,7 +285,7 @@ export const CanvasWidget: React.FC<CanvasWidgetProps> = ({
             <Cpu className="w-3.5 h-3.5" />
             Active Cores: <strong className="text-purple-200">{activeCoreCount} / 64</strong>
           </span>
-          <span className="px-2 py-0.5 bg-zinc-900 border border-white/10 rounded text-[11px] text-zinc-400">
+          <span className="px-2 py-0.5 bg-zinc-900 border border-white/10 rounded text-[0.6875rem] text-zinc-400">
             {resolution.width}x{resolution.height}
           </span>
         </div>

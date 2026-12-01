@@ -45,7 +45,7 @@ export const ToggleControl: React.FC<ToggleControlProps> = ({
     >
       <div className="flex flex-col min-w-0 pr-2">
         <span className="text-xs font-mono font-medium text-zinc-200 truncate">{label}</span>
-        {!compact && <span className="text-[10px] font-mono text-zinc-500 truncate">{id}</span>}
+        {!compact && <span className="text-[0.625rem] font-mono text-zinc-500 truncate">{id}</span>}
       </div>
 
       <button

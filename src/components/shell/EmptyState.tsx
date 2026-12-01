@@ -31,7 +31,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       )}
     >
       {badge && (
-        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono uppercase tracking-wider text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 mb-4">
+        <span className="px-2.5 py-0.5 rounded-full text-[0.6875rem] font-mono uppercase tracking-wider text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 mb-4">
           {badge}
         </span>
       )}
@@ -47,7 +47,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 
       {codeSnippet && (
         <div className="w-full bg-[#09090b] border border-white/[0.08] rounded-lg p-3 text-left mb-6 font-mono text-xs text-zinc-300 overflow-x-auto">
-          <pre className="text-[11px] leading-relaxed text-zinc-400">{codeSnippet}</pre>
+          <pre className="text-[0.6875rem] leading-relaxed text-zinc-400">{codeSnippet}</pre>
         </div>
       )}
 
