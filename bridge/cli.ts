@@ -23,6 +23,10 @@ Options:
   --allow-origin <origin>   Allow extra browser Origin for WebSocket upgrades (repeatable; or OPENSERIAL_ALLOW_ORIGINS)
   --public-host <host>      Allow extra trusted Host/X-Forwarded-Host behind reverse proxy (repeatable)
   --show-all-ports          Include legacy Linux /dev/ttyS* nodes (or OPENSERIAL_SHOW_ALL_PORTS=1)
+  --rf-bench                Enable opt-in LAN Wi-Fi iperf-mini server (or OPENSERIAL_RF_BENCH=1; default OFF)
+  --rf-bench-host <addr>    RF Bench bind address (default: 127.0.0.1; use 0.0.0.0 for LAN ESP32)
+  --rf-bench-tcp-port <n>   RF Bench TCP sink/generator port (default: 8766)
+  --rf-bench-udp-port <n>   RF Bench UDP echo port (default: 8767)
   --no-mcp                  Disable stdio MCP server (HTTP/WebSocket bridge only)
   --help, -h                Show this help message
 
@@ -30,7 +34,7 @@ Examples:
   openserial-bridge --sim dsp_harmonics
   openserial-bridge --port COM5 --baud 115200
   openserial-bridge --no-mcp --ws-host 127.0.0.1 --ws-port 8765 --static-dir dist
-  openserial-bridge --no-mcp --allow-origin https://openserial-studio.pages.dev
+  openserial-bridge --no-mcp --rf-bench --rf-bench-host 0.0.0.0 --allow-origin https://openserial-studio.pages.dev
 `);
 }
 
@@ -55,6 +59,12 @@ async function main(): Promise<void> {
   let showAllPorts =
     process.env.OPENSERIAL_SHOW_ALL_PORTS === '1' ||
     process.env.OPENSERIAL_SHOW_ALL_PORTS === 'true';
+  let rfBenchEnabled =
+    process.env.OPENSERIAL_RF_BENCH === '1' ||
+    process.env.OPENSERIAL_RF_BENCH === 'true';
+  let rfBenchHost = process.env.OPENSERIAL_RF_BENCH_HOST?.trim() || '127.0.0.1';
+  let rfBenchTcpPort = parseInt(process.env.OPENSERIAL_RF_BENCH_TCP_PORT ?? '', 10) || 8766;
+  let rfBenchUdpPort = parseInt(process.env.OPENSERIAL_RF_BENCH_UDP_PORT ?? '', 10) || 8767;
   let enableMcp = true;
 
   for (let i = 0; i < args.length; i++) {
@@ -83,6 +93,14 @@ async function main(): Promise<void> {
       publicHosts.push(args[++i]);
     } else if (arg === '--show-all-ports') {
       showAllPorts = true;
+    } else if (arg === '--rf-bench') {
+      rfBenchEnabled = true;
+    } else if (arg === '--rf-bench-host' && i + 1 < args.length) {
+      rfBenchHost = args[++i];
+    } else if (arg === '--rf-bench-tcp-port' && i + 1 < args.length) {
+      rfBenchTcpPort = parseInt(args[++i], 10) || 8766;
+    } else if (arg === '--rf-bench-udp-port' && i + 1 < args.length) {
+      rfBenchUdpPort = parseInt(args[++i], 10) || 8767;
     } else if (arg === '--no-mcp') {
       enableMcp = false;
     }
@@ -103,11 +121,26 @@ async function main(): Promise<void> {
     allowedOrigins,
     publicHosts,
     showAllPorts,
+    rfBenchEnabled,
+    rfBenchHost,
+    rfBenchTcpPort,
+    rfBenchUdpPort,
   });
 
   try {
     await mux.startServer();
     console.error(`[OpenSerial Bridge] HTTP + WS listening on http://${wsHost}:${mux.wsPort} (WS: /ws, Health: /api/health)`);
+    if (rfBenchEnabled) {
+      const benchStatus = mux.getRfBenchStatus();
+      console.error(
+        `[OpenSerial Bridge] RF Bench iperf-mini enabled on ${benchStatus.host} (TCP:${benchStatus.tcpPort}, UDP:${benchStatus.udpPort}; RFC 1918 LAN + loopback only)`,
+      );
+      if (benchStatus.lanHosts.length > 0 && benchStatus.host !== '127.0.0.1' && benchStatus.host !== '::1') {
+        console.error(
+          `[OpenSerial Bridge] RF Bench LAN targets: ${benchStatus.lanHosts.join(', ')} (ensure local firewall allows Private LAN TCP ${benchStatus.tcpPort} & UDP ${benchStatus.udpPort})`,
+        );
+      }
+    }
     if (staticDir) {
       console.error(`[OpenSerial Bridge] Serving static Web UI from: ${staticDir}`);
     }

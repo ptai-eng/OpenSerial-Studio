@@ -48,7 +48,7 @@ const PLATFORM_TABS: Array<{ id: CodegenPlatform; label: string; ext: string; su
     id: 'esp32_rf',
     label: 'ESP32-S3 Wireless & RF',
     ext: 'ino',
-    subtitle: 'Built-in WiFi.h + BLEDevice.h (FreeRTOS queue, Huge APP partition)',
+    subtitle: 'Unified Scanner + BLE NUS GATT + Wi-Fi iperf-mini (Huge APP partition)',
   },
 ];
 

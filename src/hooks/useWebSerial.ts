@@ -207,6 +207,29 @@ export function useWebSerial() {
             setBridgeStatus((prev: any) => ({ ...(prev ?? {}), availablePorts: safePorts }));
           } else if (msg.type === 'status' && msg.data && typeof msg.data === 'object') {
             const raw = msg.data as Record<string, unknown>;
+            const rawRfBench =
+              raw.rfBench && typeof raw.rfBench === 'object'
+                ? (raw.rfBench as Record<string, unknown>)
+                : null;
+            const safeRfBench = rawRfBench
+              ? {
+                  enabled: Boolean(rawRfBench.enabled),
+                  host: typeof rawRfBench.host === 'string' ? rawRfBench.host.slice(0, 63) : '127.0.0.1',
+                  tcpPort:
+                    typeof rawRfBench.tcpPort === 'number' && Number.isFinite(rawRfBench.tcpPort)
+                      ? rawRfBench.tcpPort
+                      : 8766,
+                  udpPort:
+                    typeof rawRfBench.udpPort === 'number' && Number.isFinite(rawRfBench.udpPort)
+                      ? rawRfBench.udpPort
+                      : 8767,
+                  lanHosts: Array.isArray(rawRfBench.lanHosts)
+                    ? rawRfBench.lanHosts
+                        .filter((h): h is string => typeof h === 'string' && h.length <= 63)
+                        .slice(0, 8)
+                    : [],
+                }
+              : undefined;
             const safeStatus = {
               ...raw,
               activePort: typeof raw.activePort === 'string' ? raw.activePort : null,
@@ -218,6 +241,7 @@ export function useWebSerial() {
                       Boolean(p && typeof p === 'object' && typeof (p as { path?: unknown }).path === 'string'),
                   )
                 : undefined,
+              rfBench: safeRfBench,
             };
             setBridgeStatus(safeStatus);
             if (safeStatus.status === 'released_for_flash') {

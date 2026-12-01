@@ -9,11 +9,14 @@
     <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19.2-61DAFB.svg?logo=react" alt="React 19"></a>
     <a href="https://vitejs.dev/"><img src="https://img.shields.io/badge/Vite-8.1-646CFF.svg?logo=vite" alt="Vite 8"></a>
     <a href="https://tailwindcss.com/"><img src="https://img.shields.io/badge/TailwindCSS-v4.3-38B2AC.svg?logo=tailwind-css" alt="Tailwind CSS v4"></a>
-    <a href="https://github.com/ptai-eng/OpenSerial-Studio/releases"><img src="https://img.shields.io/badge/Release-v3.4.0-cyan.svg" alt="Release v3.4.0"></a>
+    <a href="https://github.com/ptai-eng/OpenSerial-Studio/releases"><img src="https://img.shields.io/badge/Release-v3.5.0-cyan.svg" alt="Release v3.5.0"></a>
+    <a href="https://openserial-studio.pages.dev/"><img src="https://img.shields.io/badge/Live_App-pages.dev-0ea5e9.svg?logo=cloudflarepages" alt="Live App on Cloudflare Pages"></a>
     <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-Compatible-green.svg" alt="MCP Compatible"></a>
     <a href="https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps"><img src="https://img.shields.io/badge/PWA-Ready-5A0FC8.svg?logo=pwa" alt="PWA Ready"></a>
     <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   </p>
+
+  <p><strong>Live Web App (HTTPS · Web Serial &amp; Web Bluetooth Ready):</strong> <a href="https://openserial-studio.pages.dev/">https://openserial-studio.pages.dev/</a></p>
 
   <img src="screenshot.png" width="100%" alt="OpenSerial Studio Dashboard Screenshot"/>
 </div>
@@ -22,35 +25,38 @@
 
 ## 📖 Introduction
 
-**OpenSerial Studio** is a platform-agnostic telemetry dashboard, binary framebuffer visualizer, and signal metrology workstation built for electronics & telecommunications engineers, embedded firmware developers, and robotics researchers. It features a **Hybrid Dual-Transport Architecture**:
+**[OpenSerial Studio](https://openserial-studio.pages.dev/)** is a platform-agnostic telemetry dashboard, binary framebuffer visualizer, RF metrology bench, and signal DSP workstation built for electronics & telecommunications engineers, embedded firmware developers, and robotics researchers. It features a **Hybrid Multi-Transport Architecture**:
 
-1. **Zero-Install Web Serial Mode:** Connects directly from modern browsers (Chrome, Edge, Opera) to hardware COM ports via the native Web Serial API without requiring local installations or custom drivers.
+1. **Zero-Install Web Serial & Web Bluetooth Mode:** Connects directly from modern Chromium browsers (Chrome, Edge, Opera) to hardware COM ports via the native **Web Serial API**, or over-the-air to ESP32-S3 BLE GATT peripherals via the **Web Bluetooth API** with no local drivers required.
 2. **Local Bridge Daemon & MCP Server Mode (`v3.0+`):** Runs a lightweight local daemon multiplexing physical serial ports or closed-loop virtual simulators (`dsp_harmonics`, `pid_motor`, `iot_env`, `raymarcher_gpu`, `wireless_rf`) to both the Web Dashboard (`ws://127.0.0.1:8765`) and AI Coding Assistants (Claude, Cursor, Antigravity) via the official **Model Context Protocol (MCP)**.
 3. **2D/3D Canvas Framebuffer & Binary Stream Demuxing (`v3.1+`):** Ingests compact 8-byte binary pixel packets (`[0xAA, 0x55, ...]`) alongside standard JSON/CSV telemetry, rendering real-time camera feeds, thermal arrays, or custom hardware graphics with optional worker-node heatmap overlays.
-4. **Industrial Precision 5-Tab Workstation (`v3.2–v3.4`):** Organizes the engineering console into 5 focused tabs (Telemetry & DSP, Framebuffer Studio, Virtualized 10k-Line Console, Control Panel, and **Wireless & RF**) paired with a collapsible contextual Inspector panel (`]`) and a global Status Bar.
+4. **Industrial Precision 5-Tab Workstation (`v3.2–v3.5`):** Organizes the engineering console into 5 focused tabs (Telemetry & DSP, Framebuffer Studio, Virtualized 10k-Line Console, Control Panel, and **Wireless & RF**) paired with a collapsible contextual Inspector panel (`]`) and a global Status Bar.
 5. **Unified Homelab Bridge, Adaptive Auto-FFT & UX Ergonomics (`v3.3+`):** Serves the compiled web app, `/api/health`, and WebSocket bridge (`/ws`) from a single port with CSWSH Origin/Token guards, automatic Linux `/dev/serial/by-id/*` resolution & `/dev/ttyS*` noise filtering, scalable `rem` typography (`15 / 17 / 18 px`), adaptive Auto FFT window sizing (`N`), and a non-intrusive Baud Suggestion banner.
-6. **Wireless & RF Lab (`v3.4.0`):** Adds Tab **`5 · Wireless & RF`** (hotkey `5`) with a High-DPI 2.4 GHz Wi-Fi Channel Spectrum & RSSI Analyzer (Ch 1–13, asymmetric `HT40+` / `HT40−` spectral masks, `1/6/11` & `1/5/9/13` channel recommendation), BLE Advertiser Scanner (with random/RPA address badges and sparklines), Split Coexistence view, CSV export with spreadsheet formula neutralization, `sim://wireless_rf` simulator, and a zero-dependency ESP32-S3 Wireless & RF firmware generator.
+6. **Wireless & RF Lab (`v3.4–v3.5`):** Adds Tab **`5 · Wireless & RF`** (hotkey `5`) featuring a High-DPI 2.4 GHz Wi-Fi Channel Spectrum & RSSI Analyzer (Ch 1–13, asymmetric `HT40+` / `HT40−` spectral masks, `1/6/11` & `1/5/9/13` recommendations), BLE Advertiser Scanner, Split Coexistence view, and **`RF Bench`** — combining zero-USB **Web Bluetooth NUS GATT** benchmarking (`ATT MTU` up to `247 B`, Echo RTT / TX Burst / RX Stream, RFC 3550 jitter) with an opt-in **LAN Wi-Fi `iperf`-mini** TCP/UDP server (`bridge/rfBenchServer.ts`), 2.4 GHz Coex Stress, guarded RSSI-vs-Throughput Pearson correlation, and unified Arduino-ESP32 `2.x / 3.x / 4.0.0` hardware-verified firmware.
 
 ```mermaid
 flowchart TD
     subgraph Hardware ["Hardware Layer / Virtual MCU"]
-        MCU["Physical Microcontroller\n(Arduino / STM32 / ESP32 / RISC-V / Pico)"]
+        MCU["Physical Microcontroller\n(Arduino / STM32 / ESP32-S3 / RISC-V / Pico)"]
         SIM["Virtual MCU Simulator\n(DSP / PID / IoT / Framebuffer / Wireless RF)"]
     end
 
-    subgraph BridgeDaemon ["OpenSerial Bridge Daemon (v3.4.0)"]
+    subgraph BridgeDaemon ["OpenSerial Bridge Daemon (v3.5.0)"]
         DEMUX["Stateful Binary/Text Stream Demuxer\n(8-Byte Pixel Stripper + UTF-8 Line Parser)"]
         MUX["Single-Owner Serial Multiplexer\n(Rate Limiter / Flasher Release Lock / Linux Port Filter)"]
         MCP["MCP Server (JSON-RPC stdio)\n6 Autonomous Tools"]
         WSS["Unified HTTP + WebSocket Server\n(Static dist/ + /api/health + /ws Origin/Token Guard)"]
+        RFBENCH["Opt-in LAN Wi-Fi iperf-mini (--rf-bench)\nTCP :8766 / UDP :8767 (OSB2 · RFC1918 Only)"]
     end
 
     subgraph ClientLayer ["Clients & AI Ecosystem"]
-        WebUI["OpenSerial Web Dashboard\n(PWA / React 19 / Recharts / Canvas)"]
+        WebUI["OpenSerial Studio Web App\n(PWA / React 19 / Recharts / Canvas / Web Bluetooth)"]
         AI["AI Coding Agent\n(Claude / Cursor / Antigravity)"]
     end
 
     MCU -->|"Direct USB CDC"| WebUI
+    MCU <-->|"BLE 5.0 NUS GATT (Zero USB)"| WebUI
+    MCU <-->|"2.4 GHz LAN Wi-Fi (OSB2)"| RFBENCH
     MCU -->|"Physical Serial"| DEMUX
     SIM -->|"In-Memory Stream"| DEMUX
     DEMUX --> MUX
@@ -106,7 +112,7 @@ Instantly generates memory-safe, production-ready embedded firmware templates:
 - **Zero-Library Arduino Serial Plotter:** Ultra-lightweight firmware without third-party dependencies.
 - **STM32 HAL C (Idle Line DMA):** `HAL_UARTEx_ReceiveToIdle_DMA` circular reception with atomic IRQ protection (`__disable_irq()` / `__enable_irq()`), half-transfer interrupt suppression, and `-u _printf_float` linker guidance.
 - **MicroPython (ESP32 & RP2040 Pico):** Non-blocking `select.poll` event loop with `duty_u16` PWM control and ADC1 pin routing (`GPIO 32..39`) to prevent driver panics when Wi-Fi is active.
-- **ESP32-S3 Wireless & RF (`v3.4.0`):** Zero-external-library Arduino-ESP32 core 3.x firmware using built-in `<WiFi.h>` + `<BLEDevice.h>`, FreeRTOS `xQueueSend`/`xQueueReceive` single-writer UART emission, async `WiFi.scanNetworks(true, true)`, and strict byte-level JSON string escaping (select **Huge APP** partition in Arduino IDE; reports legacy BLE advertising packets; *compile-verified pending hardware test*).
+- **ESP32-S3 Wireless & RF (`v3.5.0` — Hardware Verified):** Unified zero-external-library sketch compatible with **Arduino-ESP32 `2.x`, `3.x`, and `4.0.0`** (`OS_BLE_V4`), combining `<WiFi.h>` + `<BLE.h>`/`<BLEDevice.h>`, FreeRTOS queues (`xQueueSend`/`xQueueReceive`), async `WiFi.scanNetworks(true, true)`, Nordic UART Service GATT benchmarking (`ATT MTU: 247 B`, `OSBM` negotiation, Echo RTT / TX Burst / RX Stream), and LAN `OSB2` TCP/UDP `iperf`-mini benchmarking with automatic scanner radio isolation and compile-time switches (`#define ENABLE_WIFI_BENCH`, `#define ENABLE_BLE_GATT`). Requires **Huge APP (3MB No OTA/1MB SPIFFS)** partition; tested end-to-end on real **ESP32-S3** hardware (`arduino-cli compile` + Web Bluetooth GATT).
 
 ### 6. Unified Bridge Daemon, Homelab Deployment & MCP Server Ecosystem
 - **Single-Port HTTP + WebSocket Server (`v3.3.0`):** Pass `--static-dir ./dist` to serve the built SPA, `/api/health`, and WebSocket bridge (`/ws` and legacy `/`) from one port (`127.0.0.1:8765`), ready for reverse proxies like `tailscale serve --bg 8765` with CSWSH `Origin` validation (`--allow-origin`) and optional constant-time Bearer/query auth (`--token`).
@@ -147,12 +153,15 @@ npm run bridge -- --sim pid_motor
 # Start bridge with physical hardware COM port
 npm run bridge -- --port COM3 --baud 115200
 
+# Optional opt-in LAN Wi-Fi iperf-mini benchmark server (TCP 8766 / UDP 8767, RFC1918 LAN only)
+npm run bridge -- --no-mcp --rf-bench --rf-bench-host 0.0.0.0 --allow-origin https://openserial-studio.pages.dev
+
 # Unified single-port Homelab server (static dist/ + /api/health + /ws)
 npm run build
 npm run bridge -- --no-mcp --static-dir ./dist --ws-host 127.0.0.1 --ws-port 8765
 # Optional env/flags: OPENSERIAL_BRIDGE_TOKEN=<secret> --allow-origin https://openserial-studio.pages.dev --show-all-ports
 
-# Deploy static frontend to Cloudflare Pages (via wrangler.jsonc)
+# Deploy static frontend to Cloudflare Pages (https://openserial-studio.pages.dev/)
 npm run build && npx wrangler pages deploy dist
 
 # Configure in Claude Desktop or Cursor (claude_desktop_config.json):
@@ -166,7 +175,9 @@ npm run build && npx wrangler pages deploy dist
 }
 ```
 
-> **Note for Public HTTPS Deployments (Cloudflare Workers / Pages):** Web Serial (`USB` mode) works natively on any HTTPS origin in Chromium browsers. When connecting from a public `https://*.workers.dev` or `https://*.pages.dev` page to a local Bridge (`ws://127.0.0.1:8765`), modern Chrome/Edge may prompt for **Local Network Access** permission — click **Allow** to let the browser reach your local daemon. To connect from the public site to a remote Tailscale Bridge, pass `--allow-origin https://<your-public-origin>` on the Bridge host and set the Bridge URL to `wss://<your-host>.ts.net/ws` in Settings.
+> **Note on LAN Wi-Fi Benchmark Firewalls (`--rf-bench`):** The Wi-Fi `iperf`-mini server is disabled by default and rejects non-RFC1918 clients. When binding `--rf-bench-host 0.0.0.0` for LAN testing with an ESP32-S3, allow inbound TCP `8766` and UDP `8767` on your **Private / LAN** profile (`node.exe` in Windows Defender Firewall, or local-subnet rules in `ufw` on Linux).
+
+> **Note for Public HTTPS Deployments (Cloudflare Pages):** Use the hosted [OpenSerial Studio](https://openserial-studio.pages.dev/) deployment (`pages.dev`). Both **Web Serial** (`USB` mode) and **Web Bluetooth** (`BLE GATT` RF Bench) work natively over HTTPS in Chromium browsers. When connecting from `https://openserial-studio.pages.dev/` to a local Bridge (`ws://127.0.0.1:8765`), Chrome/Edge may prompt for **Local Network Access** permission — click **Allow**. To connect to a remote Tailscale Bridge, pass `--allow-origin https://openserial-studio.pages.dev` on the Bridge host and configure `wss://<your-host>.ts.net/ws` in Settings.
 
 ---
 
@@ -254,8 +265,11 @@ $$
 ## 🚀 Quick Start Guide
 
 ### System Requirements
-- Node.js (v20+ or v24+)
-- A Chromium-based browser (Google Chrome, Microsoft Edge, Opera, Brave) supporting the **Web Serial API** (or any modern browser when using **Bridge WS** mode).
+- **Browser:** Chromium-based browser (Google Chrome, Microsoft Edge, Opera, Brave) with **Web Serial** and **Web Bluetooth** support — use the hosted web app directly at **[OpenSerial Studio](https://openserial-studio.pages.dev/)**, or run locally below.
+- **Node.js** (`v20+` or `v24+`) — required only if running the local Bridge daemon, MCP server, virtual simulators, or building from source.
+- **Firmware Toolchain (for ESP32-S3 Wireless & RF Lab):** Recommended **[`arduino-cli`](https://arduino.github.io/arduino-cli/)** (`winget install ArduinoSA.CLI` on Windows, `brew install arduino-cli` on macOS/Linux) with Espressif's `esp32:esp32` board package (`2.x / 3.x / 4.0.0`), or Arduino IDE configured with **Partition Scheme: Huge APP (3MB No OTA/1MB SPIFFS)**.
+
+> **Coming in `v3.6.0` (Zero-Install Web Flasher):** We plan to ship a **1-Click Web Flasher (`esptool-js`)** directly inside OpenSerial Studio for prebuilt ESP32-S3 RF & Virtual Shield firmware binaries (with runtime NVS Wi-Fi setup) so users can flash boards right from Chrome/Edge without needing to install `arduino-cli` or Arduino IDE.
 
 ### Installation & Local Run
 
@@ -270,8 +284,22 @@ npm install
 # 3. Launch Vite development server
 npm run dev
 
-# 4. Execute full verification test suite (87 tests across 27 suites)
+# 4. Execute full verification test suite
 npm test
+```
+
+### Compiling & Flashing ESP32-S3 RF Lab Firmware (`arduino-cli`)
+
+Open **Auto Firmware Code Generator (`</>`) → ESP32-S3 Wireless & RF** inside OpenSerial Studio, save the generated sketch as `esp32s3_rf_bench/esp32s3_rf_bench.ino` (optionally setting `WIFI_STA_SSID` / `WIFI_STA_PASS` locally if testing LAN `iperf`-mini), and flash via `arduino-cli`:
+
+```bash
+# Install Espressif ESP32 board support (once)
+arduino-cli core update-index
+arduino-cli core install esp32:esp32
+
+# Compile with Huge APP partition scheme and upload to your board's COM / tty port
+arduino-cli compile --fqbn esp32:esp32:esp32s3:PartitionScheme=huge_app esp32s3_rf_bench
+arduino-cli upload -p <SERIAL_PORT> --fqbn esp32:esp32:esp32s3:PartitionScheme=huge_app esp32s3_rf_bench
 ```
 
 ---
@@ -367,9 +395,10 @@ $ npm test
 ▶ OpenSerial Studio v3.3 — Unified Single-Port HTTP + WS Bridge Integration (2/2 PASS)
 ▶ OpenSerial Studio v3.3 — Security Hardening Regression Suite (18/18 PASS)
 ▶ OpenSerial Studio v3.4 — Wireless & RF Lab (Parser, Spectrum, Store, Simulator & Codegen) (21/21 PASS)
+▶ OpenSerial Studio v3.5 — RF Bench Domain, Opt-in LAN iperf-mini & ESP32-S3 Codegen (14/14 PASS)
 ▶ OpenSerial Studio — Workspace Persistence & Profile Serialization (5/5 PASS)
 
-✔ All 126 tests passing across 40 suites (0 warnings, 0 errors)
+✔ All 140 tests passing across 43 suites (0 warnings, 0 errors; 0 skipped)
 ```
 
 ---

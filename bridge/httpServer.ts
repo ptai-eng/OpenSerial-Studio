@@ -95,7 +95,7 @@ export const BRIDGE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
-  'Permissions-Policy': 'serial=(self), camera=(), microphone=(), geolocation=()',
+  'Permissions-Policy': 'serial=(self), bluetooth=(self), camera=(), microphone=(), geolocation=()',
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:* ws://[::1]:* wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
 };

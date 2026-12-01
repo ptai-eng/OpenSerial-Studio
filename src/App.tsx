@@ -22,7 +22,9 @@ import { useHotkeys } from './hooks/useHotkeys';
 import { useStudioStore, UI_FONT_SCALE_PX } from './store/useStudioStore';
 import { framebufferStore } from './store/framebufferStore';
 import { useRfStore } from './store/rfStore';
+import { useRfBenchStore } from './store/rfBenchStore';
 import { parseRfEvent, type RfEvent } from './lib/rf';
+import { parseRfBenchEvent, type RfBenchEvent } from './lib/rfBench';
 import {
   parseSerialPayloadDetailed,
   extractWidgetsFromBatch,
@@ -189,6 +191,14 @@ function App() {
     setUsbDeviceLabel(status === 'connected' ? activeDeviceDesc.chipLabel : null);
   }, [status, activeDeviceDesc.chipLabel, setUsbDeviceLabel]);
 
+  useEffect(() => {
+    if (sourceMode === 'bridge' && status === 'connected' && bridgeStatus?.rfBench) {
+      useRfBenchStore.getState().setBridgeInfo(bridgeStatus.rfBench);
+    } else {
+      useRfBenchStore.getState().setBridgeInfo(null);
+    }
+  }, [sourceMode, status, bridgeStatus]);
+
   // Baud suggestion banner & active Auto-Scan state (never silently reopens port without user click)
   const [showBaudSuggestion, setShowBaudSuggestion] = useState(false);
   const [baudDirection, setBaudDirection] = useState<BaudDirection>('unknown');
@@ -265,6 +275,7 @@ function App() {
   const binaryDemuxerRef = useRef<StatefulBinaryDemuxer>(new StatefulBinaryDemuxer());
   const incomingPixelsBufferRef = useRef<PixelData[]>([]);
   const rfEventsBufferRef = useRef<RfEvent[]>([]);
+  const rfBenchEventsBufferRef = useRef<RfBenchEvent[]>([]);
   const [incomingPixelsBatch, setIncomingPixelsBatch] = useState<PixelData[]>([]);
   const [hasPixels, setHasPixels] = useState(false);
   const [logs, setLogs] = useState<TerminalLogEntry[]>([]);
@@ -350,6 +361,24 @@ function App() {
           rfEventsBufferRef.current.push(rfEvent);
           if (rfEventsBufferRef.current.length > 1024) {
             rfEventsBufferRef.current = rfEventsBufferRef.current.slice(-512);
+          }
+          if (
+            !isNativeUsbCdcRef.current &&
+            activeDeviceInputRef.current &&
+            savedBaudForSessionRef.current !== baudRateRef.current
+          ) {
+            saveRememberedUsbBaud(activeDeviceInputRef.current, baudRateRef.current);
+            savedBaudForSessionRef.current = baudRateRef.current;
+            setRememberedBaudTick((n) => n + 1);
+          }
+          return;
+        }
+
+        const rfBenchEvent = parseRfBenchEvent(data);
+        if (rfBenchEvent) {
+          rfBenchEventsBufferRef.current.push(rfBenchEvent);
+          if (rfBenchEventsBufferRef.current.length > 512) {
+            rfBenchEventsBufferRef.current = rfBenchEventsBufferRef.current.slice(-256);
           }
           if (
             !isNativeUsbCdcRef.current &&
@@ -487,6 +516,14 @@ function App() {
         const rfBatch = rfEventsBufferRef.current;
         rfEventsBufferRef.current = [];
         useRfStore.getState().ingestBatch(rfBatch, Date.now());
+        if (useStudioStore.getState().activeTab !== 'wireless') {
+          useStudioStore.getState().markNewRf(true);
+        }
+      }
+      if (rfBenchEventsBufferRef.current.length > 0) {
+        const benchBatch = rfBenchEventsBufferRef.current;
+        rfBenchEventsBufferRef.current = [];
+        useRfBenchStore.getState().ingestWifiEvents(benchBatch, Date.now());
         if (useStudioStore.getState().activeTab !== 'wireless') {
           useStudioStore.getState().markNewRf(true);
         }

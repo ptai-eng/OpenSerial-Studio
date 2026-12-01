@@ -550,6 +550,9 @@ const RF_ENVELOPE_TAGS = new Set([
   'wifi_scan',
   'ble_adv',
   'rf_status',
+  'rf_bench_status',
+  'rf_bench_sample',
+  'rf_bench_summary',
 ]);
 
 /**

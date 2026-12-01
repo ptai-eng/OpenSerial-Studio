@@ -26,6 +26,7 @@ import {
 import type { CodegenPlatform } from '../../lib/codegen';
 import { useRfStore, type RfViewMode } from '../../store/rfStore';
 import { WifiSpectrumCanvas } from './WifiSpectrumCanvas';
+import { RfBenchPanel } from './RfBenchPanel';
 import { cn } from '../../lib/utils';
 
 interface WirelessTabProps {
@@ -208,7 +209,9 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
 
   const handleViewMode = (mode: RfViewMode) => {
     setViewMode(mode);
-    sendJsonCmd(buildRfModeCommand(mode));
+    if (mode !== 'bench') {
+      sendJsonCmd(buildRfModeCommand(mode));
+    }
   };
 
   const handleToggleAuto = () => {
@@ -290,6 +293,7 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
                 { id: 'wifi', label: 'Wi-Fi 2.4 GHz' },
                 { id: 'ble', label: 'BLE' },
                 { id: 'coex', label: 'Split Coex' },
+                { id: 'bench', label: 'RF Bench' },
               ] as const
             ).map((opt) => (
               <button
@@ -400,7 +404,13 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {!hasAnyData ? (
+        {viewMode === 'bench' ? (
+          <RfBenchPanel
+            isConnected={isConnected}
+            onSend={onSend}
+            onOpenCodeGen={onOpenCodeGen}
+          />
+        ) : !hasAnyData ? (
           <div className="h-full min-h-[340px] flex items-center justify-center">
             <div className="max-w-lg w-full rounded-2xl border border-white/10 bg-zinc-900/50 p-6 text-center space-y-4">
               <div className="mx-auto w-11 h-11 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center">
@@ -417,6 +427,14 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('bench')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-zinc-900 text-zinc-100 border border-white/15 hover:bg-zinc-800 transition-colors"
+                >
+                  <Bluetooth className="w-4 h-4 text-cyan-400" />
+                  Open RF Bench (BLE GATT / Wi-Fi)
+                </button>
                 <button
                   type="button"
                   onClick={() => onOpenCodeGen('esp32_rf')}

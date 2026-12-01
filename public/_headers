@@ -4,7 +4,7 @@
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
-  Permissions-Policy: serial=(self), camera=(), microphone=(), geolocation=()
+  Permissions-Policy: serial=(self), bluetooth=(self), camera=(), microphone=(), geolocation=()
 /
   Cache-Control: no-cache
 /index.html

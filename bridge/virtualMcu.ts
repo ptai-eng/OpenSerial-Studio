@@ -207,7 +207,7 @@ export class VirtualMcuSimulator {
     set cam_rot_y(v: number) { this.rotY = v; },
   };
 
-  // --- Scenario 5: Wireless & RF Lab (Wi-Fi 2.4 GHz + BLE) ---
+  // --- Scenario 5: Wireless & RF Lab (Wi-Fi 2.4 GHz + BLE + RF Bench) ---
   public rf = {
     mode: 'coex' as 'wifi' | 'ble' | 'coex',
     auto: true,
@@ -215,6 +215,28 @@ export class VirtualMcuSimulator {
     scanSeq: 0,
     bleCursor: 0,
     scanning: false,
+  };
+
+  private rfBench = {
+    active: false,
+    proto: 'tcp_tx' as 'tcp_tx' | 'tcp_rx' | 'udp_echo',
+    host: '127.0.0.1',
+    port: 8766,
+    durationMs: 10_000,
+    chunkBytes: 1460,
+    pps: 50,
+    coex: false,
+    prevAuto: true,
+    seq: 0,
+    totalTicks: 40,
+    totalBytes: 0,
+    sumMbps: 0,
+    peakMbps: 0,
+    sumRssi: 0,
+    rttSamples: [] as number[],
+    jitterMs: 0,
+    prevRttMs: null as number | null,
+    sumLossPct: 0,
   };
 
   private rfRand: () => number = createSeededPrng(0x34005f11);
@@ -247,6 +269,7 @@ export class VirtualMcuSimulator {
     this.rfRand = createSeededPrng(0x34005f11);
     this.rf.scanSeq = 0;
     this.rf.bleCursor = 0;
+    this.rfBench.active = false;
 
     // Emit initial frame immediately at t=0
     this.step();
@@ -354,6 +377,104 @@ export class VirtualMcuSimulator {
           this.rf.intervalMs = Math.max(2000, Math.min(60_000, Math.round(cmd.interval_ms)));
         }
         this.emitRfStatus(nowMs, false);
+      } else if (cmd.cmd === 'rf_bench_wifi') {
+        const proto =
+          cmd.proto === 'tcp_rx' || cmd.proto === 'udp_echo' ? cmd.proto : 'tcp_tx';
+        const host = typeof cmd.host === 'string' && cmd.host.trim() ? cmd.host.trim().slice(0, 63) : '127.0.0.1';
+        const port =
+          typeof cmd.port === 'number' && Number.isFinite(cmd.port)
+            ? Math.max(1, Math.min(65535, Math.round(cmd.port)))
+            : proto === 'udp_echo'
+              ? 8767
+              : 8766;
+        const durationMs =
+          typeof cmd.duration_ms === 'number' && Number.isFinite(cmd.duration_ms)
+            ? Math.max(1000, Math.min(30_000, Math.round(cmd.duration_ms)))
+            : 10_000;
+        const chunkBytes =
+          typeof cmd.chunk_bytes === 'number' && Number.isFinite(cmd.chunk_bytes)
+            ? Math.max(12, Math.min(16_384, Math.round(cmd.chunk_bytes)))
+            : proto === 'udp_echo'
+              ? 256
+              : 1460;
+        const pps =
+          typeof cmd.pps === 'number' && Number.isFinite(cmd.pps)
+            ? Math.max(1, Math.min(4000, Math.round(cmd.pps)))
+            : 50;
+        const coex = Boolean(cmd.coex);
+
+        if (!this.rfBench.active) {
+          this.rfBench.prevAuto = this.rf.auto;
+        }
+        this.rf.auto = false;
+        this.rfBench = {
+          active: true,
+          proto,
+          host,
+          port,
+          durationMs,
+          chunkBytes,
+          pps,
+          coex,
+          prevAuto: this.rfBench.prevAuto,
+          seq: 0,
+          totalTicks: Math.max(4, Math.round((durationMs / 1000) * this.sampleRateHz)),
+          totalBytes: 0,
+          sumMbps: 0,
+          peakMbps: 0,
+          sumRssi: 0,
+          rttSamples: [],
+          jitterMs: 0,
+          prevRttMs: null,
+          sumLossPct: 0,
+        };
+        this.emitTextLine(
+          JSON.stringify({
+            rf: 'rf_bench_status',
+            state: 'connecting',
+            proto,
+            host,
+            port,
+            wifi_ip: '192.168.1.142',
+            rssi: -49,
+            coex,
+            err: '',
+            t_ms: nowMs,
+          }),
+        );
+        this.emitTextLine(
+          JSON.stringify({
+            rf: 'rf_bench_status',
+            state: 'running',
+            proto,
+            host,
+            port,
+            wifi_ip: '192.168.1.142',
+            rssi: -49,
+            coex,
+            err: '',
+            t_ms: nowMs + 15,
+          }),
+        );
+      } else if (cmd.cmd === 'rf_bench_stop') {
+        if (this.rfBench.active) {
+          this.finishRfBench(nowMs, true);
+        } else {
+          this.emitTextLine(
+            JSON.stringify({
+              rf: 'rf_bench_status',
+              state: 'idle',
+              proto: this.rfBench.proto,
+              host: this.rfBench.host,
+              port: this.rfBench.port,
+              wifi_ip: '192.168.1.142',
+              rssi: -52,
+              coex: false,
+              err: '',
+              t_ms: nowMs,
+            }),
+          );
+        }
       }
     }
   }
@@ -443,6 +564,138 @@ export class VirtualMcuSimulator {
     }
   }
 
+  private stepRfBench(tMs: number): void {
+    const b = this.rfBench;
+    b.seq += 1;
+    const progress = Math.min(1, b.seq / Math.max(1, b.totalTicks));
+
+    // Realistic walk-away RSSI sweep (-46 dBm -> -78 dBm) so σ_RSSI > 3 dB over 20+ samples
+    const rssiWalk = -46 - 30 * progress + Math.sin(progress * Math.PI * 3) * 3.5;
+    const rssiNoise = (this.rfRand() - 0.5) * 3.0;
+    const rssi = Math.round(Math.max(-92, Math.min(-34, rssiWalk + rssiNoise)));
+    const snrNorm = Math.max(0.08, Math.min(1, (rssi + 88) / 44));
+
+    const coexPenalty = b.coex ? 0.66 : 1.0;
+    const dtSec = 1 / this.sampleRateHz;
+    let mbps: number;
+    let rttMs: number | null = null;
+    let rttMinMs: number | null = null;
+    let rttP95Ms: number | null = null;
+    let jitterMs: number | null = null;
+    let lossPct = 0;
+
+    if (b.proto === 'udp_echo') {
+      const nominalMbps = (b.pps * b.chunkBytes * 8) / 1_000_000;
+      const lossBase = (1 - snrNorm) * 2.2 + (b.coex ? 2.8 : 0.15);
+      lossPct = Number(Math.max(0, Math.min(25, lossBase + (this.rfRand() - 0.5) * 0.8)).toFixed(2));
+      mbps = Number(Math.max(0.05, nominalMbps * (1 - lossPct / 100) * coexPenalty).toFixed(3));
+      const baseRtt = 2.1 + (1 - snrNorm) * 7.5 + (b.coex ? 4.6 : 0);
+      rttMs = Number(Math.max(0.8, baseRtt + (this.rfRand() - 0.5) * (b.coex ? 3.8 : 1.1)).toFixed(2));
+      if (b.prevRttMs !== null) {
+        const d = Math.abs(rttMs - b.prevRttMs);
+        b.jitterMs = b.jitterMs + (d - b.jitterMs) / 16;
+      }
+      b.prevRttMs = rttMs;
+      b.rttSamples.push(rttMs);
+      if (b.rttSamples.length > 256) b.rttSamples.shift();
+      const sorted = [...b.rttSamples].sort((x, y) => x - y);
+      rttMinMs = sorted[0];
+      rttP95Ms = sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * 0.95))];
+      jitterMs = Number(b.jitterMs.toFixed(2));
+    } else {
+      const peakCap = b.proto === 'tcp_rx' ? 29.5 : 24.5;
+      const noise = (this.rfRand() - 0.5) * 1.4;
+      mbps = Number(Math.max(1.2, (3.5 + snrNorm * (peakCap - 3.5)) * coexPenalty + noise).toFixed(2));
+      if (b.coex && b.seq % 3 === 0) {
+        // Keep BLE activity visible in Split/BLE panels during Coex Stress
+        this.emitBleBurst(tMs + 5, 1);
+      }
+    }
+
+    const bytes = Math.round((mbps * 1_000_000 * dtSec) / 8);
+    b.totalBytes += bytes;
+    b.sumMbps += mbps;
+    if (mbps > b.peakMbps) b.peakMbps = mbps;
+    b.sumRssi += rssi;
+    b.sumLossPct += lossPct;
+
+    this.emitTextLine(
+      JSON.stringify({
+        rf: 'rf_bench_sample',
+        proto: b.proto,
+        seq: b.seq,
+        mbps,
+        rssi,
+        ...(rttMs !== null ? { rtt_ms: rttMs, rtt_min_ms: rttMinMs, rtt_p95_ms: rttP95Ms, jitter_ms: jitterMs } : {}),
+        loss_pct: lossPct,
+        bytes,
+        coex: b.coex,
+        t_ms: tMs,
+      }),
+    );
+
+    if (b.seq >= b.totalTicks) {
+      this.finishRfBench(tMs, false);
+    }
+  }
+
+  private finishRfBench(tMs: number, stoppedEarly: boolean): void {
+    const b = this.rfBench;
+    b.active = false;
+    this.rf.auto = b.prevAuto;
+
+    const count = Math.max(1, b.seq);
+    const avgMbps = Number((b.sumMbps / count).toFixed(2));
+    const avgRssi = Math.round(b.sumRssi / count);
+    const avgLoss = Number((b.sumLossPct / count).toFixed(2));
+    const sorted = [...b.rttSamples].sort((x, y) => x - y);
+    const rttMin = sorted.length > 0 ? sorted[0] : 0;
+    const rttAvg =
+      sorted.length > 0
+        ? Number((sorted.reduce((acc, v) => acc + v, 0) / sorted.length).toFixed(2))
+        : 0;
+    const rttP95 =
+      sorted.length > 0
+        ? sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * 0.95))]
+        : 0;
+
+    if (b.seq > 0) {
+      this.emitTextLine(
+        JSON.stringify({
+          rf: 'rf_bench_summary',
+          proto: b.proto,
+          duration_ms: Math.round((b.seq / this.sampleRateHz) * 1000),
+          avg_mbps: avgMbps,
+          peak_mbps: Number(b.peakMbps.toFixed(2)),
+          avg_rssi: avgRssi,
+          rtt_min_ms: rttMin,
+          rtt_avg_ms: rttAvg,
+          rtt_p95_ms: rttP95,
+          jitter_ms: Number(b.jitterMs.toFixed(2)),
+          loss_pct: avgLoss,
+          total_bytes: b.totalBytes,
+          coex: b.coex,
+          t_ms: tMs,
+        }),
+      );
+    }
+
+    this.emitTextLine(
+      JSON.stringify({
+        rf: 'rf_bench_status',
+        state: stoppedEarly ? 'idle' : 'done',
+        proto: b.proto,
+        host: b.host,
+        port: b.port,
+        wifi_ip: '192.168.1.142',
+        rssi: b.seq > 0 ? avgRssi : -52,
+        coex: b.coex,
+        err: '',
+        t_ms: tMs + 10,
+      }),
+    );
+  }
+
   /**
    * Advances simulation physics by one step and emits telemetry frame.
    */
@@ -457,6 +710,10 @@ export class VirtualMcuSimulator {
 
     if (this.scenario === 'wireless_rf') {
       const tMs = Math.floor(tSec * 1000);
+      if (this.rfBench.active) {
+        this.stepRfBench(tMs);
+        return;
+      }
       if (this.tickCount === 1) {
         this.emitRfStatus(tMs, false);
         if (this.rf.mode === 'wifi' || this.rf.mode === 'coex') {

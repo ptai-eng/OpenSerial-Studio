@@ -8,7 +8,7 @@ import {
   pruneStaleRfState,
 } from '../lib/rf';
 
-export type RfViewMode = 'wifi' | 'ble' | 'coex';
+export type RfViewMode = 'wifi' | 'ble' | 'coex' | 'bench';
 
 export interface RfStoreState extends RfDataState {
   viewMode: RfViewMode;

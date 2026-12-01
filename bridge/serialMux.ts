@@ -5,6 +5,13 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { VirtualMcuSimulator, type SimulationScenario } from './virtualMcu.ts';
 import { BRIDGE_VERSION } from './version.ts';
 import {
+  RF_BENCH_DEFAULT_HOST,
+  RF_BENCH_DEFAULT_TCP_PORT,
+  RF_BENCH_DEFAULT_UDP_PORT,
+  RfBenchServer,
+  type RfBenchServerStatus,
+} from './rfBenchServer.ts';
+import {
   ALLOWED_SIM_SCENARIOS,
   filterPhysicalLinuxPorts,
   isAllowedLinuxRealDevicePath,
@@ -57,6 +64,10 @@ export interface SerialMultiplexerOptions {
   showAllPorts?: boolean;
   maxWsClients?: number;
   maxWsPayloadBytes?: number;
+  rfBenchEnabled?: boolean;
+  rfBenchHost?: string;
+  rfBenchTcpPort?: number;
+  rfBenchUdpPort?: number;
 }
 
 export interface MultiplexerStatus {
@@ -69,6 +80,7 @@ export interface MultiplexerStatus {
   totalCommandsSent: number;
   droppedFrames: number;
   availablePorts?: SerialPortInfo[];
+  rfBench?: RfBenchServerStatus;
 }
 
 export interface TelemetrySummaryResponse {
@@ -143,6 +155,11 @@ export class SerialMultiplexer {
   public allowedOrigins: string[];
   public publicHosts: string[];
   public showAllPorts: boolean;
+  public rfBenchEnabled: boolean;
+  public rfBenchHost: string;
+  public rfBenchTcpPort: number;
+  public rfBenchUdpPort: number;
+  private rfBenchServer: RfBenchServer | null = null;
 
   constructor(portOrOptions: number | SerialMultiplexerOptions = 8765) {
     if (typeof portOrOptions === 'number') {
@@ -155,6 +172,10 @@ export class SerialMultiplexer {
       this.showAllPorts = false;
       this.maxWsClients = 32;
       this.maxWsPayloadBytes = 64 * 1024;
+      this.rfBenchEnabled = false;
+      this.rfBenchHost = RF_BENCH_DEFAULT_HOST;
+      this.rfBenchTcpPort = RF_BENCH_DEFAULT_TCP_PORT;
+      this.rfBenchUdpPort = RF_BENCH_DEFAULT_UDP_PORT;
     } else {
       this.wsPort = portOrOptions.wsPort ?? 8765;
       this.wsHost = portOrOptions.wsHost ?? '127.0.0.1';
@@ -165,6 +186,10 @@ export class SerialMultiplexer {
       this.showAllPorts = Boolean(portOrOptions.showAllPorts);
       this.maxWsClients = Math.max(1, portOrOptions.maxWsClients ?? 32);
       this.maxWsPayloadBytes = Math.max(1024, portOrOptions.maxWsPayloadBytes ?? 64 * 1024);
+      this.rfBenchEnabled = Boolean(portOrOptions.rfBenchEnabled);
+      this.rfBenchHost = portOrOptions.rfBenchHost?.trim() || RF_BENCH_DEFAULT_HOST;
+      this.rfBenchTcpPort = portOrOptions.rfBenchTcpPort ?? RF_BENCH_DEFAULT_TCP_PORT;
+      this.rfBenchUdpPort = portOrOptions.rfBenchUdpPort ?? RF_BENCH_DEFAULT_UDP_PORT;
     }
   }
 
@@ -223,6 +248,7 @@ export class SerialMultiplexer {
           status: this.status,
           activePort: this.activePort,
           clients: this.wsClients.size,
+          rfBench: this.getRfBenchStatus(),
         },
         req.method === 'HEAD',
       );
@@ -409,10 +435,36 @@ export class SerialMultiplexer {
           if (addr && typeof addr === 'object') {
             this.wsPort = (addr as AddressInfo).port;
           }
-          if (!settled) {
-            settled = true;
-            resolve();
+          if (!this.rfBenchEnabled) {
+            if (!settled) {
+              settled = true;
+              resolve();
+            }
+            return;
           }
+          const bench = new RfBenchServer({
+            host: this.rfBenchHost,
+            tcpPort: this.rfBenchTcpPort,
+            udpPort: this.rfBenchUdpPort,
+          });
+          bench
+            .start()
+            .then(() => {
+              this.rfBenchServer = bench;
+              this.rfBenchTcpPort = bench.tcpPort;
+              this.rfBenchUdpPort = bench.udpPort;
+              if (!settled) {
+                settled = true;
+                resolve();
+              }
+            })
+            .catch(async (err) => {
+              await this.stopServer();
+              if (!settled) {
+                settled = true;
+                reject(err);
+              }
+            });
         });
       } catch (err) {
         if (!settled) {
@@ -435,14 +487,24 @@ export class SerialMultiplexer {
       }
       this.wsClients.clear();
 
+      const closeBench = () => {
+        if (this.rfBenchServer) {
+          const bench = this.rfBenchServer;
+          this.rfBenchServer = null;
+          bench.stop().finally(() => resolve());
+        } else {
+          resolve();
+        }
+      };
+
       const closeHttp = () => {
         if (this.httpServer) {
           const server = this.httpServer;
           this.httpServer = null;
-          server.close(() => resolve());
+          server.close(() => closeBench());
           server.closeAllConnections?.();
         } else {
-          resolve();
+          closeBench();
         }
       };
 
@@ -855,6 +917,19 @@ export class SerialMultiplexer {
     };
   }
 
+  public getRfBenchStatus(): RfBenchServerStatus {
+    if (this.rfBenchServer) {
+      return this.rfBenchServer.getStatus();
+    }
+    return {
+      enabled: false,
+      host: this.rfBenchHost,
+      tcpPort: this.rfBenchTcpPort,
+      udpPort: this.rfBenchUdpPort,
+      lanHosts: [],
+    };
+  }
+
   public getStatus(): MultiplexerStatus {
     return {
       activePort: this.activePort,
@@ -866,6 +941,7 @@ export class SerialMultiplexer {
       totalCommandsSent: this.totalCommandsSent,
       droppedFrames: this.droppedFrames,
       availablePorts: this.cachedPorts,
+      rfBench: this.getRfBenchStatus(),
     };
   }
 

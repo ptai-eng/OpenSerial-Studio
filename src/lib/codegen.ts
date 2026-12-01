@@ -77,7 +77,7 @@ export function generateArduinoCode(widgets: string[], controls: ControlSpec[]):
   const txWidgets = hasTx ? widgets : ['Temperature', 'Humidity'];
 
   let code = `/*
- * OpenSerial Studio v3.4 — Auto-Generated Firmware
+ * OpenSerial Studio v3.5 — Auto-Generated Firmware
  * Target: Arduino (Uno, Mega, Nano) / ESP32 / WCH CH32V208 (RISC-V)
  * Protocol: JSON + 8-Byte Bit-Packed Framebuffer over UART (115200 bps)
  * Dependency: ArduinoJson v7+ (install via Library Manager)
@@ -226,7 +226,7 @@ export function generateArduinoPlotterCode(widgets: string[], controls: ControlS
   const txWidgets = hasTx ? widgets : ['Temp', 'Humid'];
 
   let code = `/*
- * OpenSerial Studio v3.4 — Zero-Library Lightweight Firmware
+ * OpenSerial Studio v3.5 — Zero-Library Lightweight Firmware
  * Target: Any 8-bit/32-bit MCU (ATmega328P, ATtiny, STM32duino, ESP32)
  * Protocol: Key:Value Serial Plotter Stream (Zero external libraries required!)
  */
@@ -340,7 +340,7 @@ export function generateSTM32Code(widgets: string[], controls: ControlSpec[]): s
   const txWidgets = hasTx ? widgets : ['Temperature', 'Voltage_V'];
 
   let code = `/*
- * OpenSerial Studio v3.4 — STM32 HAL Firmware Template
+ * OpenSerial Studio v3.5 — STM32 HAL Firmware Template
  * Target: STM32F1 / STM32F4 / STM32G4 / STM32H7 (STM32CubeIDE)
  * UART Peripheral: huart2 (115200-8-N-1, DMA / Interrupt RX enabled)
  *
@@ -483,7 +483,7 @@ export function generateMicroPythonCode(widgets: string[], controls: ControlSpec
   const txWidgets = hasTx ? widgets : ['Temperature', 'Humidity'];
 
   let code = `"""
-OpenSerial Studio v3.4 — Auto-Generated MicroPython Firmware
+OpenSerial Studio v3.5 — Auto-Generated MicroPython Firmware
 Target: ESP32 / Raspberry Pi Pico (RP2040 / RP2350)
 Protocol: JSON over USB CDC / UART (115200 bps)
 """
@@ -606,45 +606,128 @@ export function escapeEsp32JsonBytes(bytes: Uint8Array): string {
 }
 
 /**
- * Platform 5: ESP32-S3 Wireless & RF Lab Bench (Built-in WiFi.h + BLEDevice.h)
- * Zero external libraries, FreeRTOS queue for thread-safe BLE emission, async Wi-Fi scan.
+ * Platform 5: ESP32-S3 Unified Wireless & RF Lab Firmware (v3.5)
+ * Combines Slice 1 (async Wi-Fi 2.4 GHz + FreeRTOS-queued BLE adv scanner)
+ * with Slice 2 (BLE NUS GATT benchmark server + LAN Wi-Fi OSB2 iperf-mini client).
+ * Zero external libraries; compatible with Arduino-ESP32 Core 2.x and 3.x.
  */
 export function generateEsp32WirelessRfCode(): string {
   return `/*
- * OpenSerial Studio v3.4 — ESP32-S3 Wireless & RF Lab Firmware
- * Target: ESP32-S3 / ESP32 (Arduino-ESP32 core 3.x)
+ * OpenSerial Studio v3.5 — Unified ESP32-S3 Wireless & RF Lab Firmware
+ * Target: ESP32-S3 / ESP32 (Arduino-ESP32 Core 2.x, 3.x & 4.x)
  * Baudrate: 115200 bps (match OpenSerial Studio UART baudrate)
- * Dependencies: None (uses built-in <WiFi.h> + <BLEDevice.h> + FreeRTOS)
+ * Dependencies: None (uses built-in <WiFi.h> + <WiFiUdp.h> + <BLE.h>/<BLEDevice.h> + FreeRTOS)
+ *
+ * Includes:
+ *   1) Slice 1 RF Scanner: Async 2.4 GHz Wi-Fi AP scan + FreeRTOS-queued BLE adv scan
+ *   2) Slice 2 BLE NUS GATT Bench: Web Bluetooth Echo RTT, TX Burst (OSBR ground-truth),
+ *      RX Notify Stream, and negotiated ATT MTU report (OSBQ -> OSBM) — works over HTTPS with zero USB
+ *   3) Slice 2 LAN Wi-Fi iperf-mini Client: TCP TX (OSB2TX/OSB2OK), TCP RX (OSB2RX),
+ *      UDP Echo (OSB2 RTT/P95/RFC 3550 jitter/loss), and BLE Coex Stress mode
  *
  * IMPORTANT — Flash Partition Scheme:
  *   Wi-Fi + Bluedroid exceeds the default 1.2 MB app partition.
- *   In Arduino IDE select: Tools -> Partition Scheme -> "Huge APP (3MB No OTA/1MB SPIFFS)"
- *   (or swap <BLEDevice.h> for NimBLE-Arduino if you need OTA partitions).
+ *   Select Partition Scheme -> "Huge APP (3MB No OTA/1MB SPIFFS)"
+ *   (CLI: --fqbn esp32:esp32:esp32s3:PartitionScheme=huge_app, or NimBLE-Arduino for smaller flash).
  *
- * Note:
+ * Notes:
  *   - Built-in Bluedroid BLEScan reports legacy advertising packets only.
- *     BLE 5 extended advertising requires the ESP-IDF extended-scan API.
- *   - Status: Compile-verified pending hardware test.
- *   - Memory & Thread Safety: Zero Arduino String declarations in scan/emit paths.
- *     BLE callbacks enqueue fixed-size structs into a FreeRTOS queue; only loop() writes to Serial.
+ *   - Core 2.x / 3.x / 4.x Auto-Adapter: uses <BLE.h> on Core 4.x (getValue(&len), ms scan duration)
+ *     and <BLEDevice.h> getData()/getLength() on Core 2.x/3.x (never zero-arg getValue()).
+ *   - Never calls notify() inside onWrite() callbacks (uses FreeRTOS bleTxQueue drained in loop()).
+ *   - Zero Arduino String variable declarations in hot scan/bench paths.
+ *   - Leave WIFI_STA_SSID empty ("") to run Scanner + Web Bluetooth GATT with zero Wi-Fi credentials.
  */
 
+#define ENABLE_WIFI_BENCH 1  // Set 0 to exclude LAN Wi-Fi iperf-mini client
+#define ENABLE_BLE_GATT   1  // Set 0 to exclude BLE NUS GATT benchmark server
+
+// Optional Wi-Fi STA credentials (only required for LAN Wi-Fi iperf-mini benchmarks).
+// Keep blank ("") if using RF Scanner + zero-USB Web Bluetooth GATT only.
+static const char* WIFI_STA_SSID = "";
+static const char* WIFI_STA_PASS = "";
+
 #include <Arduino.h>
+#if !defined(ESP_ARDUINO_VERSION_MAJOR) && defined(__has_include)
+  #if __has_include(<esp_arduino_version.h>)
+    #include <esp_arduino_version.h>
+  #endif
+#endif
 #include <WiFi.h>
 #include <esp_wifi.h>
+#if ENABLE_WIFI_BENCH
+#include <WiFiUdp.h>
+#include <lwip/sockets.h>
+#endif
+
+#if defined(ESP_ARDUINO_VERSION_MAJOR)
+  #if ESP_ARDUINO_VERSION_MAJOR >= 4
+    #define OS_BLE_V4 1
+  #else
+    #define OS_BLE_V4 0
+  #endif
+#elif defined(__has_include)
+  #if __has_include(<BLE.h>)
+    #define OS_BLE_V4 1
+  #else
+    #define OS_BLE_V4 0
+  #endif
+#else
+  #define OS_BLE_V4 0
+#endif
+
+#if OS_BLE_V4
+#include <BLE.h>
+#else
 #include <BLEDevice.h>
 #include <BLEScan.h>
 #include <BLEAdvertisedDevice.h>
+#if ENABLE_BLE_GATT
+#include <BLEServer.h>
+#include <BLEUtils.h>
+#include <BLE2902.h>
+#endif
+#endif
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static const uint32_t UART_BAUD = 115200; // Match OpenSerial Studio baudrate
-static const size_t BLE_QUEUE_DEPTH = 32;
+static const size_t BLE_ADV_QUEUE_DEPTH = 32;
 
+// ---------------------------------------------------------------------------
+// Portable Little-Endian Helpers
+// ---------------------------------------------------------------------------
+static inline uint16_t readU16LE(const uint8_t* p) {
+  return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
+static inline uint32_t readU32LE(const uint8_t* p) {
+  return (uint32_t)p[0]
+    | ((uint32_t)p[1] << 8)
+    | ((uint32_t)p[2] << 16)
+    | ((uint32_t)p[3] << 24);
+}
+
+static inline void writeU16LE(uint8_t* p, uint16_t v) {
+  p[0] = (uint8_t)(v & 0xFF);
+  p[1] = (uint8_t)((v >> 8) & 0xFF);
+}
+
+static inline void writeU32LE(uint8_t* p, uint32_t v) {
+  p[0] = (uint8_t)(v & 0xFF);
+  p[1] = (uint8_t)((v >> 8) & 0xFF);
+  p[2] = (uint8_t)((v >> 16) & 0xFF);
+  p[3] = (uint8_t)((v >> 24) & 0xFF);
+}
+
+// ---------------------------------------------------------------------------
+// Slice 1: RF Scanner State & Queues
+// ---------------------------------------------------------------------------
 struct BleAdvRecord {
   char mac[18];
   uint8_t isRandom;
@@ -661,8 +744,50 @@ static QueueHandle_t bleQueue = nullptr;
 static volatile uint32_t droppedBleCount = 0;
 static volatile bool bleScanning = false;
 
+struct OsStrUtil {
+  static void copyCstr(char* dst, size_t dstCap, const char* src, const char* fallback) {
+    if (!dst || dstCap == 0) return;
+    const char* s = (src != nullptr && src[0] != '\\0') ? src : fallback;
+    if (!s) {
+      dst[0] = '\\0';
+      return;
+    }
+    strncpy(dst, s, dstCap - 1);
+    dst[dstCap - 1] = '\\0';
+  }
+
+  template <typename TStr>
+  static void copyTrunc(char* dst, size_t dstCap, const TStr& src, const char* fallback) {
+    copyCstr(dst, dstCap, src.c_str(), fallback);
+  }
+
+  static void encodeMfgBytes(char* dst, size_t dstCap, const uint8_t* raw, size_t rawLen) {
+    if (!dst || dstCap == 0) return;
+    static const char HEX_DIGITS[] = "0123456789ABCDEF";
+    size_t outPos = 0;
+    if (raw != nullptr) {
+      for (size_t i = 0; i < rawLen && outPos + 2 < dstCap; i++) {
+        uint8_t b = raw[i];
+        dst[outPos++] = HEX_DIGITS[(b >> 4) & 0x0F];
+        dst[outPos++] = HEX_DIGITS[b & 0x0F];
+      }
+    }
+    dst[outPos] = '\\0';
+  }
+
+  template <typename TStr>
+  static void encodeMfgStr(char* dst, size_t dstCap, const TStr& rawStr) {
+    encodeMfgBytes(dst, dstCap, reinterpret_cast<const uint8_t*>(rawStr.c_str()), rawStr.length());
+  }
+};
+
+#if OS_BLE_V4
+static BLEScan bleScanHandle;
+static bool bleScanReady = false;
+#else
 static BLEScan* pBleScan = nullptr;
-static char rxLineBuf[256];
+#endif
+static char rxLineBuf[384];
 static size_t rxLineLen = 0;
 static char txLineBuf[512];
 
@@ -672,6 +797,409 @@ static uint32_t autoIntervalMs = 4000;
 static uint32_t lastAutoTriggerMs = 0;
 static uint32_t wifiScanSeq = 0;
 static bool wifiScanning = false;
+
+// ---------------------------------------------------------------------------
+// Slice 2A: BLE NUS GATT Benchmark State (OSBQ/OSBM/OSBG/OSBT/OSBE/OSBR/OSBS/OSBN/OSBX)
+// ---------------------------------------------------------------------------
+#if ENABLE_BLE_GATT
+static const char* BLE_DEVICE_NAME = "OpenSerial-S3";
+static const char* BLE_NUS_SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+static const char* BLE_NUS_RX_CHAR_UUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+static const char* BLE_NUS_TX_CHAR_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+static const size_t BLE_TX_QUEUE_DEPTH = 16;
+
+struct BleTxPacket {
+  uint16_t len;
+  uint8_t data[244];
+};
+
+#if OS_BLE_V4
+static BLEServer bleServerHandle;
+static BLECharacteristic nusTxChar;
+static bool bleGattReady = false;
+#else
+static BLEServer* pBleServer = nullptr;
+static BLECharacteristic* pNusTxChar = nullptr;
+#endif
+static QueueHandle_t bleTxQueue = nullptr;
+
+static volatile bool bleGattConnected = false;
+static volatile uint16_t bleGattConnId = 0;
+static volatile uint16_t bleNegotiatedMtu = 23;
+static volatile uint16_t bleMaxPayload = 20;
+static volatile bool bleRestartAdvPending = false;
+static volatile uint32_t bleRestartAdvAtMs = 0;
+static volatile bool blePauseScanPending = false;
+
+// TX Burst receiver ground-truth state
+static volatile bool bleTxBurstActive = false;
+static volatile uint32_t bleTxStartMs = 0;
+static volatile uint32_t bleTxRxPkts = 0;
+static volatile uint32_t bleTxRxBytes = 0;
+static volatile uint32_t bleTxLostPkts = 0;
+static volatile uint32_t bleTxLastSeq = 0;
+static volatile bool bleTxHasSeq = false;
+
+// RX Notify Stream state (driven from loop())
+static volatile bool bleRxStreamActive = false;
+static volatile uint16_t bleRxStreamLen = 20;
+static volatile uint16_t bleRxStreamPaceMs = 15;
+static volatile uint32_t bleRxStreamEndMs = 0;
+static volatile uint32_t bleRxStreamNextMs = 0;
+static volatile uint32_t bleRxStreamSeq = 0;
+
+static void updateNegotiatedMtu(uint16_t rawMtu) {
+  uint16_t mtu = rawMtu;
+  if (mtu < 23) mtu = 23;
+  if (mtu > 517) mtu = 517;
+  uint16_t maxP = (mtu > 23) ? (uint16_t)(mtu - 3) : 20;
+  if (maxP < 20) maxP = 20;
+  if (maxP > 244) maxP = 244;
+  bleNegotiatedMtu = mtu;
+  bleMaxPayload = maxP;
+}
+
+static void enqueueBlePacket(const uint8_t* data, size_t len) {
+  if (bleTxQueue == nullptr || !bleGattConnected || len == 0) return;
+  BleTxPacket pkt;
+  uint16_t cap = bleMaxPayload;
+  if (cap < 20) cap = 20;
+  if (cap > 244) cap = 244;
+  pkt.len = (uint16_t)(len > cap ? cap : len);
+  memcpy(pkt.data, data, pkt.len);
+  xQueueSend(bleTxQueue, &pkt, 0);
+}
+
+static uint16_t bleGetPeerMtu(uint16_t connId) {
+#if OS_BLE_V4
+  return bleGattReady ? bleServerHandle.getPeerMTU(connId) : 23;
+#else
+  return (pBleServer != nullptr) ? pBleServer->getPeerMTU(connId) : 23;
+#endif
+}
+
+static bool bleHasTxHandle() {
+#if OS_BLE_V4
+  return bleGattReady;
+#else
+  return pNusTxChar != nullptr;
+#endif
+}
+
+static void bleNusTxNotify(const uint8_t* data, size_t len) {
+  if (!data || len == 0 || !bleGattConnected) return;
+#if OS_BLE_V4
+  if (bleGattReady) {
+    nusTxChar.notify(data, len);
+  }
+#else
+  if (pNusTxChar != nullptr) {
+    pNusTxChar->setValue(const_cast<uint8_t*>(data), len);
+    pNusTxChar->notify();
+  }
+#endif
+}
+
+static void enqueueBleMtuReport() {
+  if (bleGattConnected) {
+    uint16_t peerMtu = bleGetPeerMtu(bleGattConnId);
+    if (peerMtu >= 23 && peerMtu <= 517) {
+      updateNegotiatedMtu(peerMtu);
+    }
+  }
+  uint8_t frame[8];
+  frame[0] = 'O'; frame[1] = 'S'; frame[2] = 'B'; frame[3] = 'M';
+  writeU16LE(frame + 4, bleNegotiatedMtu);
+  writeU16LE(frame + 6, bleMaxPayload);
+  enqueueBlePacket(frame, sizeof(frame));
+}
+
+static void onBleGattConnect(uint16_t connId, uint16_t peerMtu) {
+  bleGattConnected = true;
+  bleGattConnId = connId;
+  updateNegotiatedMtu(peerMtu);
+  bleTxBurstActive = false;
+  bleRxStreamActive = false;
+  blePauseScanPending = true;
+}
+
+static void onBleGattDisconnect() {
+  bleGattConnected = false;
+  bleTxBurstActive = false;
+  bleRxStreamActive = false;
+  updateNegotiatedMtu(23);
+  bleRestartAdvPending = true;
+  bleRestartAdvAtMs = millis() + 150;
+}
+
+static void onBleGattMtuChanged(uint16_t mtu) {
+  updateNegotiatedMtu(mtu);
+  enqueueBleMtuReport();
+}
+
+static void handleNusRxWrite(const uint8_t* data, size_t len) {
+  if (!data || len < 4) return;
+
+  // 1) OSBQ: Negotiated ATT MTU Query -> enqueue 8-byte OSBM
+  if (memcmp(data, "OSBQ", 4) == 0) {
+    enqueueBleMtuReport();
+    return;
+  }
+
+  // 2) OSBG: Echo RTT frame -> mirror verbatim via bleTxQueue (notify only in loop())
+  if (memcmp(data, "OSBG", 4) == 0 && len >= 12) {
+    enqueueBlePacket(data, len);
+    return;
+  }
+
+  // 3) OSBT: TX Burst packet -> update receiver ground-truth counters
+  if (memcmp(data, "OSBT", 4) == 0 && len >= 8) {
+    uint32_t seq = readU32LE(data + 4);
+    if (!bleTxBurstActive || seq == 0) {
+      bleTxBurstActive = true;
+      bleTxStartMs = millis();
+      bleTxRxPkts = 0;
+      bleTxRxBytes = 0;
+      bleTxLostPkts = 0;
+      bleTxLastSeq = 0;
+      bleTxHasSeq = false;
+    }
+    if (bleTxHasSeq && seq > bleTxLastSeq + 1) {
+      bleTxLostPkts += (seq - bleTxLastSeq - 1);
+    }
+    bleTxLastSeq = seq;
+    bleTxHasSeq = true;
+    bleTxRxPkts = bleTxRxPkts + 1;
+    bleTxRxBytes += (uint32_t)len;
+    return;
+  }
+
+  // 4) OSBE: TX Burst End -> enqueue 20-byte OSBR receiver ground-truth report
+  if (memcmp(data, "OSBE", 4) == 0 && len >= 8) {
+    uint32_t totalSent = readU32LE(data + 4);
+    uint32_t durMs = bleTxBurstActive ? (millis() - bleTxStartMs) : 1;
+    if (durMs == 0) durMs = 1;
+    uint32_t rxPkts = bleTxRxPkts;
+    uint32_t rxBytes = bleTxRxBytes;
+    uint32_t lostPkts = bleTxLostPkts;
+    if (totalSent > rxPkts && (totalSent - rxPkts) > lostPkts) {
+      lostPkts = totalSent - rxPkts;
+    }
+    bleTxBurstActive = false;
+
+    uint8_t report[20];
+    report[0] = 'O'; report[1] = 'S'; report[2] = 'B'; report[3] = 'R';
+    writeU32LE(report + 4, rxPkts);
+    writeU32LE(report + 8, rxBytes);
+    writeU32LE(report + 12, lostPkts);
+    writeU32LE(report + 16, durMs);
+    enqueueBlePacket(report, sizeof(report));
+    return;
+  }
+
+  // 5) OSBS: Start RX Notify Stream (payloadLen:u16LE, durationMs:u16LE, paceMs:u16LE)
+  if (memcmp(data, "OSBS", 4) == 0 && len >= 10) {
+    uint16_t reqLen = readU16LE(data + 4);
+    uint16_t durMs = readU16LE(data + 6);
+    uint16_t paceMs = readU16LE(data + 8);
+    uint16_t maxP = bleMaxPayload;
+    if (reqLen < 12) reqLen = 12;
+    if (reqLen > maxP) reqLen = maxP;
+    if (durMs < 500) durMs = 500;
+    if (durMs > 30000) durMs = 30000;
+    if (paceMs > 1000) paceMs = 1000;
+
+    bleRxStreamLen = reqLen;
+    bleRxStreamPaceMs = paceMs;
+    bleRxStreamSeq = 0;
+    bleRxStreamEndMs = millis() + (uint32_t)durMs;
+    bleRxStreamNextMs = millis();
+    bleRxStreamActive = true;
+    return;
+  }
+
+  // 6) OSBX: Stop RX Notify Stream
+  if (memcmp(data, "OSBX", 4) == 0) {
+    bleRxStreamActive = false;
+    const uint8_t stopFrame[4] = { 'O', 'S', 'B', 'X' };
+    enqueueBlePacket(stopFrame, sizeof(stopFrame));
+  }
+}
+
+#if !OS_BLE_V4
+class RfGattServerCallbacks : public BLEServerCallbacks {
+  void onConnect(BLEServer* pServer) override {
+    uint16_t connId = pServer ? pServer->getConnId() : 0;
+    uint16_t peerMtu = pServer ? pServer->getPeerMTU(connId) : 23;
+    onBleGattConnect(connId, peerMtu);
+  }
+
+  void onDisconnect(BLEServer* pServer) override {
+    (void)pServer;
+    onBleGattDisconnect();
+  }
+
+  void onMtuChanged(BLEServer* pServer, esp_ble_gatts_cb_param_t* param) {
+    (void)pServer;
+    if (param != nullptr) {
+      onBleGattMtuChanged(param->mtu.mtu);
+    }
+  }
+};
+
+class RfNusRxCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* pCharacteristic) override {
+    if (!pCharacteristic) return;
+    // Arduino-ESP32 Core 2.x & 3.x safe raw byte access (never uses getValue())
+    const uint8_t* data = pCharacteristic->getData();
+    size_t len = pCharacteristic->getLength();
+    handleNusRxWrite(data, len);
+  }
+};
+
+static RfGattServerCallbacks gattServerCallbacks;
+static RfNusRxCallbacks nusRxCallbacks;
+#endif // !OS_BLE_V4
+
+static void drainBleTxQueue() {
+  if (!bleTxQueue || !bleHasTxHandle()) return;
+  BleTxPacket pkt;
+  while (xQueueReceive(bleTxQueue, &pkt, 0) == pdTRUE) {
+    if (bleGattConnected && pkt.len > 0) {
+      bleNusTxNotify(pkt.data, pkt.len);
+    }
+  }
+}
+
+static void stepBleRxStream() {
+  if (!bleRxStreamActive) return;
+  if (!bleGattConnected || !bleHasTxHandle()) {
+    bleRxStreamActive = false;
+    return;
+  }
+  uint32_t now = millis();
+  if ((int32_t)(now - bleRxStreamEndMs) >= 0) {
+    bleRxStreamActive = false;
+    uint8_t stopFrame[4] = { 'O', 'S', 'B', 'X' };
+    bleNusTxNotify(stopFrame, sizeof(stopFrame));
+    return;
+  }
+  if ((int32_t)(now - bleRxStreamNextMs) < 0) return;
+
+  uint16_t len = bleRxStreamLen;
+  if (len < 12) len = 12;
+  if (len > bleMaxPayload) len = bleMaxPayload;
+  uint8_t buf[244];
+  buf[0] = 'O'; buf[1] = 'S'; buf[2] = 'B'; buf[3] = 'N';
+  uint32_t seq = bleRxStreamSeq;
+  bleRxStreamSeq = seq + 1;
+  writeU32LE(buf + 4, seq);
+  writeU32LE(buf + 8, (uint32_t)micros());
+  for (uint16_t i = 12; i < len; i++) {
+    buf[i] = (uint8_t)(0x55 ^ i);
+  }
+  bleNusTxNotify(buf, len);
+  uint16_t stepMs = bleRxStreamPaceMs > 0 ? bleRxStreamPaceMs : 1;
+  bleRxStreamNextMs = now + stepMs;
+}
+#endif // ENABLE_BLE_GATT
+
+// ---------------------------------------------------------------------------
+// Slice 2B: LAN Wi-Fi OSB2 iperf-mini Client State Machine
+// ---------------------------------------------------------------------------
+#if ENABLE_WIFI_BENCH
+enum WifiBenchPhase : uint8_t {
+  WB_IDLE = 0,
+  WB_CONNECT_STA,
+  WB_TCP_TX,
+  WB_TCP_TX_ACK,
+  WB_TCP_RX,
+  WB_UDP_ECHO,
+  WB_UDP_DRAIN
+};
+
+static WifiBenchPhase wbPhase = WB_IDLE;
+static uint8_t wbProto = 0; // 0 = tcp_tx, 1 = tcp_rx, 2 = udp_echo
+static char wbHost[64] = { 0 };
+static uint16_t wbPort = 8766;
+static uint32_t wbDurationMs = 10000;
+static uint16_t wbChunkBytes = 1460;
+static uint16_t wbPps = 50;
+static bool wbCoex = false;
+static bool wbSavedAutoEnabled = true;
+
+static WiFiClient wbTcpClient;
+static WiFiUDP wbUdp;
+static uint8_t wbIoBuf[4096];
+
+static uint32_t wbPhaseStartMs = 0;
+static uint32_t wbRunStartMs = 0;
+static uint32_t wbLastSampleMs = 0;
+static uint32_t wbSampleSeq = 0;
+static uint64_t wbWindowBytes = 0;
+static uint64_t wbTotalBytes = 0;
+static float wbPeakMbps = 0.0f;
+static int32_t wbRssiSum = 0;
+static uint32_t wbRssiCount = 0;
+
+// TCP TX OSB2OK ack accumulator
+static uint8_t wbAckBuf[16];
+static size_t wbAckLen = 0;
+
+// UDP Echo metrics (RTT, P95, RFC 3550 jitter, loss)
+static uint32_t wbUdpNextSendUs = 0;
+static uint32_t wbUdpIntervalUs = 20000;
+static uint32_t wbUdpTxSeq = 0;
+static uint32_t wbUdpRxPkts = 0;
+static uint32_t wbUdpWinTxPkts = 0;
+static uint32_t wbUdpWinRxPkts = 0;
+static float wbRttMinMs = 0.0f;
+static double wbRttSumMs = 0.0;
+static float wbLastRttMs = 0.0f;
+static bool wbHasRtt = false;
+static float wbJitterMs = 0.0f;
+static float wbPrevTransitMs = 0.0f;
+static float wbRttRing[128];
+static size_t wbRttRingCount = 0;
+static size_t wbRttRingPos = 0;
+
+static const char* wbProtoToStr(uint8_t p) {
+  if (p == 1) return "tcp_rx";
+  if (p == 2) return "udp_echo";
+  return "tcp_tx";
+}
+
+static void formatLocalIp(char* dst, size_t cap) {
+  if (WiFi.status() == WL_CONNECTED) {
+    IPAddress ip = WiFi.localIP();
+    snprintf(dst, cap, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+  } else {
+    dst[0] = '\\0';
+  }
+}
+
+static float computeRttP95(const float* samples, size_t count) {
+  if (count == 0) return 0.0f;
+  float sorted[128];
+  size_t n = count > 128 ? 128 : count;
+  for (size_t i = 0; i < n; i++) sorted[i] = samples[i];
+  for (size_t i = 1; i < n; i++) {
+    float key = sorted[i];
+    size_t j = i;
+    while (j > 0 && sorted[j - 1] > key) {
+      sorted[j] = sorted[j - 1];
+      j--;
+    }
+    sorted[j] = key;
+  }
+  if (n == 1) return sorted[0];
+  float idx = (float)(n - 1) * 0.95f;
+  size_t lo = (size_t)idx;
+  size_t hi = (lo + 1 < n) ? (lo + 1) : lo;
+  float frac = idx - (float)lo;
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * frac;
+}
+#endif // ENABLE_WIFI_BENCH
 
 static const char* modeToStr(uint8_t m) {
   if (m == 0) return "wifi";
@@ -702,7 +1230,7 @@ static const char* secondChanToStr(wifi_second_chan_t sec) {
  * Escapes raw bytes (including raw non-UTF-8 802.11 SSID octets >= 0x80) into valid JSON text.
  */
 static size_t writeJsonEscaped(char* dst, size_t dstCap, const uint8_t* src, size_t srcLen) {
-  static const char HEX[] = "0123456789ABCDEF";
+  static const char HEX_DIGITS[] = "0123456789ABCDEF";
   size_t pos = 0;
   if (dstCap == 0) return 0;
 
@@ -718,8 +1246,8 @@ static size_t writeJsonEscaped(char* dst, size_t dstCap, const uint8_t* src, siz
       dst[pos++] = 'u';
       dst[pos++] = '0';
       dst[pos++] = '0';
-      dst[pos++] = HEX[(b >> 4) & 0x0F];
-      dst[pos++] = HEX[b & 0x0F];
+      dst[pos++] = HEX_DIGITS[(b >> 4) & 0x0F];
+      dst[pos++] = HEX_DIGITS[b & 0x0F];
     } else {
       if (pos + 1 >= dstCap) break;
       dst[pos++] = (char)b;
@@ -743,20 +1271,184 @@ static void emitRfStatus() {
   if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
 }
 
-class RfBleCallbacks : public BLEAdvertisedDeviceCallbacks {
-  void onResult(BLEAdvertisedDevice dev) override {
+#if ENABLE_WIFI_BENCH
+static void emitWifiBenchStatus(const char* stateStr, const char* errMsg) {
+  char escapedHost[128];
+  char escapedErr[192];
+  char ipBuf[20];
+  writeJsonEscaped(escapedHost, sizeof(escapedHost), (const uint8_t*)wbHost, strlen(wbHost));
+  writeJsonEscaped(escapedErr, sizeof(escapedErr), (const uint8_t*)(errMsg ? errMsg : ""), errMsg ? strlen(errMsg) : 0);
+  formatLocalIp(ipBuf, sizeof(ipBuf));
+  int rssi = (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
+
+  int n = snprintf(
+    txLineBuf,
+    sizeof(txLineBuf),
+    "{\\"rf\\":\\"rf_bench_status\\",\\"state\\":\\"%s\\",\\"proto\\":\\"%s\\",\\"host\\":\\"%s\\",\\"port\\":%u,\\"wifi_ip\\":\\"%s\\",\\"rssi\\":%d,\\"coex\\":%s,\\"err\\":\\"%s\\",\\"t_ms\\":%lu}\\n",
+    stateStr,
+    wbProtoToStr(wbProto),
+    escapedHost,
+    (unsigned)wbPort,
+    ipBuf,
+    rssi,
+    wbCoex ? "true" : "false",
+    escapedErr,
+    (unsigned long)millis()
+  );
+  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+}
+
+static void emitWifiBenchSample(float mbps, int rssi, uint64_t bytesInWindow) {
+  wbSampleSeq++;
+  if (mbps > wbPeakMbps) wbPeakMbps = mbps;
+  if (rssi < 0 && rssi >= -120) {
+    wbRssiSum += rssi;
+    wbRssiCount++;
+  }
+
+  int n = 0;
+  if (wbProto == 2) {
+    float lossPct = 0.0f;
+    if (wbUdpWinTxPkts > 0) {
+      int32_t lost = (int32_t)wbUdpWinTxPkts - (int32_t)wbUdpWinRxPkts;
+      if (lost < 0) lost = 0;
+      lossPct = (100.0f * (float)lost) / (float)wbUdpWinTxPkts;
+    }
+    if (wbHasRtt) {
+      float p95 = computeRttP95(wbRttRing, wbRttRingCount);
+      n = snprintf(
+        txLineBuf,
+        sizeof(txLineBuf),
+        "{\\"rf\\":\\"rf_bench_sample\\",\\"proto\\":\\"udp_echo\\",\\"seq\\":%lu,\\"mbps\\":%.3f,\\"rssi\\":%d,\\"rtt_ms\\":%.2f,\\"rtt_min_ms\\":%.2f,\\"rtt_p95_ms\\":%.2f,\\"jitter_ms\\":%.2f,\\"loss_pct\\":%.2f,\\"bytes\\":%lu,\\"coex\\":%s,\\"t_ms\\":%lu}\\n",
+        (unsigned long)wbSampleSeq,
+        mbps,
+        rssi,
+        wbLastRttMs,
+        wbRttMinMs,
+        p95,
+        wbJitterMs,
+        lossPct,
+        (unsigned long)bytesInWindow,
+        wbCoex ? "true" : "false",
+        (unsigned long)millis()
+      );
+    } else {
+      n = snprintf(
+        txLineBuf,
+        sizeof(txLineBuf),
+        "{\\"rf\\":\\"rf_bench_sample\\",\\"proto\\":\\"udp_echo\\",\\"seq\\":%lu,\\"mbps\\":%.3f,\\"rssi\\":%d,\\"rtt_ms\\":null,\\"rtt_min_ms\\":null,\\"rtt_p95_ms\\":null,\\"jitter_ms\\":null,\\"loss_pct\\":%.2f,\\"bytes\\":%lu,\\"coex\\":%s,\\"t_ms\\":%lu}\\n",
+        (unsigned long)wbSampleSeq,
+        mbps,
+        rssi,
+        lossPct,
+        (unsigned long)bytesInWindow,
+        wbCoex ? "true" : "false",
+        (unsigned long)millis()
+      );
+    }
+    wbUdpWinTxPkts = 0;
+    wbUdpWinRxPkts = 0;
+  } else {
+    n = snprintf(
+      txLineBuf,
+      sizeof(txLineBuf),
+      "{\\"rf\\":\\"rf_bench_sample\\",\\"proto\\":\\"%s\\",\\"seq\\":%lu,\\"mbps\\":%.3f,\\"rssi\\":%d,\\"rtt_ms\\":null,\\"rtt_min_ms\\":null,\\"rtt_p95_ms\\":null,\\"jitter_ms\\":null,\\"loss_pct\\":0.00,\\"bytes\\":%lu,\\"coex\\":%s,\\"t_ms\\":%lu}\\n",
+      wbProtoToStr(wbProto),
+      (unsigned long)wbSampleSeq,
+      mbps,
+      rssi,
+      (unsigned long)bytesInWindow,
+      wbCoex ? "true" : "false",
+      (unsigned long)millis()
+    );
+  }
+  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+}
+
+static void finishWifiBench(bool emitSummary, const char* finalState, const char* errMsg, uint64_t summaryBytes, uint32_t summaryDurMs) {
+  wbTcpClient.stop();
+  wbUdp.stop();
+  wbPhase = WB_IDLE;
+
+  if (emitSummary) {
+    uint32_t dur = summaryDurMs > 0 ? summaryDurMs : 1;
+    float avgMbps = ((float)summaryBytes * 8.0f) / ((float)dur * 1000.0f);
+    if (avgMbps > wbPeakMbps) wbPeakMbps = avgMbps;
+    int avgRssi = wbRssiCount > 0 ? (int)(wbRssiSum / (int32_t)wbRssiCount) : ((WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0);
+
+    int n = 0;
+    if (wbProto == 2 && wbHasRtt) {
+      float avgRtt = wbUdpRxPkts > 0 ? (float)(wbRttSumMs / (double)wbUdpRxPkts) : wbLastRttMs;
+      float p95 = computeRttP95(wbRttRing, wbRttRingCount);
+      float lossPct = 0.0f;
+      if (wbUdpTxSeq > 0) {
+        int32_t lost = (int32_t)wbUdpTxSeq - (int32_t)wbUdpRxPkts;
+        if (lost < 0) lost = 0;
+        lossPct = (100.0f * (float)lost) / (float)wbUdpTxSeq;
+      }
+      n = snprintf(
+        txLineBuf,
+        sizeof(txLineBuf),
+        "{\\"rf\\":\\"rf_bench_summary\\",\\"proto\\":\\"udp_echo\\",\\"duration_ms\\":%lu,\\"avg_mbps\\":%.3f,\\"peak_mbps\\":%.3f,\\"avg_rssi\\":%d,\\"rtt_min_ms\\":%.2f,\\"rtt_avg_ms\\":%.2f,\\"rtt_p95_ms\\":%.2f,\\"jitter_ms\\":%.2f,\\"loss_pct\\":%.2f,\\"total_bytes\\":%lu,\\"coex\\":%s,\\"t_ms\\":%lu}\\n",
+        (unsigned long)dur,
+        avgMbps,
+        wbPeakMbps,
+        avgRssi,
+        wbRttMinMs,
+        avgRtt,
+        p95,
+        wbJitterMs,
+        lossPct,
+        (unsigned long)summaryBytes,
+        wbCoex ? "true" : "false",
+        (unsigned long)millis()
+      );
+    } else {
+      float lossPct = (wbProto == 2 && wbUdpTxSeq > 0) ? 100.0f : 0.0f;
+      n = snprintf(
+        txLineBuf,
+        sizeof(txLineBuf),
+        "{\\"rf\\":\\"rf_bench_summary\\",\\"proto\\":\\"%s\\",\\"duration_ms\\":%lu,\\"avg_mbps\\":%.3f,\\"peak_mbps\\":%.3f,\\"avg_rssi\\":%d,\\"rtt_min_ms\\":null,\\"rtt_avg_ms\\":null,\\"rtt_p95_ms\\":null,\\"jitter_ms\\":null,\\"loss_pct\\":%.2f,\\"total_bytes\\":%lu,\\"coex\\":%s,\\"t_ms\\":%lu}\\n",
+        wbProtoToStr(wbProto),
+        (unsigned long)dur,
+        avgMbps,
+        wbPeakMbps,
+        avgRssi,
+        lossPct,
+        (unsigned long)summaryBytes,
+        wbCoex ? "true" : "false",
+        (unsigned long)millis()
+      );
+    }
+    if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  }
+
+  // Restore Slice 1 auto-scan setting cleanly after benchmark ends
+  autoEnabled = wbSavedAutoEnabled;
+  lastAutoTriggerMs = millis();
+  emitWifiBenchStatus(finalState, errMsg);
+  emitRfStatus();
+}
+#endif // ENABLE_WIFI_BENCH
+
+struct OsBleUtil {
+  template <typename TDev>
+  static void enqueue(TDev& dev) {
     if (bleQueue == nullptr) return;
     BleAdvRecord rec;
     memset(&rec, 0, sizeof(rec));
     rec.tMs = millis();
 
-    const char* addrStr = dev.getAddress().toString().c_str();
-    strncpy(rec.mac, addrStr ? addrStr : "00:00:00:00:00:00", sizeof(rec.mac) - 1);
+    OsStrUtil::copyTrunc(rec.mac, sizeof(rec.mac), dev.getAddress().toString(), "00:00:00:00:00:00");
+#if OS_BLE_V4
+    BTAddress::Type addrType = dev.getAddressType();
+    rec.isRandom = (addrType != BTAddress::Public && addrType != BTAddress::PublicID) ? 1 : 0;
+#else
     rec.isRandom = (dev.getAddressType() != BLE_ADDR_TYPE_PUBLIC) ? 1 : 0;
+#endif
 
     if (dev.haveName()) {
-      const char* nameStr = dev.getName().c_str();
-      if (nameStr) strncpy(rec.name, nameStr, sizeof(rec.name) - 1);
+      OsStrUtil::copyTrunc(rec.name, sizeof(rec.name), dev.getName(), "");
     }
 
     rec.rssi = (int8_t)dev.getRSSI();
@@ -766,26 +1458,29 @@ class RfBleCallbacks : public BLEAdvertisedDeviceCallbacks {
     }
 
     if (dev.haveServiceUUID()) {
-      const char* svcStr = dev.getServiceUUID().toString().c_str();
-      if (svcStr) strncpy(rec.svc, svcStr, sizeof(rec.svc) - 1);
+      OsStrUtil::copyTrunc(rec.svc, sizeof(rec.svc), dev.getServiceUUID().toString(), "");
     }
 
     if (dev.haveManufacturerData()) {
-      const char* mfgRaw = dev.getManufacturerData().c_str();
-      size_t mfgLen = dev.getManufacturerData().length();
-      static const char HEX[] = "0123456789ABCDEF";
-      size_t outPos = 0;
-      for (size_t i = 0; i < mfgLen && outPos + 2 < sizeof(rec.mfg); i++) {
-        uint8_t b = (uint8_t)mfgRaw[i];
-        rec.mfg[outPos++] = HEX[(b >> 4) & 0x0F];
-        rec.mfg[outPos++] = HEX[b & 0x0F];
-      }
-      rec.mfg[outPos] = '\\0';
+#if OS_BLE_V4
+      size_t mfgLen = 0;
+      const uint8_t* mfgRaw = dev.getManufacturerData(&mfgLen);
+      OsStrUtil::encodeMfgBytes(rec.mfg, sizeof(rec.mfg), mfgRaw, mfgLen);
+#else
+      OsStrUtil::encodeMfgStr(rec.mfg, sizeof(rec.mfg), dev.getManufacturerData());
+#endif
     }
 
     if (xQueueSend(bleQueue, &rec, 0) != pdTRUE) {
-      droppedBleCount++;
+      droppedBleCount = droppedBleCount + 1;
     }
+  }
+};
+
+#if !OS_BLE_V4
+class RfBleCallbacks : public BLEAdvertisedDeviceCallbacks {
+  void onResult(BLEAdvertisedDevice dev) override {
+    OsBleUtil::enqueue(dev);
   }
 };
 
@@ -796,9 +1491,27 @@ static void onBleScanDone(BLEScanResults results) {
   bleScanning = false;
   if (pBleScan) pBleScan->clearResults();
 }
+#endif // !OS_BLE_V4
+
+static void stopBleScanNow() {
+  if (!bleScanning) return;
+#if OS_BLE_V4
+  if (bleScanReady) {
+    bleScanHandle.stop();
+  }
+#else
+  if (pBleScan) {
+    pBleScan->stop();
+  }
+#endif
+  bleScanning = false;
+}
 
 static void startAsyncWifiScan() {
   if (wifiScanning) return;
+#if ENABLE_WIFI_BENCH
+  if (wbPhase != WB_IDLE) return;
+#endif
   int16_t rc = WiFi.scanNetworks(true /* async */, true /* show_hidden */);
   if (rc == WIFI_SCAN_RUNNING) {
     wifiScanning = true;
@@ -807,6 +1520,17 @@ static void startAsyncWifiScan() {
 }
 
 static void startAsyncBleScan(uint32_t durationMs) {
+#if OS_BLE_V4
+  if (!bleScanReady || bleScanning) return;
+  uint32_t clampedMs = durationMs < 500 ? 500 : (durationMs > 10000 ? 10000 : durationMs);
+  bleScanning = true;
+  BTStatus st = bleScanHandle.start(clampedMs, false);
+  if (!st) {
+    bleScanning = false;
+  } else {
+    emitRfStatus();
+  }
+#else
   if (!pBleScan || bleScanning) return;
   uint32_t clampedMs = durationMs < 500 ? 500 : (durationMs > 10000 ? 10000 : durationMs);
   uint32_t sec = (clampedMs + 999) / 1000;
@@ -816,6 +1540,7 @@ static void startAsyncBleScan(uint32_t durationMs) {
   } else {
     emitRfStatus();
   }
+#endif
 }
 
 static void pollWifiScan() {
@@ -926,6 +1651,305 @@ static void drainBleQueue() {
   }
 }
 
+#if ENABLE_WIFI_BENCH
+static void beginWifiBenchTransport() {
+  wbRunStartMs = millis();
+  wbLastSampleMs = wbRunStartMs;
+  wbSampleSeq = 0;
+  wbWindowBytes = 0;
+  wbTotalBytes = 0;
+  wbPeakMbps = 0.0f;
+  wbRssiSum = 0;
+  wbRssiCount = 0;
+  wbAckLen = 0;
+
+  // Deterministic non-zero payload pattern
+  for (size_t i = 0; i < sizeof(wbIoBuf); i++) {
+    wbIoBuf[i] = (uint8_t)(0xA5 ^ (i & 0xFF));
+  }
+
+  if (wbCoex && !bleScanning) {
+    startAsyncBleScan(2500);
+  }
+
+  if (wbProto == 2) {
+    wbUdp.stop();
+    if (!wbUdp.begin(0)) {
+      finishWifiBench(false, "error", "UDP local socket bind failed", 0, 1);
+      return;
+    }
+    wbUdpIntervalUs = wbPps > 0 ? (1000000UL / (uint32_t)wbPps) : 20000UL;
+    wbUdpNextSendUs = micros();
+    wbUdpTxSeq = 0;
+    wbUdpRxPkts = 0;
+    wbUdpWinTxPkts = 0;
+    wbUdpWinRxPkts = 0;
+    wbRttMinMs = 0.0f;
+    wbRttSumMs = 0.0;
+    wbLastRttMs = 0.0f;
+    wbHasRtt = false;
+    wbJitterMs = 0.0f;
+    wbPrevTransitMs = 0.0f;
+    wbRttRingCount = 0;
+    wbRttRingPos = 0;
+    wbPhase = WB_UDP_ECHO;
+    emitWifiBenchStatus("running", "");
+    return;
+  }
+
+  wbTcpClient.stop();
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
+  wbTcpClient.setConnectionTimeout(3000);
+  wbTcpClient.setTimeout(3000);
+#else
+  wbTcpClient.setTimeout(3);
+#endif
+  if (!wbTcpClient.connect(wbHost, wbPort)) {
+    finishWifiBench(false, "error", "TCP connect failed — verify Bridge --rf-bench & LAN firewall", 0, 1);
+    return;
+  }
+  wbTcpClient.setNoDelay(true);
+
+  uint8_t hdr[16];
+  hdr[0] = 'O'; hdr[1] = 'S'; hdr[2] = 'B'; hdr[3] = '2';
+  hdr[4] = (wbProto == 1) ? 'R' : 'T';
+  hdr[5] = 'X';
+  hdr[6] = 0; hdr[7] = 0;
+  writeU32LE(hdr + 8, wbDurationMs);
+  writeU32LE(hdr + 12, (uint32_t)wbChunkBytes);
+  if (wbTcpClient.write(hdr, sizeof(hdr)) != sizeof(hdr)) {
+    finishWifiBench(false, "error", "TCP OSB2 header write failed", 0, 1);
+    return;
+  }
+
+  wbPhase = (wbProto == 1) ? WB_TCP_RX : WB_TCP_TX;
+  emitWifiBenchStatus("running", "");
+}
+
+static bool isValidBenchHost(const char* host) {
+  if (!host || host[0] == '\\0' || host[0] == '-' || host[0] == '.') return false;
+  size_t len = strlen(host);
+  if (len == 0 || len > 63 || host[len - 1] == '.') return false;
+  for (size_t i = 0; i < len; i++) {
+    char c = host[i];
+    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-';
+    if (!ok) return false;
+    if (c == '.' && i + 1 < len && host[i + 1] == '.') return false;
+  }
+  return true;
+}
+
+static void startWifiBenchRequest(uint8_t proto, const char* host, uint16_t port, uint32_t durMs, uint16_t chunk, uint16_t pps, bool coex) {
+  if (!isValidBenchHost(host)) {
+    emitWifiBenchStatus("error", "Invalid benchmark host");
+    return;
+  }
+  if (wbPhase != WB_IDLE) {
+    finishWifiBench(false, "idle", "Replaced by new request", wbTotalBytes, millis() - wbRunStartMs);
+  }
+
+  // Save & pause Slice 1 auto-scan and cancel any in-flight Wi-Fi scan
+  wbSavedAutoEnabled = autoEnabled;
+  autoEnabled = false;
+  if (wifiScanning) {
+    WiFi.scanDelete();
+    wifiScanning = false;
+  }
+  if (!coex && bleScanning) {
+    stopBleScanNow();
+  }
+
+  wbProto = proto;
+  strncpy(wbHost, host, sizeof(wbHost) - 1);
+  wbHost[sizeof(wbHost) - 1] = '\\0';
+  wbPort = port;
+  wbDurationMs = durMs < 1000 ? 1000 : (durMs > 30000 ? 30000 : durMs);
+  if (proto == 2) {
+    wbChunkBytes = chunk < 12 ? 12 : (chunk > 1472 ? 1472 : chunk);
+  } else {
+    wbChunkBytes = chunk < 256 ? 256 : (chunk > sizeof(wbIoBuf) ? (uint16_t)sizeof(wbIoBuf) : chunk);
+  }
+  wbPps = pps < 1 ? 1 : (pps > 4000 ? 4000 : pps);
+  wbCoex = coex;
+
+  if (WIFI_STA_SSID[0] == '\\0' && WiFi.status() != WL_CONNECTED) {
+    finishWifiBench(false, "error", "Set WIFI_STA_SSID in ESP32-S3 sketch and re-flash", 0, 1);
+    return;
+  }
+
+  emitWifiBenchStatus("connecting", "");
+  if (WiFi.status() == WL_CONNECTED) {
+    beginWifiBenchTransport();
+  } else {
+    WiFi.begin(WIFI_STA_SSID, WIFI_STA_PASS);
+    wbPhaseStartMs = millis();
+    wbPhase = WB_CONNECT_STA;
+  }
+}
+
+static void stepWifiBench() {
+  if (wbPhase == WB_IDLE) return;
+  uint32_t now = millis();
+
+  // Keep BLE scanning active during Coex Stress mode
+  if (wbCoex && wbPhase != WB_CONNECT_STA && !bleScanning) {
+    startAsyncBleScan(2500);
+  }
+
+  if (wbPhase == WB_CONNECT_STA) {
+    if (WiFi.status() == WL_CONNECTED) {
+      beginWifiBenchTransport();
+    } else if (now - wbPhaseStartMs >= 10000) {
+      finishWifiBench(false, "error", "Wi-Fi STA connect timeout (check SSID/password)", 0, 1);
+    }
+    return;
+  }
+
+  if (wbPhase == WB_TCP_TX) {
+    if (now - wbRunStartMs >= wbDurationMs) {
+      // Half-close write side so Bridge RfBenchServer flushes 16-byte OSB2OK ground-truth ACK
+      int sfd = wbTcpClient.fd();
+      if (sfd >= 0) {
+        shutdown(sfd, SHUT_WR);
+      }
+      wbPhaseStartMs = now;
+      wbAckLen = 0;
+      wbPhase = WB_TCP_TX_ACK;
+      return;
+    }
+    if (!wbTcpClient.connected()) {
+      finishWifiBench(true, "done", "", wbTotalBytes, now - wbRunStartMs);
+      return;
+    }
+    for (int i = 0; i < 4; i++) {
+      if (millis() - wbRunStartMs >= wbDurationMs) break;
+      size_t wrote = wbTcpClient.write(wbIoBuf, wbChunkBytes);
+      if (wrote == 0) break;
+      wbWindowBytes += wrote;
+      wbTotalBytes += wrote;
+    }
+    if (now - wbLastSampleMs >= 500) {
+      uint32_t winMs = now - wbLastSampleMs;
+      float mbps = ((float)wbWindowBytes * 8.0f) / ((float)winMs * 1000.0f);
+      emitWifiBenchSample(mbps, WiFi.RSSI(), wbWindowBytes);
+      wbWindowBytes = 0;
+      wbLastSampleMs = now;
+    }
+    return;
+  }
+
+  if (wbPhase == WB_TCP_TX_ACK) {
+    while (wbTcpClient.available() > 0 && wbAckLen < sizeof(wbAckBuf)) {
+      int b = wbTcpClient.read();
+      if (b < 0) break;
+      wbAckBuf[wbAckLen++] = (uint8_t)b;
+    }
+    if (wbAckLen >= 16) {
+      if (memcmp(wbAckBuf, "OSB2OK", 6) == 0) {
+        uint32_t srvBytes = readU32LE(wbAckBuf + 8);
+        uint32_t srvMs = readU32LE(wbAckBuf + 12);
+        finishWifiBench(true, "done", "", srvBytes > 0 ? srvBytes : wbTotalBytes, srvMs > 0 ? srvMs : (now - wbRunStartMs));
+      } else {
+        finishWifiBench(true, "done", "", wbTotalBytes, now - wbRunStartMs);
+      }
+      return;
+    }
+    if (!wbTcpClient.connected() || (now - wbPhaseStartMs >= 1200)) {
+      finishWifiBench(true, "done", "", wbTotalBytes, now - wbRunStartMs);
+    }
+    return;
+  }
+
+  if (wbPhase == WB_TCP_RX) {
+    for (int i = 0; i < 8; i++) {
+      int avail = wbTcpClient.available();
+      if (avail <= 0) break;
+      size_t toRead = (size_t)avail > sizeof(wbIoBuf) ? sizeof(wbIoBuf) : (size_t)avail;
+      int got = wbTcpClient.read(wbIoBuf, toRead);
+      if (got <= 0) break;
+      wbWindowBytes += (uint64_t)got;
+      wbTotalBytes += (uint64_t)got;
+    }
+    if (now - wbLastSampleMs >= 500) {
+      uint32_t winMs = now - wbLastSampleMs;
+      float mbps = ((float)wbWindowBytes * 8.0f) / ((float)winMs * 1000.0f);
+      emitWifiBenchSample(mbps, WiFi.RSSI(), wbWindowBytes);
+      wbWindowBytes = 0;
+      wbLastSampleMs = now;
+    }
+    if ((!wbTcpClient.connected() && wbTcpClient.available() <= 0) || (now - wbRunStartMs >= wbDurationMs + 1500)) {
+      finishWifiBench(true, "done", "", wbTotalBytes, now - wbRunStartMs);
+    }
+    return;
+  }
+
+  if (wbPhase == WB_UDP_ECHO || wbPhase == WB_UDP_DRAIN) {
+    // Receive echoed OSB2 packets
+    for (int i = 0; i < 8; i++) {
+      int pktLen = wbUdp.parsePacket();
+      if (pktLen <= 0) break;
+      int readLen = wbUdp.read(wbIoBuf, pktLen > (int)sizeof(wbIoBuf) ? (int)sizeof(wbIoBuf) : pktLen);
+      if (readLen >= 12 && memcmp(wbIoBuf, "OSB2", 4) == 0) {
+        uint32_t sentUs = readU32LE(wbIoBuf + 8);
+        uint32_t rttUs = (uint32_t)(micros() - sentUs);
+        float rttMs = (float)rttUs / 1000.0f;
+        wbUdpRxPkts++;
+        wbUdpWinRxPkts++;
+        wbWindowBytes += (uint64_t)readLen;
+        wbTotalBytes += (uint64_t)readLen;
+        wbLastRttMs = rttMs;
+        wbRttSumMs += (double)rttMs;
+        if (!wbHasRtt || rttMs < wbRttMinMs) {
+          wbRttMinMs = rttMs;
+        }
+        if (wbHasRtt) {
+          float delta = fabsf(rttMs - wbPrevTransitMs);
+          wbJitterMs += (delta - wbJitterMs) / 16.0f; // RFC 3550 EWMA jitter
+        }
+        wbPrevTransitMs = rttMs;
+        wbHasRtt = true;
+        wbRttRing[wbRttRingPos] = rttMs;
+        wbRttRingPos = (wbRttRingPos + 1) % 128;
+        if (wbRttRingCount < 128) wbRttRingCount++;
+      }
+    }
+
+    if (wbPhase == WB_UDP_ECHO) {
+      if (now - wbRunStartMs >= wbDurationMs) {
+        wbPhaseStartMs = now;
+        wbPhase = WB_UDP_DRAIN;
+        return;
+      }
+      uint32_t nowUs = micros();
+      if ((int32_t)(nowUs - wbUdpNextSendUs) >= 0) {
+        uint16_t pktSize = wbChunkBytes;
+        wbIoBuf[0] = 'O'; wbIoBuf[1] = 'S'; wbIoBuf[2] = 'B'; wbIoBuf[3] = '2';
+        writeU32LE(wbIoBuf + 4, wbUdpTxSeq++);
+        writeU32LE(wbIoBuf + 8, nowUs);
+        for (uint16_t k = 12; k < pktSize; k++) {
+          wbIoBuf[k] = (uint8_t)(0x55 ^ k);
+        }
+        if (wbUdp.beginPacket(wbHost, wbPort)) {
+          wbUdp.write(wbIoBuf, pktSize);
+          wbUdp.endPacket();
+          wbUdpWinTxPkts++;
+        }
+        wbUdpNextSendUs = nowUs + wbUdpIntervalUs;
+      }
+      if (now - wbLastSampleMs >= 500) {
+        uint32_t winMs = now - wbLastSampleMs;
+        float mbps = ((float)wbWindowBytes * 8.0f) / ((float)winMs * 1000.0f);
+        emitWifiBenchSample(mbps, WiFi.RSSI(), wbWindowBytes);
+        wbWindowBytes = 0;
+        wbLastSampleMs = now;
+      }
+    } else if (now - wbPhaseStartMs >= 150) {
+      finishWifiBench(true, "done", "", wbTotalBytes, wbDurationMs);
+    }
+  }
+}
+#endif // ENABLE_WIFI_BENCH
+
 static bool extractIntField(const char* line, const char* key, int32_t* outVal) {
   const char* p = strstr(line, key);
   if (!p) return false;
@@ -938,6 +1962,43 @@ static bool extractIntField(const char* line, const char* key, int32_t* outVal) 
   if (endPtr == p) return false;
   *outVal = (int32_t)v;
   return true;
+}
+
+static bool extractStringField(const char* line, const char* key, char* dst, size_t dstCap) {
+  if (!dst || dstCap == 0) return false;
+  const char* p = strstr(line, key);
+  if (!p) return false;
+  p = strchr(p + strlen(key), ':');
+  if (!p) return false;
+  p++;
+  while (*p == ' ' || *p == '\\t') p++;
+  if (*p != '"') return false;
+  p++;
+  size_t out = 0;
+  while (*p && *p != '"' && out + 1 < dstCap) {
+    if (*p == '\\\\' && p[1] != '\\0') p++;
+    dst[out++] = *p++;
+  }
+  dst[out] = '\\0';
+  return out > 0;
+}
+
+static bool extractBoolField(const char* line, const char* key, bool* outVal) {
+  const char* p = strstr(line, key);
+  if (!p) return false;
+  p = strchr(p + strlen(key), ':');
+  if (!p) return false;
+  p++;
+  while (*p == ' ' || *p == '\\t') p++;
+  if (strncmp(p, "true", 4) == 0) {
+    *outVal = true;
+    return true;
+  }
+  if (strncmp(p, "false", 5) == 0) {
+    *outVal = false;
+    return true;
+  }
+  return false;
 }
 
 static void handleCommandLine(const char* line) {
@@ -962,6 +2023,38 @@ static void handleCommandLine(const char* line) {
       autoIntervalMs = (uint32_t)iv;
     }
     emitRfStatus();
+#if ENABLE_WIFI_BENCH
+  } else if (strstr(line, "\\"rf_bench_wifi\\"") != nullptr) {
+    char hostBuf[64] = { 0 };
+    char protoBuf[16] = { 0 };
+    if (!extractStringField(line, "\\"host\\"", hostBuf, sizeof(hostBuf))) {
+      emitWifiBenchStatus("error", "Missing host field");
+      return;
+    }
+    uint8_t proto = 0;
+    if (extractStringField(line, "\\"proto\\"", protoBuf, sizeof(protoBuf))) {
+      if (strcmp(protoBuf, "tcp_rx") == 0) proto = 1;
+      else if (strcmp(protoBuf, "udp_echo") == 0) proto = 2;
+    }
+    int32_t port = (proto == 2) ? 8767 : 8766;
+    int32_t durMs = 10000;
+    int32_t chunk = (proto == 2) ? 256 : 1460;
+    int32_t pps = 50;
+    bool coex = false;
+    extractIntField(line, "\\"port\\"", &port);
+    extractIntField(line, "\\"duration_ms\\"", &durMs);
+    extractIntField(line, "\\"chunk_bytes\\"", &chunk);
+    extractIntField(line, "\\"pps\\"", &pps);
+    extractBoolField(line, "\\"coex\\"", &coex);
+    if (port < 1 || port > 65535) port = (proto == 2) ? 8767 : 8766;
+    startWifiBenchRequest(proto, hostBuf, (uint16_t)port, (uint32_t)durMs, (uint16_t)chunk, (uint16_t)pps, coex);
+  } else if (strstr(line, "\\"rf_bench_stop\\"") != nullptr) {
+    if (wbPhase != WB_IDLE) {
+      finishWifiBench(false, "idle", "", wbTotalBytes, millis() - wbRunStartMs);
+    } else {
+      emitWifiBenchStatus("idle", "");
+    }
+#endif
   }
 }
 
@@ -987,15 +2080,125 @@ void setup() {
   delay(200);
 
   WiFi.mode(WIFI_STA);
+#if ENABLE_WIFI_BENCH
+  if (WIFI_STA_SSID[0] != '\\0') {
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(WIFI_STA_SSID, WIFI_STA_PASS);
+  } else {
+    WiFi.disconnect(true, false);
+  }
+#else
   WiFi.disconnect(true, false);
+#endif
 
-  bleQueue = xQueueCreate(BLE_QUEUE_DEPTH, sizeof(BleAdvRecord));
+  bleQueue = xQueueCreate(BLE_ADV_QUEUE_DEPTH, sizeof(BleAdvRecord));
+#if ENABLE_BLE_GATT
+#if OS_BLE_V4
+  BLE.begin(BLE_DEVICE_NAME);
+  BLE.setMTU(247);
+
+  bleTxQueue = xQueueCreate(BLE_TX_QUEUE_DEPTH, sizeof(BleTxPacket));
+  bleServerHandle = BLE.createServer();
+  bleServerHandle.advertiseOnDisconnect(false);
+  bleServerHandle.onConnect([](BLEServer &srv, const BLEConnInfo &conn) {
+    (void)srv;
+    onBleGattConnect(conn.getHandle(), conn.getMTU());
+  });
+  bleServerHandle.onDisconnect([](BLEServer &srv, const BLEConnInfo &conn, uint8_t reason) {
+    (void)srv;
+    (void)conn;
+    (void)reason;
+    onBleGattDisconnect();
+  });
+  bleServerHandle.onMtuChanged([](BLEServer &srv, const BLEConnInfo &conn, uint16_t mtu) {
+    (void)srv;
+    (void)conn;
+    onBleGattMtuChanged(mtu);
+  });
+
+  BLEService nusSvc = bleServerHandle.createService(BLEUUID(BLE_NUS_SERVICE_UUID));
+  nusTxChar = nusSvc.createCharacteristic(
+    BLEUUID(BLE_NUS_TX_CHAR_UUID),
+    BLEProperty::Notify,
+    BLEPermission::None
+  );
+  BLECharacteristic nusRxChar = nusSvc.createCharacteristic(
+    BLEUUID(BLE_NUS_RX_CHAR_UUID),
+    BLEProperty::Write | BLEProperty::WriteNR,
+    BLEPermission::WriteOpen
+  );
+  nusRxChar.onWrite([](BLECharacteristic &chr, const BLEConnInfo &conn) {
+    (void)conn;
+    size_t len = 0;
+    const uint8_t* data = chr.getValue(&len);
+    handleNusRxWrite(data, len);
+  });
+  bleServerHandle.start();
+  bleGattReady = true;
+
+  BLEAdvertising adv = BLE.getAdvertising();
+  adv.addServiceUUID(BLEUUID(BLE_NUS_SERVICE_UUID));
+  adv.setScanResponse(true);
+  adv.setMinPreferred(0x06);
+  BLE.startAdvertising();
+#else
+  BLEDevice::init(BLE_DEVICE_NAME);
+  BLEDevice::setMTU(247);
+
+  bleTxQueue = xQueueCreate(BLE_TX_QUEUE_DEPTH, sizeof(BleTxPacket));
+  pBleServer = BLEDevice::createServer();
+  pBleServer->setCallbacks(&gattServerCallbacks);
+
+  BLEService* pNusService = pBleServer->createService(BLE_NUS_SERVICE_UUID);
+  pNusTxChar = pNusService->createCharacteristic(
+    BLE_NUS_TX_CHAR_UUID,
+    BLECharacteristic::PROPERTY_NOTIFY
+  );
+  pNusTxChar->addDescriptor(new BLE2902());
+
+  BLECharacteristic* pNusRxChar = pNusService->createCharacteristic(
+    BLE_NUS_RX_CHAR_UUID,
+    BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR
+  );
+  pNusRxChar->setCallbacks(&nusRxCallbacks);
+  pNusService->start();
+
+  BLEAdvertising* pAdv = BLEDevice::getAdvertising();
+  pAdv->addServiceUUID(BLE_NUS_SERVICE_UUID);
+  pAdv->setScanResponse(true);
+  pAdv->setMinPreferred(0x06);
+  BLEDevice::startAdvertising();
+#endif
+#else
+#if OS_BLE_V4
+  BLE.begin("");
+#else
   BLEDevice::init("");
+#endif
+#endif
+
+#if OS_BLE_V4
+  bleScanHandle = BLE.getScan();
+  bleScanHandle.setActiveScan(true);
+  bleScanHandle.setInterval(62);
+  bleScanHandle.setWindow(50);
+  bleScanHandle.setFilterDuplicates(false);
+  bleScanHandle.onResult([](const BLEAdvertisedDevice &dev) {
+    OsBleUtil::enqueue(dev);
+  });
+  bleScanHandle.onComplete([](BLEScan::Results &results) {
+    (void)results;
+    bleScanning = false;
+    bleScanHandle.clearResults();
+  });
+  bleScanReady = true;
+#else
   pBleScan = BLEDevice::getScan();
   pBleScan->setAdvertisedDeviceCallbacks(&bleCallbacks, true /* wantDuplicates */);
   pBleScan->setActiveScan(true);
   pBleScan->setInterval(100);
   pBleScan->setWindow(80);
+#endif
 
   emitRfStatus();
   startAsyncWifiScan();
@@ -1006,8 +2209,43 @@ void loop() {
   pollWifiScan();
   drainBleQueue();
 
+#if ENABLE_BLE_GATT
+  if (blePauseScanPending) {
+    blePauseScanPending = false;
+    if (wifiScanning) {
+      WiFi.scanDelete();
+      wifiScanning = false;
+    }
+    if (bleScanning) {
+      stopBleScanNow();
+    }
+  }
+  drainBleTxQueue();
+  stepBleRxStream();
+  if (bleRestartAdvPending && (int32_t)(millis() - bleRestartAdvAtMs) >= 0) {
+    bleRestartAdvPending = false;
+#if OS_BLE_V4
+    BLE.startAdvertising();
+#else
+    BLEDevice::startAdvertising();
+#endif
+  }
+#endif
+
+#if ENABLE_WIFI_BENCH
+  stepWifiBench();
+#endif
+
+  bool busyBench = false;
+#if ENABLE_WIFI_BENCH
+  if (wbPhase != WB_IDLE) busyBench = true;
+#endif
+#if ENABLE_BLE_GATT
+  if (bleGattConnected || bleRxStreamActive) busyBench = true;
+#endif
+
   uint32_t now = millis();
-  if (autoEnabled && (now - lastAutoTriggerMs >= autoIntervalMs)) {
+  if (!busyBench && autoEnabled && (now - lastAutoTriggerMs >= autoIntervalMs)) {
     lastAutoTriggerMs = now;
     if ((rfMode == 0 || rfMode == 2) && !wifiScanning) {
       startAsyncWifiScan();
@@ -1016,7 +2254,12 @@ void loop() {
       startAsyncBleScan(2000);
     }
   }
-  delay(10);
+
+  if (busyBench) {
+    yield();
+  } else {
+    delay(10);
+  }
 }
 `;
 }
