@@ -14,6 +14,7 @@ export const DEFAULT_LOCAL_BRIDGE_WS_URL = 'ws://127.0.0.1:8765';
 
 const STATIC_PUBLIC_HOST_SUFFIXES = [
   '.pages.dev',
+  '.workers.dev',
   '.github.io',
   '.vercel.app',
   '.netlify.app',

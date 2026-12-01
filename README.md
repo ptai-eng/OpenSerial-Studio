@@ -107,7 +107,7 @@ Instantly generates memory-safe, production-ready embedded firmware templates:
 - **MicroPython (ESP32 & RP2040 Pico):** Non-blocking `select.poll` event loop with `duty_u16` PWM control and ADC1 pin routing (`GPIO 32..39`) to prevent driver panics when Wi-Fi is active.
 
 ### 6. Unified Bridge Daemon, Homelab Deployment & MCP Server Ecosystem
-- **Single-Port HTTP + WebSocket Server (`v3.3.0`):** Pass `--serve-dist ./dist` to serve the built SPA, `/api/health`, and WebSocket bridge (`/ws` and legacy `/`) from one port (`127.0.0.1:8765`), ready for reverse proxies like `tailscale serve --bg 8765` with CSWSH `Origin` validation (`--allow-origin`) and optional constant-time Bearer/query auth (`--token`).
+- **Single-Port HTTP + WebSocket Server (`v3.3.0`):** Pass `--static-dir ./dist` to serve the built SPA, `/api/health`, and WebSocket bridge (`/ws` and legacy `/`) from one port (`127.0.0.1:8765`), ready for reverse proxies like `tailscale serve --bg 8765` with CSWSH `Origin` validation (`--allow-origin`) and optional constant-time Bearer/query auth (`--token`).
 - **Single-Owner Serial Multiplexer:** Solves the physical single-owner constraint of UART hardware. Web dashboards and AI assistants read and write simultaneously through the bridge, complete with a **Header Target Port Selector** and **1-Click Flash Unlock (`released_for_flash`)** button.
 - **Linux Port Hygiene (`by-id` + `/dev/ttyS*` Filter):** Automatically upgrades Linux USB/ACM ports to stable `/dev/serial/by-id/*` symlinks and hides unpopulated legacy x86 8250 `/dev/ttyS*` placeholder nodes (while keeping SBC DeviceTree/SoC/PCI UARTs and offering `--show-all-ports` / `OPENSERIAL_SHOW_ALL_PORTS=1` as an escape hatch).
 - **Closed-Loop Virtual MCU Simulator (Bridge / MCP):** Provides 4 real-time hardware simulation channels (`sim://dsp_harmonics`, `sim://pid_motor`, `sim://iot_env`, `sim://raymarcher_gpu`) accessible via Bridge mode and MCP tools.
@@ -143,11 +143,11 @@ npm run bridge -- --port COM3 --baud 115200
 
 # Unified single-port Homelab server (static dist/ + /api/health + /ws)
 npm run build
-npm run bridge -- --serve-dist ./dist --host 127.0.0.1 --port 8765
-# Optional flags: --token <secret> --allow-origin https://your-site.pages.dev --show-all-ports
+npm run bridge -- --no-mcp --static-dir ./dist --ws-host 127.0.0.1 --ws-port 8765
+# Optional flags: --token <secret> --allow-origin https://openserial-studio.openserial-studio.workers.dev --show-all-ports
 
-# Deploy static frontend to Cloudflare Pages (direct upload, no remote native serialport build)
-npx wrangler pages deploy dist --project-name openserial-studio
+# Deploy static frontend to Cloudflare Workers Static Assets (via wrangler.jsonc)
+npm run build && npx wrangler deploy
 
 # Configure in Claude Desktop or Cursor (claude_desktop_config.json):
 {
@@ -160,7 +160,7 @@ npx wrangler pages deploy dist --project-name openserial-studio
 }
 ```
 
-> **Note for Public HTTPS Deployments (Cloudflare Pages):** Web Serial (`USB` mode) works natively on any HTTPS origin in Chromium browsers. When connecting from a public `https://*.pages.dev` page to a local Bridge (`ws://127.0.0.1:8765`), modern Chrome/Edge may prompt for **Local Network Access** permission — click **Allow** to let the browser reach your local daemon.
+> **Note for Public HTTPS Deployments (Cloudflare Workers / Pages):** Web Serial (`USB` mode) works natively on any HTTPS origin in Chromium browsers. When connecting from a public `https://*.workers.dev` or `https://*.pages.dev` page to a local Bridge (`ws://127.0.0.1:8765`), modern Chrome/Edge may prompt for **Local Network Access** permission — click **Allow** to let the browser reach your local daemon. To connect from the public site to a remote Tailscale Bridge, pass `--allow-origin https://<your-public-origin>` on the Bridge host and set the Bridge URL to `wss://<your-host>.ts.net/ws` in Settings.
 
 ---
 

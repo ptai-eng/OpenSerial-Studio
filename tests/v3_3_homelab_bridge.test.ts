@@ -139,6 +139,15 @@ describe('OpenSerial Studio v3.3 — Pure Bridge URL, Security & Linux by-id Hel
     assert.equal(
       resolveDefaultBridgeWsUrl({
         protocol: 'https:',
+        host: 'openserial-studio.openserial-studio.workers.dev',
+        hostname: 'openserial-studio.openserial-studio.workers.dev',
+      }),
+      'ws://127.0.0.1:8765',
+    );
+
+    assert.equal(
+      resolveDefaultBridgeWsUrl({
+        protocol: 'https:',
         host: 'ptai-eng.github.io',
         hostname: 'ptai-eng.github.io',
       }),
