@@ -112,6 +112,7 @@ export class SerialMultiplexer {
     { path: 'sim://pid_motor', manufacturer: 'OpenSerial Simulation', isVirtual: true },
     { path: 'sim://iot_env', manufacturer: 'OpenSerial Simulation', isVirtual: true },
     { path: 'sim://raymarcher_gpu', manufacturer: 'OpenSerial Simulation', isVirtual: true },
+    { path: 'sim://wireless_rf', manufacturer: 'OpenSerial Simulation', isVirtual: true },
   ];
 
   private frameBuffer: ParsedTelemetryFrame[] = [];
@@ -465,6 +466,7 @@ export class SerialMultiplexer {
       { path: 'sim://pid_motor', manufacturer: 'OpenSerial Simulation', isVirtual: true },
       { path: 'sim://iot_env', manufacturer: 'OpenSerial Simulation', isVirtual: true },
       { path: 'sim://raymarcher_gpu', manufacturer: 'OpenSerial Simulation', isVirtual: true },
+      { path: 'sim://wireless_rf', manufacturer: 'OpenSerial Simulation', isVirtual: true },
     ];
 
     try {

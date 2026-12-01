@@ -84,7 +84,7 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Middle: Unified Source Selector [USB | Bridge] & Bridge Port Controls */}
-      <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center gap-2 min-w-0 overflow-hidden">
         <div className="flex items-center bg-[#111113] border border-white/[0.08] rounded-lg p-0.5 text-xs shrink-0">
           <button
             type="button"
@@ -125,7 +125,7 @@ export const Header: React.FC<HeaderProps> = ({
               onChange={(e) => {
                 if (e.target.value) onSelectBridgePort?.(e.target.value);
               }}
-              className="bg-transparent text-zinc-200 text-xs px-2 py-1 font-mono focus:outline-none max-w-[10.5rem] xl:max-w-[14rem] truncate"
+              className="bg-transparent text-zinc-200 text-xs px-2 py-1 font-mono focus:outline-none min-w-0 max-w-[7rem] lg:max-w-[10.5rem] xl:max-w-[14rem] truncate"
             >
               {!bridgeStatus?.activePort && (
                 <option value="" disabled className="bg-zinc-900 text-zinc-500">
@@ -193,7 +193,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Right Controls: Status Pill, Connect/Disconnect, REC/CSV, CodeGen, Settings */}
       <div className="flex items-center gap-2 shrink-0">
         {/* Connection Status Pill */}
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#111113] border border-white/[0.08] whitespace-nowrap">
+        <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#111113] border border-white/[0.08] whitespace-nowrap">
           <span
             className={cn(
               'w-2 h-2 rounded-full transition-colors shrink-0',

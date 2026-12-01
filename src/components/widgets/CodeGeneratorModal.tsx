@@ -1,10 +1,11 @@
-﻿import React, { useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import { X, Code2, Copy, Check, Download } from 'lucide-react';
 import {
   generateArduinoCode,
   generateArduinoPlotterCode,
   generateSTM32Code,
   generateMicroPythonCode,
+  generateEsp32WirelessRfCode,
   type ControlSpec,
   type CodegenPlatform,
 } from '../../lib/codegen';
@@ -15,6 +16,7 @@ interface CodeGeneratorModalProps {
   onClose: () => void;
   widgetKeys: string[];
   controls: ControlSpec[];
+  initialPlatform?: CodegenPlatform;
 }
 
 const PLATFORM_TABS: Array<{ id: CodegenPlatform; label: string; ext: string; subtitle: string }> = [
@@ -28,7 +30,7 @@ const PLATFORM_TABS: Array<{ id: CodegenPlatform; label: string; ext: string; su
     id: 'plotter',
     label: 'Arduino Zero-Lib (Plotter)',
     ext: 'ino',
-    subtitle: 'Lightweight Key:Value Stream â€” No external libraries needed',
+    subtitle: 'Lightweight Key:Value Stream — No external libraries needed',
   },
   {
     id: 'stm32',
@@ -42,6 +44,12 @@ const PLATFORM_TABS: Array<{ id: CodegenPlatform; label: string; ext: string; su
     ext: 'py',
     subtitle: 'RP2040 / ESP32 non-blocking select.poll() + duty_u16 PWM',
   },
+  {
+    id: 'esp32_rf',
+    label: 'ESP32-S3 Wireless & RF',
+    ext: 'ino',
+    subtitle: 'Built-in WiFi.h + BLEDevice.h (FreeRTOS queue, Huge APP partition)',
+  },
 ];
 
 export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
@@ -49,9 +57,16 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
   onClose,
   widgetKeys,
   controls,
+  initialPlatform,
 }) => {
-  const [activeTab, setActiveTab] = useState<CodegenPlatform>('arduino');
+  const [activeTab, setActiveTab] = useState<CodegenPlatform>(initialPlatform ?? 'arduino');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && initialPlatform) {
+      setActiveTab(initialPlatform);
+    }
+  }, [isOpen, initialPlatform]);
 
   if (!isOpen) return null;
 
@@ -62,7 +77,9 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
         ? generateArduinoPlotterCode(widgetKeys, controls)
         : activeTab === 'stm32'
           ? generateSTM32Code(widgetKeys, controls)
-          : generateMicroPythonCode(widgetKeys, controls);
+          : activeTab === 'micropython'
+            ? generateMicroPythonCode(widgetKeys, controls)
+            : generateEsp32WirelessRfCode();
 
   const currentPlatform = PLATFORM_TABS.find((t) => t.id === activeTab)!;
 
@@ -95,7 +112,7 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
             <Code2 className="w-5 h-5 text-accent-blue" />
             <div>
               <h2 className="text-lg font-bold text-zinc-100">
-                Auto Firmware Code Generator v{__APP_VERSION__.split('.').slice(0, 2).join('.')}
+                Auto Firmware Code Generator
               </h2>
               <p className="text-xs text-zinc-400">{currentPlatform.subtitle}</p>
             </div>

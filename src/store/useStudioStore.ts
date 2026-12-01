@@ -112,6 +112,7 @@ export interface StudioState {
   rateMeter: RateMeter;
   unreadLogsCount: number;
   hasNewPixels: boolean;
+  hasNewRf: boolean;
   lastRxLine: string;
 
   // Modals & UI State
@@ -145,6 +146,7 @@ export interface StudioState {
   clearLogs: () => void;
   resetUnreadLogs: () => void;
   markNewPixels: (val: boolean) => void;
+  markNewRf: (val: boolean) => void;
   openCodeGen: (open: boolean) => void;
   openSettings: (open: boolean) => void;
   saveWorkspace: () => void;
@@ -179,6 +181,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   rateMeter: new RateMeter(1000),
   unreadLogsCount: 0,
   hasNewPixels: false,
+  hasNewRf: false,
   lastRxLine: '',
 
   isCodeGenOpen: false,
@@ -191,6 +194,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     if (tab === 'framebuffer') {
       set({ hasNewPixels: false });
+    }
+    if (tab === 'wireless') {
+      set({ hasNewRf: false });
     }
     get().saveWorkspace();
   },
@@ -310,7 +316,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   resetUnreadLogs: () => set({ unreadLogsCount: 0 }),
 
-  markNewPixels: (val) => set({ hasNewPixels: val }),
+  markNewPixels: (val) => {
+    if (get().hasNewPixels !== val) {
+      set({ hasNewPixels: val });
+    }
+  },
+
+  markNewRf: (val) => {
+    if (get().hasNewRf !== val) {
+      set({ hasNewRf: val });
+    }
+  },
 
   openCodeGen: (isCodeGenOpen) => set({ isCodeGenOpen }),
 

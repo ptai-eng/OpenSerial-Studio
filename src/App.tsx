@@ -7,7 +7,9 @@ import { TelemetryTab } from './features/telemetry/TelemetryTab';
 import { FramebufferTab } from './features/framebuffer/FramebufferTab';
 import { ConsoleTab } from './features/console/ConsoleTab';
 import { ControlsTab } from './features/controls/ControlsTab';
+import { WirelessTab } from './features/wireless/WirelessTab';
 import { Inspector } from './features/inspector/Inspector';
+import type { CodegenPlatform } from './lib/codegen';
 import { CodeGeneratorModal } from './components/widgets/CodeGeneratorModal';
 import { SettingsModal } from './components/widgets/SettingsModal';
 import {
@@ -19,6 +21,8 @@ import { useDataLogger } from './hooks/useDataLogger';
 import { useHotkeys } from './hooks/useHotkeys';
 import { useStudioStore, UI_FONT_SCALE_PX } from './store/useStudioStore';
 import { framebufferStore } from './store/framebufferStore';
+import { useRfStore } from './store/rfStore';
+import { parseRfEvent, type RfEvent } from './lib/rf';
 import {
   parseSerialPayloadDetailed,
   extractWidgetsFromBatch,
@@ -121,6 +125,14 @@ function App() {
   const markNewPixels = useStudioStore((s) => s.markNewPixels);
   const isCodeGenOpen = useStudioStore((s) => s.isCodeGenOpen);
   const openCodeGen = useStudioStore((s) => s.openCodeGen);
+  const [codeGenPlatform, setCodeGenPlatform] = useState<CodegenPlatform | undefined>(undefined);
+  const openCodeGenWithPlatform = useCallback(
+    (platform?: CodegenPlatform) => {
+      setCodeGenPlatform(platform);
+      openCodeGen(true);
+    },
+    [openCodeGen],
+  );
   const isSettingsOpen = useStudioStore((s) => s.isSettingsOpen);
   const openSettings = useStudioStore((s) => s.openSettings);
 
@@ -252,6 +264,7 @@ function App() {
   const latestRawChunkRef = useRef<Uint8Array | null>(null);
   const binaryDemuxerRef = useRef<StatefulBinaryDemuxer>(new StatefulBinaryDemuxer());
   const incomingPixelsBufferRef = useRef<PixelData[]>([]);
+  const rfEventsBufferRef = useRef<RfEvent[]>([]);
   const [incomingPixelsBatch, setIncomingPixelsBatch] = useState<PixelData[]>([]);
   const [hasPixels, setHasPixels] = useState(false);
   const [logs, setLogs] = useState<TerminalLogEntry[]>([]);
@@ -331,6 +344,25 @@ function App() {
       pushLog(entry);
 
       if (!isMcpTx) {
+        // Check RF envelopes first so RF lines avoid double JSON.parse and never pollute Tab 1
+        const rfEvent = parseRfEvent(data);
+        if (rfEvent) {
+          rfEventsBufferRef.current.push(rfEvent);
+          if (rfEventsBufferRef.current.length > 1024) {
+            rfEventsBufferRef.current = rfEventsBufferRef.current.slice(-512);
+          }
+          if (
+            !isNativeUsbCdcRef.current &&
+            activeDeviceInputRef.current &&
+            savedBaudForSessionRef.current !== baudRateRef.current
+          ) {
+            saveRememberedUsbBaud(activeDeviceInputRef.current, baudRateRef.current);
+            savedBaudForSessionRef.current = baudRateRef.current;
+            setRememberedBaudTick((n) => n + 1);
+          }
+          return;
+        }
+
         if (data.startsWith('{') && data.endsWith('}')) {
           try {
             const parsedObj = JSON.parse(data);
@@ -450,6 +482,14 @@ function App() {
         const drained = incomingPixelsBufferRef.current;
         incomingPixelsBufferRef.current = [];
         setIncomingPixelsBatch(drained);
+      }
+      if (rfEventsBufferRef.current.length > 0) {
+        const rfBatch = rfEventsBufferRef.current;
+        rfEventsBufferRef.current = [];
+        useRfStore.getState().ingestBatch(rfBatch, Date.now());
+        if (useStudioStore.getState().activeTab !== 'wireless') {
+          useStudioStore.getState().markNewRf(true);
+        }
       }
     }, 50);
     return () => clearInterval(interval);
@@ -784,6 +824,21 @@ function App() {
           >
             <ControlsTab isActive={activeTab === 'controls'} onSend={handleWrite} />
           </div>
+
+          {/* Tab 5: Wireless & RF */}
+          <div
+            className={cn('h-full w-full', activeTab !== 'wireless' && 'hidden')}
+            inert={activeTab !== 'wireless' ? true : undefined}
+          >
+            <WirelessTab
+              isActive={activeTab === 'wireless'}
+              isConnected={
+                status === 'connected' && (sourceMode === 'usb' || Boolean(bridgeStatus?.activePort))
+              }
+              onSend={handleWrite}
+              onOpenCodeGen={openCodeGenWithPlatform}
+            />
+          </div>
         </main>
 
         {/* Right Collapsible Inspector Panel */}
@@ -796,9 +851,13 @@ function App() {
       {/* Modals */}
       <CodeGeneratorModal
         isOpen={isCodeGenOpen}
-        onClose={() => openCodeGen(false)}
+        onClose={() => {
+          openCodeGen(false);
+          setCodeGenPlatform(undefined);
+        }}
         widgetKeys={Array.from(useStudioStore.getState().widgets.keys())}
         controls={controls}
+        initialPlatform={codeGenPlatform}
       />
       <SettingsModal
         isOpen={isSettingsOpen}

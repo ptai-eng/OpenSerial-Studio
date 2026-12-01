@@ -31,6 +31,9 @@ export function useHotkeys() {
       } else if (e.key === '4') {
         e.preventDefault();
         setActiveTab('controls');
+      } else if (e.key === '5') {
+        e.preventDefault();
+        setActiveTab('wireless');
       } else if (e.key === ']') {
         e.preventDefault();
         toggleInspector();

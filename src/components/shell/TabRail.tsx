@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Activity, Camera, Terminal, SlidersHorizontal, PanelRightClose, PanelRight } from 'lucide-react';
+import { Activity, Camera, Terminal, SlidersHorizontal, Radio, PanelRightClose, PanelRight } from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
 import type { WorkspaceTab } from '../../lib/workspace';
 import { cn } from '../../lib/utils';
@@ -17,6 +17,7 @@ const TABS: TabItem[] = [
   { id: 'framebuffer', index: 2, label: 'Framebuffer', icon: Camera },
   { id: 'console', index: 3, label: 'Console & Sniffer', icon: Terminal },
   { id: 'controls', index: 4, label: 'Control Panel', icon: SlidersHorizontal },
+  { id: 'wireless', index: 5, label: 'Wireless & RF', icon: Radio },
 ];
 
 export const TabRail: React.FC = () => {
@@ -24,12 +25,13 @@ export const TabRail: React.FC = () => {
   const setActiveTab = useStudioStore((s) => s.setActiveTab);
   const unreadLogsCount = useStudioStore((s) => s.unreadLogsCount);
   const hasNewPixels = useStudioStore((s) => s.hasNewPixels);
+  const hasNewRf = useStudioStore((s) => s.hasNewRf);
   const inspectorOpen = useStudioStore((s) => s.inspectorOpen);
   const toggleInspector = useStudioStore((s) => s.toggleInspector);
 
   return (
     <div className="h-11 border-b border-white/[0.08] bg-[#09090b] px-4 flex items-center justify-between select-none overflow-x-auto scrollbar-none">
-      <div className="flex items-center gap-1 min-w-max">
+      <div role="tablist" aria-label="Workspace Tabs" className="flex items-center gap-1 min-w-max">
         {TABS.map((tab) => {
           const isActive = activeTab === tab.id;
           const Icon = tab.icon;
@@ -38,10 +40,13 @@ export const TabRail: React.FC = () => {
             <button
               key={tab.id}
               data-tab={tab.id}
+              role="tab"
+              aria-selected={isActive}
               type="button"
+              title={`${tab.index} · ${tab.label}`}
               onClick={() => setActiveTab(tab.id)}
               className={cn(
-                'relative flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors outline-none focus-visible:ring-1 focus-visible:ring-cyan-400',
+                'relative flex items-center gap-2 px-2.5 lg:px-3 py-1.5 rounded-lg text-xs font-medium transition-colors outline-none focus-visible:ring-1 focus-visible:ring-cyan-400',
                 isActive
                   ? 'text-zinc-100 font-semibold'
                   : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
@@ -55,10 +60,10 @@ export const TabRail: React.FC = () => {
                 />
               )}
 
-              <span className="relative z-10 flex items-center gap-2">
+              <span className="relative z-10 flex items-center gap-1.5 lg:gap-2 min-w-0">
                 <span className="font-mono text-[0.6875rem] text-zinc-500">{tab.index}</span>
-                <Icon className={cn('w-3.5 h-3.5', isActive ? 'text-cyan-400' : 'text-zinc-400')} />
-                <span>{tab.label}</span>
+                <Icon className={cn('w-3.5 h-3.5 shrink-0', isActive ? 'text-cyan-400' : 'text-zinc-400')} />
+                <span className="max-w-[7.25rem] lg:max-w-none truncate">{tab.label}</span>
 
                 {/* Badges */}
                 {tab.id === 'console' && unreadLogsCount > 0 && !isActive && (
@@ -68,6 +73,10 @@ export const TabRail: React.FC = () => {
                 )}
 
                 {tab.id === 'framebuffer' && hasNewPixels && !isActive && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+                )}
+
+                {tab.id === 'wireless' && hasNewRf && !isActive && (
                   <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
                 )}
               </span>

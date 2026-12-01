@@ -543,6 +543,15 @@ function parseTaggedKeyValueFrame(
   return numericPairs >= 2 ? { values, units } : null;
 }
 
+const RF_ENVELOPE_TAGS = new Set([
+  'wifi_scan_start',
+  'wifi_ap',
+  'wifi_scan_end',
+  'wifi_scan',
+  'ble_adv',
+  'rf_status',
+]);
+
 /**
  * Detailed multi-protocol telemetry parser:
  * Supports JSON (flat & nested), Arduino Serial Plotter (Key:Value / Key=Value),
@@ -558,6 +567,10 @@ export function parseSerialPayloadDetailed(rawText: string, timestamp = Date.now
     try {
       const parsed = JSON.parse(trimmed);
       if (typeof parsed === 'object' && !Array.isArray(parsed) && parsed !== null) {
+        const rawRfTag = (parsed as Record<string, unknown>).rf;
+        if (typeof rawRfTag === 'string' && RF_ENVELOPE_TAGS.has(rawRfTag)) {
+          return null;
+        }
         const values: Record<string, number | string | boolean> = {};
         const units: Record<string, string> = {};
         flattenJsonPayload(parsed as Record<string, unknown>, '', 0, values, units);

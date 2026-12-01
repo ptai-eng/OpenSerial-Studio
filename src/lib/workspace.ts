@@ -1,7 +1,7 @@
 export type ChartType = 'line' | 'bar' | 'gauge' | 'fft';
 /** @deprecated Legacy v2/v3.2 field retained only for importing older profile JSON files. */
 export type DemoPreset = 'dsp_harmonics' | 'pid_motor' | 'iot_env' | 'raymarcher_gpu';
-export type WorkspaceTab = 'telemetry' | 'framebuffer' | 'console' | 'controls';
+export type WorkspaceTab = 'telemetry' | 'framebuffer' | 'console' | 'controls' | 'wireless';
 export type AutoOrManual = 'auto' | 'manual';
 export type PersistedSourceMode = 'usb' | 'bridge';
 
@@ -42,7 +42,7 @@ export interface WorkspaceProfile {
 export const WORKSPACE_STORAGE_KEY = 'openserial_studio_workspace_v2';
 
 const VALID_CHART_TYPES = new Set<ChartType>(['line', 'bar', 'gauge', 'fft']);
-const VALID_TABS = new Set<WorkspaceTab>(['telemetry', 'framebuffer', 'console', 'controls']);
+const VALID_TABS = new Set<WorkspaceTab>(['telemetry', 'framebuffer', 'console', 'controls', 'wireless']);
 
 function parseAutoOrManual(raw: unknown): AutoOrManual | undefined {
   return raw === 'auto' || raw === 'manual' ? raw : undefined;

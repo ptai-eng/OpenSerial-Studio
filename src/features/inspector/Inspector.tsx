@@ -16,6 +16,7 @@ const TAB_TITLES: Record<WorkspaceTab, string> = {
   framebuffer: 'Framebuffer',
   console: 'Console & Sniffer',
   controls: 'Control Panel',
+  wireless: 'Wireless & RF',
 };
 
 export const Inspector: React.FC<InspectorProps> = ({ onSend }) => {

@@ -15,7 +15,7 @@ Usage:
 Options:
   --port <path>             Physical serial port (e.g. COM3, /dev/ttyUSB0, /dev/serial/by-id/...)
   --baud <rate>             Baud rate (default: 115200)
-  --sim <scenario>          Virtual MCU simulator (dsp_harmonics, pid_motor, iot_env, raymarcher_gpu)
+  --sim <scenario>          Virtual MCU simulator (dsp_harmonics, pid_motor, iot_env, raymarcher_gpu, wireless_rf)
   --ws-host <addr>          HTTP/WebSocket bind host (default: 127.0.0.1)
   --ws-port <port>          HTTP/WebSocket server port (default: 8765)
   --static-dir <dir>        Serve built Web UI (e.g. dist) on the same port

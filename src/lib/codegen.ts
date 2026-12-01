@@ -3,7 +3,7 @@
   type: 'button' | 'slider' | 'toggle' | 'numeric';
 }
 
-export type CodegenPlatform = 'arduino' | 'plotter' | 'stm32' | 'micropython';
+export type CodegenPlatform = 'arduino' | 'plotter' | 'stm32' | 'micropython' | 'esp32_rf';
 
 // Valid Arduino Uno/Nano PWM-capable timer pins: D3, D5, D6, D9, D10, D11
 export const ARDUINO_PWM_PINS = [3, 5, 6, 9, 10, 11] as const;
@@ -77,7 +77,7 @@ export function generateArduinoCode(widgets: string[], controls: ControlSpec[]):
   const txWidgets = hasTx ? widgets : ['Temperature', 'Humidity'];
 
   let code = `/*
- * OpenSerial Studio v3.3 — Auto-Generated Firmware
+ * OpenSerial Studio v3.4 — Auto-Generated Firmware
  * Target: Arduino (Uno, Mega, Nano) / ESP32 / WCH CH32V208 (RISC-V)
  * Protocol: JSON + 8-Byte Bit-Packed Framebuffer over UART (115200 bps)
  * Dependency: ArduinoJson v7+ (install via Library Manager)
@@ -226,7 +226,7 @@ export function generateArduinoPlotterCode(widgets: string[], controls: ControlS
   const txWidgets = hasTx ? widgets : ['Temp', 'Humid'];
 
   let code = `/*
- * OpenSerial Studio v3.3 — Zero-Library Lightweight Firmware
+ * OpenSerial Studio v3.4 — Zero-Library Lightweight Firmware
  * Target: Any 8-bit/32-bit MCU (ATmega328P, ATtiny, STM32duino, ESP32)
  * Protocol: Key:Value Serial Plotter Stream (Zero external libraries required!)
  */
@@ -340,7 +340,7 @@ export function generateSTM32Code(widgets: string[], controls: ControlSpec[]): s
   const txWidgets = hasTx ? widgets : ['Temperature', 'Voltage_V'];
 
   let code = `/*
- * OpenSerial Studio v3.3 — STM32 HAL Firmware Template
+ * OpenSerial Studio v3.4 — STM32 HAL Firmware Template
  * Target: STM32F1 / STM32F4 / STM32G4 / STM32H7 (STM32CubeIDE)
  * UART Peripheral: huart2 (115200-8-N-1, DMA / Interrupt RX enabled)
  *
@@ -483,7 +483,7 @@ export function generateMicroPythonCode(widgets: string[], controls: ControlSpec
   const txWidgets = hasTx ? widgets : ['Temperature', 'Humidity'];
 
   let code = `"""
-OpenSerial Studio v3.3 — Auto-Generated MicroPython Firmware
+OpenSerial Studio v3.4 — Auto-Generated MicroPython Firmware
 Target: ESP32 / Raspberry Pi Pico (RP2040 / RP2350)
 Protocol: JSON over USB CDC / UART (115200 bps)
 """
@@ -581,5 +581,443 @@ while True:
   }
 
   return code;
+}
+
+/**
+ * Pure JS mirror of the ESP32-S3 firmware's `writeJsonEscaped()` byte-level JSON escaper.
+ * Escapes `"`, `\`, C0 controls (< 0x20), DEL (0x7F), and raw non-ASCII bytes (>= 0x80) as `\u00XX`.
+ */
+export function escapeEsp32JsonBytes(bytes: Uint8Array): string {
+  const hex = '0123456789ABCDEF';
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i];
+    if (b === 0x22) {
+      out += '\\"';
+    } else if (b === 0x5c) {
+      out += '\\\\';
+    } else if (b < 0x20 || b >= 0x7f) {
+      out += `\\u00${hex[(b >> 4) & 0x0f]}${hex[b & 0x0f]}`;
+    } else {
+      out += String.fromCharCode(b);
+    }
+  }
+  return out;
+}
+
+/**
+ * Platform 5: ESP32-S3 Wireless & RF Lab Bench (Built-in WiFi.h + BLEDevice.h)
+ * Zero external libraries, FreeRTOS queue for thread-safe BLE emission, async Wi-Fi scan.
+ */
+export function generateEsp32WirelessRfCode(): string {
+  return `/*
+ * OpenSerial Studio v3.4 — ESP32-S3 Wireless & RF Lab Firmware
+ * Target: ESP32-S3 / ESP32 (Arduino-ESP32 core 3.x)
+ * Baudrate: 115200 bps (match OpenSerial Studio UART baudrate)
+ * Dependencies: None (uses built-in <WiFi.h> + <BLEDevice.h> + FreeRTOS)
+ *
+ * IMPORTANT — Flash Partition Scheme:
+ *   Wi-Fi + Bluedroid exceeds the default 1.2 MB app partition.
+ *   In Arduino IDE select: Tools -> Partition Scheme -> "Huge APP (3MB No OTA/1MB SPIFFS)"
+ *   (or swap <BLEDevice.h> for NimBLE-Arduino if you need OTA partitions).
+ *
+ * Note:
+ *   - Built-in Bluedroid BLEScan reports legacy advertising packets only.
+ *     BLE 5 extended advertising requires the ESP-IDF extended-scan API.
+ *   - Status: Compile-verified pending hardware test.
+ *   - Memory & Thread Safety: Zero Arduino String declarations in scan/emit paths.
+ *     BLE callbacks enqueue fixed-size structs into a FreeRTOS queue; only loop() writes to Serial.
+ */
+
+#include <Arduino.h>
+#include <WiFi.h>
+#include <esp_wifi.h>
+#include <BLEDevice.h>
+#include <BLEScan.h>
+#include <BLEAdvertisedDevice.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const uint32_t UART_BAUD = 115200; // Match OpenSerial Studio baudrate
+static const size_t BLE_QUEUE_DEPTH = 32;
+
+struct BleAdvRecord {
+  char mac[18];
+  uint8_t isRandom;
+  char name[65];
+  int8_t rssi;
+  uint8_t hasTxPwr;
+  int8_t txPwr;
+  char svc[40];
+  char mfg[65];
+  uint32_t tMs;
+};
+
+static QueueHandle_t bleQueue = nullptr;
+static volatile uint32_t droppedBleCount = 0;
+static volatile bool bleScanning = false;
+
+static BLEScan* pBleScan = nullptr;
+static char rxLineBuf[256];
+static size_t rxLineLen = 0;
+static char txLineBuf[512];
+
+static uint8_t rfMode = 2; // 0 = wifi, 1 = ble, 2 = coex
+static bool autoEnabled = true;
+static uint32_t autoIntervalMs = 4000;
+static uint32_t lastAutoTriggerMs = 0;
+static uint32_t wifiScanSeq = 0;
+static bool wifiScanning = false;
+
+static const char* modeToStr(uint8_t m) {
+  if (m == 0) return "wifi";
+  if (m == 1) return "ble";
+  return "coex";
+}
+
+static const char* authModeToStr(wifi_auth_mode_t auth) {
+  switch (auth) {
+    case WIFI_AUTH_OPEN: return "OPEN";
+    case WIFI_AUTH_WEP: return "WEP";
+    case WIFI_AUTH_WPA_PSK: return "WPA";
+    case WIFI_AUTH_WPA2_PSK: return "WPA2";
+    case WIFI_AUTH_WPA_WPA2_PSK: return "WPA/WPA2";
+    case WIFI_AUTH_WPA3_PSK: return "WPA3";
+    case WIFI_AUTH_WPA2_WPA3_PSK: return "WPA2/WPA3";
+    default: return "WPA2-ENT";
+  }
+}
+
+static const char* secondChanToStr(wifi_second_chan_t sec) {
+  if (sec == WIFI_SECOND_CHAN_ABOVE) return "above";
+  if (sec == WIFI_SECOND_CHAN_BELOW) return "below";
+  return "none";
+}
+
+/**
+ * Escapes raw bytes (including raw non-UTF-8 802.11 SSID octets >= 0x80) into valid JSON text.
+ */
+static size_t writeJsonEscaped(char* dst, size_t dstCap, const uint8_t* src, size_t srcLen) {
+  static const char HEX[] = "0123456789ABCDEF";
+  size_t pos = 0;
+  if (dstCap == 0) return 0;
+
+  for (size_t i = 0; i < srcLen; i++) {
+    uint8_t b = src[i];
+    if (b == 0x22 || b == 0x5C) {
+      if (pos + 2 >= dstCap) break;
+      dst[pos++] = '\\\\';
+      dst[pos++] = (char)b;
+    } else if (b < 0x20 || b >= 0x7F) {
+      if (pos + 6 >= dstCap) break;
+      dst[pos++] = '\\\\';
+      dst[pos++] = 'u';
+      dst[pos++] = '0';
+      dst[pos++] = '0';
+      dst[pos++] = HEX[(b >> 4) & 0x0F];
+      dst[pos++] = HEX[b & 0x0F];
+    } else {
+      if (pos + 1 >= dstCap) break;
+      dst[pos++] = (char)b;
+    }
+  }
+  dst[pos] = '\\0';
+  return pos;
+}
+
+static void emitRfStatus() {
+  int n = snprintf(
+    txLineBuf,
+    sizeof(txLineBuf),
+    "{\\"rf\\":\\"rf_status\\",\\"mode\\":\\"%s\\",\\"scanning\\":%s,\\"auto\\":%s,\\"dropped\\":%lu,\\"t_ms\\":%lu}\\n",
+    modeToStr(rfMode),
+    (wifiScanning || bleScanning) ? "true" : "false",
+    autoEnabled ? "true" : "false",
+    (unsigned long)droppedBleCount,
+    (unsigned long)millis()
+  );
+  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+}
+
+class RfBleCallbacks : public BLEAdvertisedDeviceCallbacks {
+  void onResult(BLEAdvertisedDevice dev) override {
+    if (bleQueue == nullptr) return;
+    BleAdvRecord rec;
+    memset(&rec, 0, sizeof(rec));
+    rec.tMs = millis();
+
+    const char* addrStr = dev.getAddress().toString().c_str();
+    strncpy(rec.mac, addrStr ? addrStr : "00:00:00:00:00:00", sizeof(rec.mac) - 1);
+    rec.isRandom = (dev.getAddressType() != BLE_ADDR_TYPE_PUBLIC) ? 1 : 0;
+
+    if (dev.haveName()) {
+      const char* nameStr = dev.getName().c_str();
+      if (nameStr) strncpy(rec.name, nameStr, sizeof(rec.name) - 1);
+    }
+
+    rec.rssi = (int8_t)dev.getRSSI();
+    if (dev.haveTXPower()) {
+      rec.hasTxPwr = 1;
+      rec.txPwr = (int8_t)dev.getTXPower();
+    }
+
+    if (dev.haveServiceUUID()) {
+      const char* svcStr = dev.getServiceUUID().toString().c_str();
+      if (svcStr) strncpy(rec.svc, svcStr, sizeof(rec.svc) - 1);
+    }
+
+    if (dev.haveManufacturerData()) {
+      const char* mfgRaw = dev.getManufacturerData().c_str();
+      size_t mfgLen = dev.getManufacturerData().length();
+      static const char HEX[] = "0123456789ABCDEF";
+      size_t outPos = 0;
+      for (size_t i = 0; i < mfgLen && outPos + 2 < sizeof(rec.mfg); i++) {
+        uint8_t b = (uint8_t)mfgRaw[i];
+        rec.mfg[outPos++] = HEX[(b >> 4) & 0x0F];
+        rec.mfg[outPos++] = HEX[b & 0x0F];
+      }
+      rec.mfg[outPos] = '\\0';
+    }
+
+    if (xQueueSend(bleQueue, &rec, 0) != pdTRUE) {
+      droppedBleCount++;
+    }
+  }
+};
+
+static RfBleCallbacks bleCallbacks;
+
+static void onBleScanDone(BLEScanResults results) {
+  (void)results;
+  bleScanning = false;
+  if (pBleScan) pBleScan->clearResults();
+}
+
+static void startAsyncWifiScan() {
+  if (wifiScanning) return;
+  int16_t rc = WiFi.scanNetworks(true /* async */, true /* show_hidden */);
+  if (rc == WIFI_SCAN_RUNNING) {
+    wifiScanning = true;
+    emitRfStatus();
+  }
+}
+
+static void startAsyncBleScan(uint32_t durationMs) {
+  if (!pBleScan || bleScanning) return;
+  uint32_t clampedMs = durationMs < 500 ? 500 : (durationMs > 10000 ? 10000 : durationMs);
+  uint32_t sec = (clampedMs + 999) / 1000;
+  bleScanning = true;
+  if (!pBleScan->start(sec, onBleScanDone, false)) {
+    bleScanning = false;
+  } else {
+    emitRfStatus();
+  }
+}
+
+static void pollWifiScan() {
+  if (!wifiScanning) return;
+  int16_t count = WiFi.scanComplete();
+  if (count == WIFI_SCAN_RUNNING) return;
+
+  wifiScanning = false;
+  if (count < 0) {
+    WiFi.scanDelete();
+    emitRfStatus();
+    return;
+  }
+
+  wifiScanSeq++;
+  int n = snprintf(
+    txLineBuf,
+    sizeof(txLineBuf),
+    "{\\"rf\\":\\"wifi_scan_start\\",\\"scan\\":%lu,\\"t_ms\\":%lu}\\n",
+    (unsigned long)wifiScanSeq,
+    (unsigned long)millis()
+  );
+  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+
+  char escapedSsid[200];
+  char bssidStr[18];
+
+  for (int16_t i = 0; i < count; i++) {
+    const wifi_ap_record_t* ap = static_cast<const wifi_ap_record_t*>(WiFi.getScanInfoByIndex(i));
+    if (!ap || ap->primary < 1 || ap->primary > 13) continue;
+
+    size_t ssidLen = strnlen((const char*)ap->ssid, 32);
+    writeJsonEscaped(escapedSsid, sizeof(escapedSsid), ap->ssid, ssidLen);
+    snprintf(
+      bssidStr,
+      sizeof(bssidStr),
+      "%02X:%02X:%02X:%02X:%02X:%02X",
+      ap->bssid[0], ap->bssid[1], ap->bssid[2],
+      ap->bssid[3], ap->bssid[4], ap->bssid[5]
+    );
+
+    n = snprintf(
+      txLineBuf,
+      sizeof(txLineBuf),
+      "{\\"rf\\":\\"wifi_ap\\",\\"scan\\":%lu,\\"ssid\\":\\"%s\\",\\"bssid\\":\\"%s\\",\\"ch\\":%u,\\"sec\\":\\"%s\\",\\"rssi\\":%d,\\"auth\\":\\"%s\\",\\"t_ms\\":%lu}\\n",
+      (unsigned long)wifiScanSeq,
+      escapedSsid,
+      bssidStr,
+      (unsigned)ap->primary,
+      secondChanToStr(ap->second),
+      (int)ap->rssi,
+      authModeToStr(ap->authmode),
+      (unsigned long)millis()
+    );
+    if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  }
+
+  n = snprintf(
+    txLineBuf,
+    sizeof(txLineBuf),
+    "{\\"rf\\":\\"wifi_scan_end\\",\\"scan\\":%lu,\\"count\\":%d,\\"t_ms\\":%lu}\\n",
+    (unsigned long)wifiScanSeq,
+    (int)count,
+    (unsigned long)millis()
+  );
+  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+
+  WiFi.scanDelete();
+  emitRfStatus();
+}
+
+static void drainBleQueue() {
+  if (bleQueue == nullptr) return;
+  BleAdvRecord rec;
+  char escapedName[260];
+  char txPwrField[24];
+  char svcField[64];
+
+  while (xQueueReceive(bleQueue, &rec, 0) == pdTRUE) {
+    writeJsonEscaped(escapedName, sizeof(escapedName), (const uint8_t*)rec.name, strlen(rec.name));
+
+    if (rec.hasTxPwr) {
+      snprintf(txPwrField, sizeof(txPwrField), ",\\"tx_pwr\\":%d", (int)rec.txPwr);
+    } else {
+      txPwrField[0] = '\\0';
+    }
+
+    if (rec.svc[0] != '\\0') {
+      snprintf(svcField, sizeof(svcField), "[\\"%s\\"]", rec.svc);
+    } else {
+      strncpy(svcField, "[]", sizeof(svcField));
+    }
+
+    int n = snprintf(
+      txLineBuf,
+      sizeof(txLineBuf),
+      "{\\"rf\\":\\"ble_adv\\",\\"mac\\":\\"%s\\",\\"addr_type\\":\\"%s\\",\\"name\\":\\"%s\\",\\"rssi\\":%d%s,\\"adv_type\\":\\"ADV_IND\\",\\"svc\\":%s,\\"mfg\\":\\"%s\\",\\"t_ms\\":%lu}\\n",
+      rec.mac,
+      rec.isRandom ? "random" : "public",
+      escapedName,
+      (int)rec.rssi,
+      txPwrField,
+      svcField,
+      rec.mfg,
+      (unsigned long)rec.tMs
+    );
+    if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  }
+}
+
+static bool extractIntField(const char* line, const char* key, int32_t* outVal) {
+  const char* p = strstr(line, key);
+  if (!p) return false;
+  p = strchr(p + strlen(key), ':');
+  if (!p) return false;
+  p++;
+  while (*p == ' ' || *p == '\\t') p++;
+  char* endPtr = nullptr;
+  long v = strtol(p, &endPtr, 10);
+  if (endPtr == p) return false;
+  *outVal = (int32_t)v;
+  return true;
+}
+
+static void handleCommandLine(const char* line) {
+  if (strstr(line, "\\"rf_scan_wifi\\"") != nullptr) {
+    startAsyncWifiScan();
+  } else if (strstr(line, "\\"rf_scan_ble\\"") != nullptr) {
+    int32_t dur = 3000;
+    extractIntField(line, "\\"duration_ms\\"", &dur);
+    startAsyncBleScan((uint32_t)(dur < 500 ? 500 : dur));
+  } else if (strstr(line, "\\"rf_mode\\"") != nullptr) {
+    if (strstr(line, "\\"wifi\\"") != nullptr) rfMode = 0;
+    else if (strstr(line, "\\"ble\\"") != nullptr) rfMode = 1;
+    else if (strstr(line, "\\"coex\\"") != nullptr) rfMode = 2;
+    emitRfStatus();
+  } else if (strstr(line, "\\"rf_auto\\"") != nullptr) {
+    if (strstr(line, "true") != nullptr) autoEnabled = true;
+    else if (strstr(line, "false") != nullptr) autoEnabled = false;
+    int32_t iv = (int32_t)autoIntervalMs;
+    if (extractIntField(line, "\\"interval_ms\\"", &iv)) {
+      if (iv < 2000) iv = 2000;
+      if (iv > 60000) iv = 60000;
+      autoIntervalMs = (uint32_t)iv;
+    }
+    emitRfStatus();
+  }
+}
+
+static void pollSerialCommands() {
+  while (Serial.available() > 0) {
+    char c = (char)Serial.read();
+    if (c == '\\n' || c == '\\r') {
+      if (rxLineLen > 0) {
+        rxLineBuf[rxLineLen] = '\\0';
+        handleCommandLine(rxLineBuf);
+        rxLineLen = 0;
+      }
+    } else if (rxLineLen + 1 < sizeof(rxLineBuf)) {
+      rxLineBuf[rxLineLen++] = c;
+    } else {
+      rxLineLen = 0; // Drop oversized malformed line
+    }
+  }
+}
+
+void setup() {
+  Serial.begin(UART_BAUD);
+  delay(200);
+
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect(true, false);
+
+  bleQueue = xQueueCreate(BLE_QUEUE_DEPTH, sizeof(BleAdvRecord));
+  BLEDevice::init("");
+  pBleScan = BLEDevice::getScan();
+  pBleScan->setAdvertisedDeviceCallbacks(&bleCallbacks, true /* wantDuplicates */);
+  pBleScan->setActiveScan(true);
+  pBleScan->setInterval(100);
+  pBleScan->setWindow(80);
+
+  emitRfStatus();
+  startAsyncWifiScan();
+}
+
+void loop() {
+  pollSerialCommands();
+  pollWifiScan();
+  drainBleQueue();
+
+  uint32_t now = millis();
+  if (autoEnabled && (now - lastAutoTriggerMs >= autoIntervalMs)) {
+    lastAutoTriggerMs = now;
+    if ((rfMode == 0 || rfMode == 2) && !wifiScanning) {
+      startAsyncWifiScan();
+    }
+    if ((rfMode == 1 || rfMode == 2) && !bleScanning) {
+      startAsyncBleScan(2000);
+    }
+  }
+  delay(10);
+}
+`;
 }
 

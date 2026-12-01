@@ -33,10 +33,23 @@ export const StatusBar: React.FC = () => {
 
   // Compute active port or source label
   let sourceLabel = 'No Port';
+  let sourceTitle = 'No USB serial port connected';
   if (sourceMode === 'bridge') {
-    sourceLabel = bridgeStatus?.activePort || effectiveBridgeUrl;
+    if (status === 'connected' || status === 'released_for_flash') {
+      sourceLabel = bridgeStatus?.activePort || effectiveBridgeUrl;
+      sourceTitle = bridgeStatus?.activePort
+        ? `${bridgeStatus.activePort} (${effectiveBridgeUrl})`
+        : effectiveBridgeUrl;
+    } else if (status === 'connecting') {
+      sourceLabel = 'Bridge · Connecting';
+      sourceTitle = `Connecting to ${effectiveBridgeUrl}`;
+    } else {
+      sourceLabel = 'Bridge · Offline';
+      sourceTitle = `Bridge target: ${effectiveBridgeUrl}`;
+    }
   } else if (status === 'connected') {
     sourceLabel = usbDeviceLabel || 'USB CDC';
+    sourceTitle = sourceLabel;
   }
 
   return (
@@ -65,7 +78,7 @@ export const StatusBar: React.FC = () => {
           />
           <span
             className="text-zinc-200 font-medium truncate max-w-[10rem] sm:max-w-[15rem]"
-            title={sourceLabel}
+            title={sourceTitle}
           >
             {sourceLabel}
           </span>

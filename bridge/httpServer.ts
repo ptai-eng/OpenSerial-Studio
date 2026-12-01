@@ -86,6 +86,7 @@ export const ALLOWED_SIM_SCENARIOS = new Set([
   'pid_motor',
   'iot_env',
   'raymarcher_gpu',
+  'wireless_rf',
 ]);
 
 const LINUX_SERIAL_DEV_RE = /^\/dev\/(?:tty(?:USB|ACM|AMA|THS)\d+|ttyS\d+)$/;

@@ -9,7 +9,7 @@
     <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19.2-61DAFB.svg?logo=react" alt="React 19"></a>
     <a href="https://vitejs.dev/"><img src="https://img.shields.io/badge/Vite-8.1-646CFF.svg?logo=vite" alt="Vite 8"></a>
     <a href="https://tailwindcss.com/"><img src="https://img.shields.io/badge/TailwindCSS-v4.3-38B2AC.svg?logo=tailwind-css" alt="Tailwind CSS v4"></a>
-    <a href="https://github.com/ptai-eng/OpenSerial-Studio/releases"><img src="https://img.shields.io/badge/Release-v3.3.0-cyan.svg" alt="Release v3.3.0"></a>
+    <a href="https://github.com/ptai-eng/OpenSerial-Studio/releases"><img src="https://img.shields.io/badge/Release-v3.4.0-cyan.svg" alt="Release v3.4.0"></a>
     <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-Compatible-green.svg" alt="MCP Compatible"></a>
     <a href="https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps"><img src="https://img.shields.io/badge/PWA-Ready-5A0FC8.svg?logo=pwa" alt="PWA Ready"></a>
     <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -25,19 +25,20 @@
 **OpenSerial Studio** is a platform-agnostic telemetry dashboard, binary framebuffer visualizer, and signal metrology workstation built for electronics & telecommunications engineers, embedded firmware developers, and robotics researchers. It features a **Hybrid Dual-Transport Architecture**:
 
 1. **Zero-Install Web Serial Mode:** Connects directly from modern browsers (Chrome, Edge, Opera) to hardware COM ports via the native Web Serial API without requiring local installations or custom drivers.
-2. **Local Bridge Daemon & MCP Server Mode (`v3.0+`):** Runs a lightweight local daemon multiplexing physical serial ports or closed-loop virtual simulators (`dsp_harmonics`, `pid_motor`, `iot_env`, `raymarcher_gpu`) to both the Web Dashboard (`ws://127.0.0.1:8765`) and AI Coding Assistants (Claude, Cursor, Antigravity) via the official **Model Context Protocol (MCP)**.
+2. **Local Bridge Daemon & MCP Server Mode (`v3.0+`):** Runs a lightweight local daemon multiplexing physical serial ports or closed-loop virtual simulators (`dsp_harmonics`, `pid_motor`, `iot_env`, `raymarcher_gpu`, `wireless_rf`) to both the Web Dashboard (`ws://127.0.0.1:8765`) and AI Coding Assistants (Claude, Cursor, Antigravity) via the official **Model Context Protocol (MCP)**.
 3. **2D/3D Canvas Framebuffer & Binary Stream Demuxing (`v3.1+`):** Ingests compact 8-byte binary pixel packets (`[0xAA, 0x55, ...]`) alongside standard JSON/CSV telemetry, rendering real-time camera feeds, thermal arrays, or custom hardware graphics with optional worker-node heatmap overlays.
-4. **Industrial Precision 4-Tab Workstation (`v3.2+`):** Overhauls the cluttered single-page interface into an uncluttered 4-tab engineering console (Telemetry & DSP, Framebuffer Studio, Virtualized 10k-Line Console, Control Panel) paired with a collapsible contextual Inspector panel for closed-loop tuning and a global Status Bar.
+4. **Industrial Precision 5-Tab Workstation (`v3.2–v3.4`):** Organizes the engineering console into 5 focused tabs (Telemetry & DSP, Framebuffer Studio, Virtualized 10k-Line Console, Control Panel, and **Wireless & RF**) paired with a collapsible contextual Inspector panel (`]`) and a global Status Bar.
 5. **Unified Homelab Bridge, Adaptive Auto-FFT & UX Ergonomics (`v3.3+`):** Serves the compiled web app, `/api/health`, and WebSocket bridge (`/ws`) from a single port with CSWSH Origin/Token guards, automatic Linux `/dev/serial/by-id/*` resolution & `/dev/ttyS*` noise filtering, scalable `rem` typography (`15 / 17 / 18 px`), adaptive Auto FFT window sizing (`N`), and a non-intrusive Baud Suggestion banner.
+6. **Wireless & RF Lab (`v3.4.0`):** Adds Tab **`5 · Wireless & RF`** (hotkey `5`) with a High-DPI 2.4 GHz Wi-Fi Channel Spectrum & RSSI Analyzer (Ch 1–13, asymmetric `HT40+` / `HT40−` spectral masks, `1/6/11` & `1/5/9/13` channel recommendation), BLE Advertiser Scanner (with random/RPA address badges and sparklines), Split Coexistence view, CSV export with spreadsheet formula neutralization, `sim://wireless_rf` simulator, and a zero-dependency ESP32-S3 Wireless & RF firmware generator.
 
 ```mermaid
 flowchart TD
     subgraph Hardware ["Hardware Layer / Virtual MCU"]
         MCU["Physical Microcontroller\n(Arduino / STM32 / ESP32 / RISC-V / Pico)"]
-        SIM["Virtual MCU Simulator\n(DSP Harmonics / PID Motor / IoT / Framebuffer)"]
+        SIM["Virtual MCU Simulator\n(DSP / PID / IoT / Framebuffer / Wireless RF)"]
     end
 
-    subgraph BridgeDaemon ["OpenSerial Bridge Daemon (v3.3.0)"]
+    subgraph BridgeDaemon ["OpenSerial Bridge Daemon (v3.4.0)"]
         DEMUX["Stateful Binary/Text Stream Demuxer\n(8-Byte Pixel Stripper + UTF-8 Line Parser)"]
         MUX["Single-Owner Serial Multiplexer\n(Rate Limiter / Flasher Release Lock / Linux Port Filter)"]
         MCP["MCP Server (JSON-RPC stdio)\n6 Autonomous Tools"]
@@ -99,18 +100,19 @@ flowchart TD
 - **Stateful USB Bulk Transfer Demuxer (`StatefulBinaryDemuxer`):** Reassembles 8-byte pixel packets split across 64-byte USB CDC transfer boundaries and strips binary pixels out before UTF-8 line decoding, ensuring coordinate or color bytes equal to `0x0A` (`10`) never trigger false newline breaks in the text parser.
 - **1-Click PNG Snapshot:** Exports the live hardware framebuffer directly to a timestamped `.png` image.
 
-### 5. 4-Platform Firmware Code Generator
+### 5. 5-Platform Auto Firmware Code Generator
 Instantly generates memory-safe, production-ready embedded firmware templates:
 - **Arduino C++ / ESP32 (ArduinoJson v7):** Zero dynamic heap allocations using a static `char rxBuffer[256]` line reader, hardware PWM timer pin routing (`D3, D5, D6, D9, D10, D11`), and inline `sendPixel512()` helper.
 - **Zero-Library Arduino Serial Plotter:** Ultra-lightweight firmware without third-party dependencies.
 - **STM32 HAL C (Idle Line DMA):** `HAL_UARTEx_ReceiveToIdle_DMA` circular reception with atomic IRQ protection (`__disable_irq()` / `__enable_irq()`), half-transfer interrupt suppression, and `-u _printf_float` linker guidance.
 - **MicroPython (ESP32 & RP2040 Pico):** Non-blocking `select.poll` event loop with `duty_u16` PWM control and ADC1 pin routing (`GPIO 32..39`) to prevent driver panics when Wi-Fi is active.
+- **ESP32-S3 Wireless & RF (`v3.4.0`):** Zero-external-library Arduino-ESP32 core 3.x firmware using built-in `<WiFi.h>` + `<BLEDevice.h>`, FreeRTOS `xQueueSend`/`xQueueReceive` single-writer UART emission, async `WiFi.scanNetworks(true, true)`, and strict byte-level JSON string escaping (select **Huge APP** partition in Arduino IDE; reports legacy BLE advertising packets; *compile-verified pending hardware test*).
 
 ### 6. Unified Bridge Daemon, Homelab Deployment & MCP Server Ecosystem
 - **Single-Port HTTP + WebSocket Server (`v3.3.0`):** Pass `--static-dir ./dist` to serve the built SPA, `/api/health`, and WebSocket bridge (`/ws` and legacy `/`) from one port (`127.0.0.1:8765`), ready for reverse proxies like `tailscale serve --bg 8765` with CSWSH `Origin` validation (`--allow-origin`) and optional constant-time Bearer/query auth (`--token`).
 - **Single-Owner Serial Multiplexer:** Solves the physical single-owner constraint of UART hardware. Web dashboards and AI assistants read and write simultaneously through the bridge, complete with a **Header Target Port Selector** and **1-Click Flash Unlock (`released_for_flash`)** button.
 - **Linux Port Hygiene (`by-id` + `/dev/ttyS*` Filter):** Automatically upgrades Linux USB/ACM ports to stable `/dev/serial/by-id/*` symlinks and hides unpopulated legacy x86 8250 `/dev/ttyS*` placeholder nodes (while keeping SBC DeviceTree/SoC/PCI UARTs and offering `--show-all-ports` / `OPENSERIAL_SHOW_ALL_PORTS=1` as an escape hatch).
-- **Closed-Loop Virtual MCU Simulator (Bridge / MCP):** Provides 4 real-time hardware simulation channels (`sim://dsp_harmonics`, `sim://pid_motor`, `sim://iot_env`, `sim://raymarcher_gpu`) accessible via Bridge mode and MCP tools.
+- **Closed-Loop Virtual MCU Simulator (Bridge / MCP):** Provides 5 real-time hardware simulation channels (`sim://dsp_harmonics`, `sim://pid_motor`, `sim://iot_env`, `sim://raymarcher_gpu`, `sim://wireless_rf`) accessible via Bridge mode and MCP tools.
 - **Standard Model Context Protocol (MCP) Tools:**
   - `serial_list_ports`: Enumerates available COM ports and virtual simulation channels.
   - `serial_connect`: Connects to hardware or virtual simulator.
@@ -119,12 +121,13 @@ Instantly generates memory-safe, production-ready embedded firmware templates:
   - `serial_send_command`: Injects command to hardware and broadcasts `[MCP TX]` badge on connected dashboards.
   - `serial_generate_firmware`: Generates target-specific embedded firmware.
 
-### 7. Industrial Precision 4-Tab Workstation, Auto-FFT & UX Ergonomics (`v3.2–v3.3`)
-- **Dedicated 4-Tab Workspace Architecture:**
+### 7. Industrial Precision 5-Tab Workstation, Auto-FFT & Wireless RF Lab (`v3.2–v3.4`)
+- **Dedicated 5-Tab Workspace Architecture:**
   - `1 · Telemetry & DSP`: Dedicated waveform and spectral metrology workstation with 1, 2, or 3 column grid layouts, real-time FFT, and signal statistics.
   - `2 · Framebuffer Studio`: High-performance rAF canvas rendering loop pulling directly from typed pixel memory (`framebufferStore`), with `1x`, `2x`, `4x`, and `Fit` zoom presets, RGB vs 64-Core Heatmap view modes, PNG snapshots, and real-time cursor hover readout (`X, Y → #RRGGBB · CoreID`).
   - `3 · Console & Sniffer`: 10,000-line zero-allocation virtualized ring buffer (`@tanstack/react-virtual`), live regex and case-sensitive search with match navigation ("match 3 of 41"), stream filters (`All | RX | TX | MCP`), ASCII vs HEX byte view, timestamps toggle, autoscroll lock, and `.log` file export.
   - `4 · Control Panel`: Drag-and-drop grouped controls (`@dnd-kit/sortable`), supporting Button (momentary), Slider (range), **Toggle** (latched ON/OFF), and **Numeric** (exact typed input) controls.
+  - `5 · Wireless & RF` (`v3.4.0`, hotkey `5`): High-DPI 2.4 GHz Wi-Fi Channel Spectrum Analyzer (`2400–2486 MHz`, Ch 1–13, raised-cosine `HT20` / `HT40+` / `HT40−` masks, `1/6/11` & `1/5/9/13` plan scoring), BLE Advertiser Scanner (`public`/`random` address badges, optional `tx_pwr`, RSSI history sparklines), Split Coexistence view, Freeze/Auto controls, and formula-safe CSV export. RF NDJSON envelopes (`{"rf":"wifi_ap"|"wifi_scan"|"wifi_scan_start"|"wifi_scan_end"|"ble_adv"|"rf_status",...}`) are isolated from Tab 1 Telemetry widgets and sanitized against control characters, bidi overrides, and CSV injection.
 - **Streamlined Connection Header (`USB | Bridge`):** Focused strictly on real hardware transports (Web Serial USB & Bridge WS), with hardware chip identification (`Espressif Native USB`, `WCH CH343/CH9102`, `CP210x`, `FTDI`, `ST-Link`, `RP2040`, `Arduino`) displayed in the Status Bar.
 - **Scalable `rem` Typography (`v3.3.0`):** Full UI scales cleanly via **Settings → UI Text Size** (`Compact 15px` · **`Default 17px`** · `Large 18px`) with instant live preview and virtualized log re-measurement.
 - **Adaptive Auto FFT Window Size `N` (`v3.3.0`):** Automatically selects $N \in \{64, 128, 256, 512, 1024\}$ from the measured telemetry sampling rate $F_s$ with $\pm 15\%$ hysteresis and a 3-second stability debounce, or locks to any manual $N$ in Settings.
@@ -135,6 +138,9 @@ Instantly generates memory-safe, production-ready embedded firmware templates:
 
 #### Quickstart OpenSerial Bridge Daemon & Homelab Deployment:
 ```bash
+# Start bridge with virtual Wireless & RF simulator (12 Wi-Fi APs + 8 BLE advertisers)
+npm run bridge -- --sim wireless_rf --no-mcp
+
 # Start bridge with virtual PID motor simulator
 npm run bridge -- --sim pid_motor
 
@@ -359,9 +365,11 @@ $ npm test
 ▶ OpenSerial Studio v3.3 — Linux /dev/ttyS* Physical Port Filter (1/1 PASS)
 ▶ OpenSerial Studio v3.3 — Pure Bridge URL, Security & Linux by-id Helpers (5/5 PASS)
 ▶ OpenSerial Studio v3.3 — Unified Single-Port HTTP + WS Bridge Integration (2/2 PASS)
+▶ OpenSerial Studio v3.3 — Security Hardening Regression Suite (18/18 PASS)
+▶ OpenSerial Studio v3.4 — Wireless & RF Lab (Parser, Spectrum, Store, Simulator & Codegen) (21/21 PASS)
 ▶ OpenSerial Studio — Workspace Persistence & Profile Serialization (5/5 PASS)
 
-✔ All 87 tests passing across 27 suites (0 warnings, 0 errors)
+✔ All 126 tests passing across 40 suites (0 warnings, 0 errors)
 ```
 
 ---
