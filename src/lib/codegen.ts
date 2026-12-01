@@ -10,7 +10,7 @@ export const ARDUINO_PWM_PINS = [3, 5, 6, 9, 10, 11] as const;
 // Valid Arduino Uno/Nano standard digital output pins (excluding Serial D0/D1)
 export const ARDUINO_DIGITAL_PINS = [2, 4, 7, 8, 12, 13] as const;
 
-// Safe ADC1 pins on ESP32 (GPIO 32..39) â€” safe to use with active Wi-Fi (avoids ADC2 conflict)
+// Safe ADC1 pins on ESP32 (GPIO 32..39) — safe to use with active Wi-Fi (avoids ADC2 conflict)
 export const ESP32_ADC1_PINS = [32, 33, 34, 35, 36, 39] as const;
 // Analog ADC pins on Raspberry Pi Pico RP2040/RP2350
 export const PICO_ADC_PINS = [26, 27, 28] as const;
@@ -18,6 +18,54 @@ export const PICO_ADC_PINS = [26, 27, 28] as const;
 function sanitizeIdentifier(raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_]/g, '_').replace(/^[0-9]/, '_$&');
   return cleaned || 'channel';
+}
+
+function stripControlChars(raw: string): string {
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code >= 0x20 && code !== 0x7f) out += raw[i];
+  }
+  return out;
+}
+
+function escapeCString(raw: string): string {
+  return stripControlChars(
+    raw
+      .replace(/\\/g, '\\\\')
+      .replace(/"/g, '\\"')
+      .replace(/\r/g, '\\r')
+      .replace(/\n/g, '\\n')
+      .replace(/\t/g, '\\t'),
+  );
+}
+
+function escapeCJsonFormatKey(raw: string): string {
+  return stripControlChars(
+    raw
+      .replace(/\\/g, '\\\\\\\\')
+      .replace(/"/g, '\\\\\\"')
+      .replace(/%/g, '%%'),
+  );
+}
+
+function escapeLineComment(raw: string): string {
+  return stripControlChars(
+    raw
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/\*\//g, '* /'),
+  ).trim();
+}
+
+function escapePythonString(raw: string): string {
+  return stripControlChars(
+    raw
+      .replace(/\\/g, '\\\\')
+      .replace(/"/g, '\\"')
+      .replace(/\r/g, '\\r')
+      .replace(/\n/g, '\\n')
+      .replace(/\t/g, '\\t'),
+  );
 }
 
 /**
@@ -29,7 +77,7 @@ export function generateArduinoCode(widgets: string[], controls: ControlSpec[]):
   const txWidgets = hasTx ? widgets : ['Temperature', 'Humidity'];
 
   let code = `/*
- * OpenSerial Studio v3.2 â€” Auto-Generated Firmware
+ * OpenSerial Studio v3.3 — Auto-Generated Firmware
  * Target: Arduino (Uno, Mega, Nano) / ESP32 / WCH CH32V208 (RISC-V)
  * Protocol: JSON + 8-Byte Bit-Packed Framebuffer over UART (115200 bps)
  * Dependency: ArduinoJson v7+ (install via Library Manager)
@@ -74,14 +122,15 @@ static inline void sendPixel512(uint16_t x, uint16_t y, uint8_t r, uint8_t g, ui
     let digIdx = 0;
     controls.forEach((c) => {
       const ident = sanitizeIdentifier(c.id);
+      const commentId = escapeLineComment(c.id);
       if (c.type === 'slider') {
         const pin = ARDUINO_PWM_PINS[pwmIdx % ARDUINO_PWM_PINS.length];
         pwmIdx++;
-        code += `const int ${ident}_PIN = ${pin}; // PWM OUT (Timer pin D${pin}) for "${c.id}"\n`;
+        code += `const int ${ident}_PIN = ${pin}; // PWM OUT (Timer pin D${pin}) for "${commentId}"\n`;
       } else {
         const pin = ARDUINO_DIGITAL_PINS[digIdx % ARDUINO_DIGITAL_PINS.length];
         digIdx++;
-        code += `const int ${ident}_PIN = ${pin}; // Digital OUT (D${pin}) for "${c.id}"\n`;
+        code += `const int ${ident}_PIN = ${pin}; // Digital OUT (D${pin}) for "${commentId}"\n`;
       }
     });
   }
@@ -89,7 +138,7 @@ static inline void sendPixel512(uint16_t x, uint16_t y, uint8_t r, uint8_t g, ui
   if (hasTx || !hasRx) {
     txWidgets.forEach((w, i) => {
       const ident = sanitizeIdentifier(w);
-      code += `const int ${ident}_PIN = A${i}; // Analog IN for "${w}"\n`;
+      code += `const int ${ident}_PIN = A${i}; // Analog IN for "${escapeLineComment(w)}"\n`;
     });
   }
 
@@ -112,14 +161,15 @@ static inline void sendPixel512(uint16_t x, uint16_t y, uint8_t r, uint8_t g, ui
     code += `  if (error) return;\n\n`;
     controls.forEach((c) => {
       const ident = sanitizeIdentifier(c.id);
+      const keyLit = escapeCString(c.id);
       if (c.type === 'button') {
-        code += `  if (doc["${c.id}"].is<int>()) {\n`;
-        code += `    int state = doc["${c.id}"].as<int>();\n`;
+        code += `  if (doc["${keyLit}"].is<int>()) {\n`;
+        code += `    int state = doc["${keyLit}"].as<int>();\n`;
         code += `    digitalWrite(${ident}_PIN, state ? HIGH : LOW);\n`;
         code += `  }\n`;
       } else {
-        code += `  if (doc["${c.id}"].is<float>() || doc["${c.id}"].is<int>()) {\n`;
-        code += `    int pwmVal = constrain((int)doc["${c.id}"].as<float>(), 0, 255);\n`;
+        code += `  if (doc["${keyLit}"].is<float>() || doc["${keyLit}"].is<int>()) {\n`;
+        code += `    int pwmVal = constrain((int)doc["${keyLit}"].as<float>(), 0, 255);\n`;
         code += `    analogWrite(${ident}_PIN, pwmVal);\n`;
         code += `  }\n`;
       }
@@ -156,7 +206,7 @@ static inline void sendPixel512(uint16_t x, uint16_t y, uint8_t r, uint8_t g, ui
     code += `    doc["t_us"] = micros(); // Microsecond hardware timebase (zero USB CDC jitter)\n`;
     txWidgets.forEach((w) => {
       const ident = sanitizeIdentifier(w);
-      code += `    doc["${w}"] = analogRead(${ident}_PIN);\n`;
+      code += `    doc["${escapeCString(w)}"] = analogRead(${ident}_PIN);\n`;
     });
     code += `\n    serializeJson(doc, Serial);\n`;
     code += `    Serial.println();\n`;
@@ -176,7 +226,7 @@ export function generateArduinoPlotterCode(widgets: string[], controls: ControlS
   const txWidgets = hasTx ? widgets : ['Temp', 'Humid'];
 
   let code = `/*
- * OpenSerial Studio v2.0 â€” Zero-Library Lightweight Firmware
+ * OpenSerial Studio v3.3 — Zero-Library Lightweight Firmware
  * Target: Any 8-bit/32-bit MCU (ATmega328P, ATtiny, STM32duino, ESP32)
  * Protocol: Key:Value Serial Plotter Stream (Zero external libraries required!)
  */
@@ -197,14 +247,15 @@ const unsigned long SEND_INTERVAL_MS = 50; // 20 Hz fast plotter stream
     let digIdx = 0;
     controls.forEach((c) => {
       const ident = sanitizeIdentifier(c.id);
+      const commentId = escapeLineComment(c.id);
       if (c.type === 'slider') {
         const pin = ARDUINO_PWM_PINS[pwmIdx % ARDUINO_PWM_PINS.length];
         pwmIdx++;
-        code += `const int ${ident}_PIN = ${pin}; // PWM pin D${pin} for "${c.id}"\n`;
+        code += `const int ${ident}_PIN = ${pin}; // PWM pin D${pin} for "${commentId}"\n`;
       } else {
         const pin = ARDUINO_DIGITAL_PINS[digIdx % ARDUINO_DIGITAL_PINS.length];
         digIdx++;
-        code += `const int ${ident}_PIN = ${pin}; // Digital pin D${pin} for "${c.id}"\n`;
+        code += `const int ${ident}_PIN = ${pin}; // Digital pin D${pin} for "${commentId}"\n`;
       }
     });
   }
@@ -228,7 +279,7 @@ const unsigned long SEND_INTERVAL_MS = 50; // 20 Hz fast plotter stream
     code += `void parseLightweightCommand(const char* line) {\n`;
     controls.forEach((c) => {
       const ident = sanitizeIdentifier(c.id);
-      code += `  const char* pos_${ident} = strstr(line, "${c.id}");\n`;
+      code += `  const char* pos_${ident} = strstr(line, "${escapeCString(c.id)}");\n`;
       code += `  if (pos_${ident}) {\n`;
       code += `    const char* colon = strchr(pos_${ident}, ':');\n`;
       code += `    if (colon) {\n`;
@@ -267,7 +318,7 @@ const unsigned long SEND_INTERVAL_MS = 50; // 20 Hz fast plotter stream
   code += `    Serial.print(",");\n`;
   txWidgets.forEach((w, idx) => {
     const ident = sanitizeIdentifier(w);
-    code += `    Serial.print("${w}:");\n`;
+    code += `    Serial.print("${escapeCString(w)}:");\n`;
     code += `    Serial.print(analogRead(${ident}_PIN));\n`;
     if (idx < txWidgets.length - 1) {
       code += `    Serial.print(",");\n`;
@@ -289,7 +340,7 @@ export function generateSTM32Code(widgets: string[], controls: ControlSpec[]): s
   const txWidgets = hasTx ? widgets : ['Temperature', 'Voltage_V'];
 
   let code = `/*
- * OpenSerial Studio v3.2 â€” STM32 HAL Firmware Template
+ * OpenSerial Studio v3.3 — STM32 HAL Firmware Template
  * Target: STM32F1 / STM32F4 / STM32G4 / STM32H7 (STM32CubeIDE)
  * UART Peripheral: huart2 (115200-8-N-1, DMA / Interrupt RX enabled)
  *
@@ -341,7 +392,7 @@ void OpenSerial_Init(void) {
 }
 
 /**
- * STM32 HAL UART Idle Line Callback â€” captures complete JSON/Command frames via DMA
+ * STM32 HAL UART Idle Line Callback — captures complete JSON/Command frames via DMA
  */
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size) {
     if (huart->Instance == USART2) {
@@ -364,16 +415,18 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size) {
     code += `static void OpenSerial_ProcessRx(const char *line) {\n`;
     controls.forEach((c) => {
       const ident = sanitizeIdentifier(c.id);
-      code += `    const char *p_${ident} = strstr(line, "\\"${c.id}\\"");\n`;
+      const keyLit = escapeCString(c.id);
+      const commentId = escapeLineComment(c.id);
+      code += `    const char *p_${ident} = strstr(line, "\\"${keyLit}\\"");\n`;
       code += `    if (p_${ident}) {\n`;
       code += `        const char *colon = strchr(p_${ident}, ':');\n`;
       code += `        if (colon) {\n`;
       code += `            int val = atoi(colon + 1);\n`;
       if (c.type === 'button') {
-        code += `            // Example GPIO Output for ${c.id}:\n`;
+        code += `            // Example GPIO Output for ${commentId}:\n`;
         code += `            HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, val ? GPIO_PIN_SET : GPIO_PIN_RESET);\n`;
       } else {
-        code += `            // Example Timer PWM Duty update for ${c.id}:\n`;
+        code += `            // Example Timer PWM Duty update for ${commentId}:\n`;
         code += `            // __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, (uint32_t)val);\n`;
         code += `            (void)val;\n`;
       }
@@ -407,12 +460,13 @@ void OpenSerial_Task(void) {
   code += `        lastTelemetryTick = now;\n`;
   code += `        char txBuf[UART_TX_BUF_SIZE];\n`;
 
-  const formatParts = txWidgets.map((w) => `\\"${w}\\":%.2f`).join(',');
+  const formatParts = txWidgets.map((w) => `\\"${escapeCJsonFormatKey(w)}\\":%.2f`).join(',');
   const argParts = txWidgets.map((_, idx) => `${(24.5 + idx * 3.2).toFixed(2)}f`).join(', ');
 
   code += `        int len = snprintf(txBuf, sizeof(txBuf), "{\\"t_us\\":%lu,${formatParts}}\\r\\n", (unsigned long)(HAL_GetTick() * 1000), ${argParts});\n`;
   code += `        if (len > 0) {\n`;
-  code += `            HAL_UART_Transmit(&huart2, (uint8_t *)txBuf, (uint16_t)len, 20);\n`;
+  code += `            size_t txLen = ((size_t)len >= sizeof(txBuf)) ? (sizeof(txBuf) - 1) : (size_t)len;\n`;
+  code += `            HAL_UART_Transmit(&huart2, (uint8_t *)txBuf, (uint16_t)txLen, 20);\n`;
   code += `        }\n`;
   code += `    }\n`;
   code += `}\n`;
@@ -429,7 +483,7 @@ export function generateMicroPythonCode(widgets: string[], controls: ControlSpec
   const txWidgets = hasTx ? widgets : ['Temperature', 'Humidity'];
 
   let code = `"""
-OpenSerial Studio v2.1.1 â€” Auto-Generated MicroPython Firmware
+OpenSerial Studio v3.3 — Auto-Generated MicroPython Firmware
 Target: ESP32 / Raspberry Pi Pico (RP2040 / RP2350)
 Protocol: JSON over USB CDC / UART (115200 bps)
 """
@@ -499,11 +553,12 @@ while True:
     code += `                cmd = json.loads(line.strip())\n`;
     controls.forEach((c) => {
       const ident = sanitizeIdentifier(c.id);
-      code += `                if "${c.id}" in cmd:\n`;
+      const pyKey = escapePythonString(c.id);
+      code += `                if "${pyKey}" in cmd:\n`;
       if (c.type === 'button') {
-        code += `                    ${ident}_pin.value(1 if int(cmd["${c.id}"]) else 0)\n`;
+        code += `                    ${ident}_pin.value(1 if int(cmd["${pyKey}"]) else 0)\n`;
       } else {
-        code += `                    set_pwm_level(${ident}_pwm, cmd["${c.id}"])\n`;
+        code += `                    set_pwm_level(${ident}_pwm, cmd["${pyKey}"])\n`;
       }
     });
     code += `            except Exception:\n`;
@@ -519,7 +574,7 @@ while True:
     code += `            "t_us": time.ticks_us(),\n`;
     txWidgets.forEach((w) => {
       const ident = sanitizeIdentifier(w);
-      code += `            "${w}": round(${ident}_adc.read_u16() * 100.0 / 65535.0, 2),\n`;
+      code += `            "${escapePythonString(w)}": round(${ident}_adc.read_u16() * 100.0 / 65535.0, 2),\n`;
     });
     code += `        }\n`;
     code += `        sys.stdout.write(json.dumps(payload) + "\\n")\n`;

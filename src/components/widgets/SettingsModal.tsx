@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, Settings2, Check, Download, Upload, Radio, RotateCcw, Type, RefreshCw } from 'lucide-react';
+import { X, Settings2, Check, Download, Upload, Radio, RotateCcw, Type, RefreshCw, Zap } from 'lucide-react';
 import { resolveDefaultBridgeWsUrl } from '../../lib/bridgeUrl';
 import type { AutoOrManual } from '../../lib/workspace';
 import type { UiFontScale } from '../../store/useStudioStore';
@@ -8,6 +8,9 @@ interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   isConnected?: boolean;
+  canAutoScanBaud?: boolean;
+  isScanningBaud?: boolean;
+  onAutoScanBaud?: () => void;
   currentBaudRate: number;
   onSaveBaudRate: (baud: number) => void;
   onReconnectWithBaud?: (baud: number) => void;
@@ -35,6 +38,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
   isConnected = false,
+  canAutoScanBaud = false,
+  isScanningBaud = false,
+  onAutoScanBaud,
   currentBaudRate,
   onSaveBaudRate,
   onReconnectWithBaud,
@@ -180,13 +186,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* UART Baud Rate */}
           <div className="pt-4 border-t border-white/5">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center justify-between gap-2 mb-3">
               <label className="text-sm font-semibold text-zinc-300 block">
                 UART Baud Rate (bps)
               </label>
-              <span className="text-[0.6875rem] font-mono text-zinc-500">
-                Applies on reconnect
-              </span>
+              {canAutoScanBaud && onAutoScanBaud ? (
+                <button
+                  type="button"
+                  disabled={isScanningBaud}
+                  onClick={() => {
+                    onClose();
+                    onAutoScanBaud();
+                  }}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded text-[0.6875rem] font-mono font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 disabled:opacity-60 text-cyan-300 border border-cyan-500/30 transition-colors"
+                  title="Close settings and automatically scan standard baud rates on this USB port"
+                >
+                  <Zap className="w-3 h-3" />
+                  <span>{isScanningBaud ? 'Scanning...' : 'Auto-Scan'}</span>
+                </button>
+              ) : (
+                <span className="text-[0.6875rem] font-mono text-zinc-500">
+                  Applies on reconnect
+                </span>
+              )}
             </div>
             <div className="grid grid-cols-3 gap-2">
               {STANDARD_BAUD_RATES.map((baud) => (

@@ -94,15 +94,19 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
     );
   };
 
-  // Group controls by group name
+  // Group controls by group name (Map avoids Object.prototype collisions like "toString"/"__proto__")
   const groupedControls = useMemo(() => {
-    const groups: Record<string, ControlConfig[]> = {};
+    const groups = new Map<string, ControlConfig[]>();
     for (const ctrl of controls) {
       const g = ctrl.group?.trim() || 'General';
-      if (!groups[g]) groups[g] = [];
-      groups[g].push(ctrl);
+      const existing = groups.get(g);
+      if (existing) {
+        existing.push(ctrl);
+      } else {
+        groups.set(g, [ctrl]);
+      }
     }
-    return groups;
+    return Array.from(groups.entries());
   }, [controls]);
 
   const controlIds = useMemo(() => controls.map((c) => c.id), [controls]);
@@ -190,7 +194,7 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
                       : 'bg-zinc-900 text-zinc-500 border-white/5 hover:text-zinc-300'
                   )}
                 >
-                  {isPinned ? 'âœ“ ' : '+ '}
+                  {isPinned ? '✓ ' : '+ '}
                   {tab}
                 </button>
               );
@@ -215,7 +219,7 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
         >
           <SortableContext items={controlIds} strategy={verticalListSortingStrategy}>
             <div className="space-y-6">
-              {Object.entries(groupedControls).map(([groupName, groupItems]) => (
+              {groupedControls.map(([groupName, groupItems]) => (
                 <div key={groupName} className="space-y-3">
                   <div className="flex items-center gap-2 px-1 select-none">
                     <Folder className="w-3.5 h-3.5 text-zinc-500" />

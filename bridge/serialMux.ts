@@ -1,21 +1,29 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { realpath } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, WebSocket } from 'ws';
 import { VirtualMcuSimulator, type SimulationScenario } from './virtualMcu.ts';
 import { BRIDGE_VERSION } from './version.ts';
 import {
+  ALLOWED_SIM_SCENARIOS,
   filterPhysicalLinuxPorts,
+  isAllowedLinuxRealDevicePath,
+  isHostAllowed,
   isOriginAllowed,
   isTokenValid,
+  isValidBaudRate,
   mergeLinuxByIdPorts,
   probeLinuxTtySRealDriverSet,
   readLinuxSerialById,
   sendJson,
   serveStatic,
+  type HostTrustOptions,
 } from './httpServer.ts';
 import {
   parseSerialPayloadDetailed,
   extractWidgetsFromBatch,
+  splitSerialFrames,
+  shouldFlushUnframedBuffer,
   toHexString,
   parseHexInput,
   type ParsedTelemetryFrame,
@@ -45,7 +53,10 @@ export interface SerialMultiplexerOptions {
   staticDir?: string | null;
   authToken?: string | null;
   allowedOrigins?: string[];
+  publicHosts?: string[];
   showAllPorts?: boolean;
+  maxWsClients?: number;
+  maxWsPayloadBytes?: number;
 }
 
 export interface MultiplexerStatus {
@@ -111,16 +122,25 @@ export class SerialMultiplexer {
   private totalCommandsSent = 0;
   private droppedFrames = 0;
   private maxBufferedFrames = 256;
+  private connectSeq = 0;
 
-  // Rate Limiting for TX commands
+  // Rate Limiting & DoS caps
   private lastCommandTimestamp = 0;
   private minCommandIntervalMs = 20; // max 50 commands/sec to prevent UART FIFO overrun
+  private readonly maxWsClients: number;
+  private readonly maxWsPayloadBytes: number;
+  private static readonly MAX_TX_BYTES = 4096;
+  private static readonly MAX_TX_ECHO_CHARS = 512;
+  private static readonly MAX_CLIENT_BUFFERED_BYTES = 1024 * 1024;
+  private static readonly MAX_BRIDGE_WIDGETS = 256;
+  private static readonly MAX_INCOMING_LINE_CHARS = 8192;
 
   public wsPort: number;
   public wsHost: string;
   public staticDir: string | null;
   public authToken: string | null;
   public allowedOrigins: string[];
+  public publicHosts: string[];
   public showAllPorts: boolean;
 
   constructor(portOrOptions: number | SerialMultiplexerOptions = 8765) {
@@ -130,24 +150,67 @@ export class SerialMultiplexer {
       this.staticDir = null;
       this.authToken = null;
       this.allowedOrigins = [];
+      this.publicHosts = [];
       this.showAllPorts = false;
+      this.maxWsClients = 32;
+      this.maxWsPayloadBytes = 64 * 1024;
     } else {
       this.wsPort = portOrOptions.wsPort ?? 8765;
       this.wsHost = portOrOptions.wsHost ?? '127.0.0.1';
       this.staticDir = portOrOptions.staticDir ?? null;
       this.authToken = portOrOptions.authToken ?? null;
       this.allowedOrigins = [...(portOrOptions.allowedOrigins ?? [])];
+      this.publicHosts = [...(portOrOptions.publicHosts ?? [])];
       this.showAllPorts = Boolean(portOrOptions.showAllPorts);
+      this.maxWsClients = Math.max(1, portOrOptions.maxWsClients ?? 32);
+      this.maxWsPayloadBytes = Math.max(1024, portOrOptions.maxWsPayloadBytes ?? 64 * 1024);
     }
   }
 
+  private getHostTrustOptions(): HostTrustOptions {
+    const trustedHosts = [...this.publicHosts];
+    for (const origin of this.allowedOrigins) {
+      try {
+        trustedHosts.push(new URL(origin).hostname);
+      } catch {
+        // Ignore malformed configured origins
+      }
+    }
+    if (this.wsHost && this.wsHost !== '0.0.0.0' && this.wsHost !== '::') {
+      trustedHosts.push(this.wsHost);
+    }
+    return {
+      trustedHosts,
+      allowPrivateIpHosts: this.wsHost === '0.0.0.0' || this.wsHost === '::',
+    };
+  }
+
+  private isLoopbackRemoteAddress(remoteAddress: string | undefined): boolean {
+    if (!remoteAddress) return false;
+    return (
+      remoteAddress === '127.0.0.1' ||
+      remoteAddress === '::1' ||
+      remoteAddress === '::ffff:127.0.0.1'
+    );
+  }
+
   private async handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (!isHostAllowed(req.headers.host, this.getHostTrustOptions())) {
+      sendJson(res, 403, { ok: false, error: 'Forbidden Host' }, req.method === 'HEAD');
+      return;
+    }
+
     const rawPath = (req.url ?? '/').split('?')[0] || '/';
 
     if (rawPath === '/api/health') {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.setHeader('Allow', 'GET, HEAD');
         sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+        return;
+      }
+      const isAuthed = !this.authToken || isTokenValid(this.authToken, null, req.headers.authorization);
+      if (!isAuthed) {
+        sendJson(res, 200, { ok: true }, req.method === 'HEAD');
         return;
       }
       sendJson(
@@ -189,7 +252,13 @@ export class SerialMultiplexer {
     return new Promise((resolve, reject) => {
       let settled = false;
       try {
-        this.wss = new WebSocketServer({ noServer: true });
+        this.wss = new WebSocketServer({
+          noServer: true,
+          maxPayload: this.maxWsPayloadBytes,
+        });
+        this.wss.on('error', () => {
+          // Prevent unhandled WS server errors from terminating the bridge daemon
+        });
         this.httpServer = createServer((req, res) => {
           this.handleHttpRequest(req, res).catch(() => {
             if (!res.headersSent) {
@@ -203,6 +272,15 @@ export class SerialMultiplexer {
         this.wss.on('connection', (ws) => {
           this.wsClients.add(ws);
 
+          ws.on('error', () => {
+            this.wsClients.delete(ws);
+            try {
+              ws.terminate();
+            } catch {
+              // Ignore socket teardown errors
+            }
+          });
+
           // Send immediate handshake with current status and enumerated ports
           this.listPorts().then(() => {
             this.sendToClient(ws, {
@@ -214,15 +292,19 @@ export class SerialMultiplexer {
           ws.on('message', (data) => {
             try {
               const msg = JSON.parse(data.toString());
+              if (!msg || typeof msg !== 'object') return;
               if (msg.type === 'tx_command' && typeof msg.payload === 'string') {
                 this.sendCommand(msg.payload, 'web');
               } else if (msg.type === 'tx_raw_hex' && typeof msg.hex === 'string') {
-                const rawBytes = parseHexInput(msg.hex);
-                if (rawBytes) {
-                  this.sendRawBytes(rawBytes, 'web');
+                if (msg.hex.length <= SerialMultiplexer.MAX_TX_BYTES * 3 + 64) {
+                  const rawBytes = parseHexInput(msg.hex);
+                  if (rawBytes) {
+                    this.sendRawBytes(rawBytes, 'web');
+                  }
                 }
               } else if (msg.type === 'connect' && typeof msg.port === 'string') {
-                this.connectPort(msg.port, msg.baudRate ?? 115200);
+                const baud = typeof msg.baudRate === 'number' ? msg.baudRate : 115200;
+                this.connectPort(msg.port, baud);
               } else if (msg.type === 'release_port') {
                 this.releasePort();
               } else if (msg.type === 'list_ports') {
@@ -244,6 +326,20 @@ export class SerialMultiplexer {
         });
 
         this.httpServer.on('upgrade', (req, socket, head) => {
+          socket.on('error', () => {
+            try {
+              socket.destroy();
+            } catch {
+              // Ignore teardown errors
+            }
+          });
+
+          if (this.wsClients.size >= this.maxWsClients) {
+            socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+
           let parsedUrl: URL;
           try {
             parsedUrl = new URL(req.url ?? '/', 'http://localhost');
@@ -259,12 +355,31 @@ export class SerialMultiplexer {
             return;
           }
 
-          const rawForwardedHost = req.headers['x-forwarded-host'];
+          const hostOptions = this.getHostTrustOptions();
+          if (!isHostAllowed(req.headers.host, hostOptions)) {
+            socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+
+          const rawForwardedHost = this.isLoopbackRemoteAddress(req.socket.remoteAddress)
+            ? req.headers['x-forwarded-host']
+            : undefined;
           const forwardedHost = Array.isArray(rawForwardedHost)
             ? rawForwardedHost.join(',')
             : rawForwardedHost;
 
-          if (!isOriginAllowed(req.headers.origin, [req.headers.host, forwardedHost], this.allowedOrigins)) {
+          const allowLoopbackOrigins =
+            process.env.NODE_ENV !== 'production' && !forwardedHost;
+
+          if (
+            !isOriginAllowed(
+              req.headers.origin,
+              [req.headers.host, forwardedHost],
+              this.allowedOrigins,
+              { ...hostOptions, allowLoopbackOrigins },
+            )
+          ) {
             socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
             socket.destroy();
             return;
@@ -394,19 +509,32 @@ export class SerialMultiplexer {
   }
 
   public async connectPort(portName: string, baudRate = 115200): Promise<boolean> {
-    this.disconnect();
-    this.demuxer.reset();
-    this.activePort = portName;
-    this.baudRate = baudRate;
-    this.status = 'connecting';
-    await this.listPorts();
-    this.broadcastStatus();
+    const normalizedPort = typeof portName === 'string' ? portName.trim() : '';
+    if (!normalizedPort || !isValidBaudRate(baudRate)) {
+      this.status = 'error';
+      this.broadcastStatus();
+      return false;
+    }
 
-    if (portName.startsWith('sim://')) {
-      const scenario = portName.replace('sim://', '') as SimulationScenario;
+    this.disconnect();
+    const seq = this.connectSeq;
+    this.demuxer.reset();
+
+    if (normalizedPort.startsWith('sim://')) {
+      const scenario = normalizedPort.slice('sim://'.length);
+      if (!ALLOWED_SIM_SCENARIOS.has(scenario)) {
+        this.status = 'error';
+        this.broadcastStatus();
+        return false;
+      }
+      this.activePort = normalizedPort;
+      this.baudRate = baudRate;
+      this.status = 'connecting';
+      await this.listPorts();
+      if (seq !== this.connectSeq) return false;
       this.isVirtual = true;
       this.simulator = new VirtualMcuSimulator({
-        scenario,
+        scenario: scenario as SimulationScenario,
         onTxData: (line, rawBytes) => this.handleIncomingData(line, rawBytes),
       });
       this.simulator.start();
@@ -415,17 +543,53 @@ export class SerialMultiplexer {
       return true;
     }
 
-    // Physical Serial Port connection
+    // Physical Serial Port connection: strictly allowlist against enumerated ports
+    const ports = await this.listPorts();
+    if (seq !== this.connectSeq) return false;
+
+    const matchedPort = ports.find(
+      (p) => !p.isVirtual && (p.path === normalizedPort || p.byIdPath === normalizedPort),
+    );
+    if (!matchedPort) {
+      console.warn('[OpenSerial Bridge] Rejected unenumerated serial port path:', normalizedPort);
+      this.status = 'error';
+      this.broadcastStatus();
+      return false;
+    }
+
+    if (process.platform === 'linux') {
+      try {
+        const realDev = await realpath(normalizedPort);
+        if (!isAllowedLinuxRealDevicePath(realDev)) {
+          console.warn('[OpenSerial Bridge] Rejected disallowed Linux device target:', realDev);
+          this.status = 'error';
+          this.broadcastStatus();
+          return false;
+        }
+      } catch {
+        this.status = 'error';
+        this.broadcastStatus();
+        return false;
+      }
+    }
+
+    if (seq !== this.connectSeq) return false;
+    this.activePort = normalizedPort;
+    this.baudRate = baudRate;
+    this.status = 'connecting';
+    this.broadcastStatus();
+
     try {
       // @ts-ignore
       const { SerialPort } = await import('serialport').catch(() => ({ SerialPort: null }));
       if (!SerialPort) {
         throw new Error('serialport package not installed for physical COM ports');
       }
+      if (seq !== this.connectSeq) return false;
 
       this.isVirtual = false;
       this.physicalPort = new SerialPort({
-        path: portName,
+        path: normalizedPort,
         baudRate,
         autoOpen: true,
       });
@@ -453,14 +617,17 @@ export class SerialMultiplexer {
 
         if (cleanTextBytes.length > 0) {
           lineBuffer += textDecoder.decode(cleanTextBytes, { stream: true });
-          const lines = lineBuffer.split(/\r?\n/);
-          lineBuffer = lines.pop() || '';
+          const { frames, remainder } = splitSerialFrames(lineBuffer);
+          lineBuffer = remainder;
 
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (trimmed) {
-              this.handleIncomingData(trimmed, rawBytes);
-            }
+          for (const frameLine of frames) {
+            this.handleIncomingData(frameLine, rawBytes);
+          }
+
+          if (lineBuffer.length > 0 && shouldFlushUnframedBuffer(lineBuffer)) {
+            const flushed = lineBuffer;
+            lineBuffer = '';
+            this.handleIncomingData(flushed, rawBytes);
           }
         }
       });
@@ -506,6 +673,7 @@ export class SerialMultiplexer {
   }
 
   public disconnect(): void {
+    this.connectSeq++;
     if (this.simulator) {
       this.simulator.stop();
       this.simulator = null;
@@ -532,10 +700,12 @@ export class SerialMultiplexer {
       // Throttle excessive command bursts
       return false;
     }
-    this.lastCommandTimestamp = now;
 
     const cleanCommand = commandText.trim();
-    if (!cleanCommand) return false;
+    if (!cleanCommand || Buffer.byteLength(cleanCommand, 'utf8') > SerialMultiplexer.MAX_TX_BYTES) {
+      return false;
+    }
+    this.lastCommandTimestamp = now;
 
     this.totalCommandsSent++;
 
@@ -545,11 +715,16 @@ export class SerialMultiplexer {
       this.physicalPort.write(`${cleanCommand}\n`);
     }
 
+    const echoText =
+      cleanCommand.length > SerialMultiplexer.MAX_TX_ECHO_CHARS
+        ? `${cleanCommand.slice(0, SerialMultiplexer.MAX_TX_ECHO_CHARS)}…`
+        : cleanCommand;
+
     // Broadcast TX notification to all Web UI clients
     this.broadcast({
       type: 'tx_echo',
       origin,
-      text: cleanCommand,
+      text: echoText,
       timestamp: now,
     });
 
@@ -560,19 +735,28 @@ export class SerialMultiplexer {
    * Sends raw binary bytes (e.g. Modbus RTU, custom bootloader frames) without UTF-8 loss.
    */
   public sendRawBytes(bytes: Uint8Array, origin: 'web' | 'mcp' = 'web'): boolean {
-    if (!bytes || bytes.length === 0) return false;
+    if (!bytes || bytes.length === 0 || bytes.length > SerialMultiplexer.MAX_TX_BYTES) {
+      return false;
+    }
     const now = Date.now();
+    if (now - this.lastCommandTimestamp < this.minCommandIntervalMs) {
+      return false;
+    }
+    this.lastCommandTimestamp = now;
     this.totalCommandsSent++;
 
     if (this.physicalPort && this.status === 'connected') {
       this.physicalPort.write(Buffer.from(bytes));
     }
 
-    const hex = toHexString(bytes);
+    const previewBytes =
+      bytes.length > 128 ? bytes.subarray(0, 128) : bytes;
+    const hex = toHexString(previewBytes);
+    const suffix = bytes.length > 128 ? ` … (+${bytes.length - 128}B)` : '';
     this.broadcast({
       type: 'tx_echo',
       origin,
-      text: `[HEX] ${hex}`,
+      text: `[HEX] ${hex}${suffix}`,
       rawHex: hex,
       timestamp: now,
     });
@@ -593,20 +777,30 @@ export class SerialMultiplexer {
       }
     }
 
-    const frame = parseSerialPayloadDetailed(data);
+    const safeLine =
+      data.length > SerialMultiplexer.MAX_INCOMING_LINE_CHARS
+        ? data.slice(0, SerialMultiplexer.MAX_INCOMING_LINE_CHARS)
+        : data;
+
+    const frame = parseSerialPayloadDetailed(safeLine);
     if (frame) {
       this.frameBuffer.push(frame);
       if (this.frameBuffer.length > this.maxBufferedFrames) {
         this.frameBuffer = this.frameBuffer.slice(-Math.floor(this.maxBufferedFrames / 2));
         this.droppedFrames += Math.floor(this.maxBufferedFrames / 2);
       }
-      this.widgetsMap = extractWidgetsFromBatch([frame], this.widgetsMap, 128);
+      this.widgetsMap = extractWidgetsFromBatch(
+        [frame],
+        this.widgetsMap,
+        128,
+        SerialMultiplexer.MAX_BRIDGE_WIDGETS,
+      );
     }
 
     // Broadcast raw and line stream to Web UI clients
     this.broadcast({
       type: 'rx_data',
-      line: data,
+      line: safeLine,
       rawHex: rawBytes ? toHexString(rawBytes) : undefined,
       frame,
       timestamp: Date.now(),
@@ -683,15 +877,31 @@ export class SerialMultiplexer {
   private broadcast(obj: Record<string, unknown>): void {
     const payload = JSON.stringify(obj);
     for (const client of this.wsClients) {
-      if (client.readyState === WebSocket.OPEN) {
-        client.send(payload);
+      if (client.readyState !== WebSocket.OPEN) continue;
+      if (client.bufferedAmount > SerialMultiplexer.MAX_CLIENT_BUFFERED_BYTES) {
+        this.wsClients.delete(client);
+        try {
+          client.terminate();
+        } catch {
+          // Ignore slow-client termination errors
+        }
+        continue;
       }
+      client.send(payload);
     }
   }
 
   private sendToClient(ws: WebSocket, obj: Record<string, unknown>): void {
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(obj));
+    if (ws.readyState !== WebSocket.OPEN) return;
+    if (ws.bufferedAmount > SerialMultiplexer.MAX_CLIENT_BUFFERED_BYTES) {
+      this.wsClients.delete(ws);
+      try {
+        ws.terminate();
+      } catch {
+        // Ignore slow-client termination errors
+      }
+      return;
     }
+    ws.send(JSON.stringify(obj));
   }
 }

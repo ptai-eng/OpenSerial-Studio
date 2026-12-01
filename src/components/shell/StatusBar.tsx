@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useStudioStore } from '../../store/useStudioStore';
 import { redactBridgeUrl, resolveEffectiveBridgeWsUrl } from '../../lib/bridgeUrl';
+import { formatConsoleAsciiText } from '../../lib/parser';
 import { cn } from '../../lib/utils';
 
 export const StatusBar: React.FC = () => {
@@ -102,7 +103,7 @@ export const StatusBar: React.FC = () => {
             className="flex items-center gap-1.5 truncate max-w-[12.5rem] sm:max-w-[20rem] md:max-w-[30rem] text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 px-1.5 py-0.5 rounded transition-colors text-left"
           >
             <span className="text-zinc-600 shrink-0">RX:</span>
-            <span className="truncate">{lastRxLine}</span>
+            <span className="truncate">{formatConsoleAsciiText(lastRxLine)}</span>
           </button>
         ) : (
           <span className="text-zinc-600 italic">No incoming data</span>

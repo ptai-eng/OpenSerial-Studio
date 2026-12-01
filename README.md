@@ -144,10 +144,10 @@ npm run bridge -- --port COM3 --baud 115200
 # Unified single-port Homelab server (static dist/ + /api/health + /ws)
 npm run build
 npm run bridge -- --no-mcp --static-dir ./dist --ws-host 127.0.0.1 --ws-port 8765
-# Optional flags: --token <secret> --allow-origin https://openserial-studio.openserial-studio.workers.dev --show-all-ports
+# Optional env/flags: OPENSERIAL_BRIDGE_TOKEN=<secret> --allow-origin https://openserial-studio.pages.dev --show-all-ports
 
-# Deploy static frontend to Cloudflare Workers Static Assets (via wrangler.jsonc)
-npm run build && npx wrangler deploy
+# Deploy static frontend to Cloudflare Pages (via wrangler.jsonc)
+npm run build && npx wrangler pages deploy dist
 
 # Configure in Claude Desktop or Cursor (claude_desktop_config.json):
 {

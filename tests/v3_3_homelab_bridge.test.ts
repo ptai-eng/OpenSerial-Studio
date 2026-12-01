@@ -27,10 +27,11 @@ function rawHttpGet(
   port: number,
   rawPath: string,
   method = 'GET',
+  headers: Record<string, string> = {},
 ): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
   return new Promise((resolve, reject) => {
     const req = httpRequest(
-      { hostname: '127.0.0.1', port, path: rawPath, method },
+      { hostname: '127.0.0.1', port, path: rawPath, method, headers },
       (res) => {
         let body = '';
         res.setEncoding('utf8');
@@ -92,19 +93,19 @@ describe('OpenSerial Studio v3.3 — Pure Bridge URL, Security & Linux by-id Hel
     assert.equal(
       resolveDefaultBridgeWsUrl({
         protocol: 'https:',
-        host: 'pt.tamarin-geological.ts.net',
-        hostname: 'pt.tamarin-geological.ts.net',
+        host: 'homelab.example.ts.net',
+        hostname: 'homelab.example.ts.net',
       }),
-      'wss://pt.tamarin-geological.ts.net/ws',
+      'wss://homelab.example.ts.net/ws',
     );
 
     assert.equal(
       resolveDefaultBridgeWsUrl({
         protocol: 'http:',
-        host: '192.168.100.219:8765',
-        hostname: '192.168.100.219',
+        host: '192.0.2.219:8765',
+        hostname: '192.0.2.219',
       }),
-      'ws://192.168.100.219:8765/ws',
+      'ws://192.0.2.219:8765/ws',
     );
 
     // Vite dev & preview use same-origin /ws proxy
@@ -139,8 +140,8 @@ describe('OpenSerial Studio v3.3 — Pure Bridge URL, Security & Linux by-id Hel
     assert.equal(
       resolveDefaultBridgeWsUrl({
         protocol: 'https:',
-        host: 'openserial-studio.openserial-studio.workers.dev',
-        hostname: 'openserial-studio.openserial-studio.workers.dev',
+        host: 'app.example.workers.dev',
+        hostname: 'app.example.workers.dev',
       }),
       'ws://127.0.0.1:8765',
     );
@@ -158,20 +159,20 @@ describe('OpenSerial Studio v3.3 — Pure Bridge URL, Security & Linux by-id Hel
   it('respects custom override URL, appends & redacts tokens cleanly, and distinguishes Mixed Content vs loopback', () => {
     const loc = {
       protocol: 'https:',
-      host: 'pt.tamarin-geological.ts.net',
-      hostname: 'pt.tamarin-geological.ts.net',
+      host: 'homelab.example.ts.net',
+      hostname: 'homelab.example.ts.net',
     };
-    assert.equal(resolveEffectiveBridgeWsUrl('', loc), 'wss://pt.tamarin-geological.ts.net/ws');
+    assert.equal(resolveEffectiveBridgeWsUrl('', loc), 'wss://homelab.example.ts.net/ws');
     assert.equal(
       resolveEffectiveBridgeWsUrl('wss://custom.example/ws', loc),
       'wss://custom.example/ws',
     );
 
-    const withToken = appendBridgeToken('wss://pt.tamarin-geological.ts.net/ws', 'super-secret');
-    assert.equal(withToken, 'wss://pt.tamarin-geological.ts.net/ws?token=super-secret');
-    assert.equal(redactBridgeUrl(withToken), 'wss://pt.tamarin-geological.ts.net/ws');
+    const withToken = appendBridgeToken('wss://homelab.example.ts.net/ws', 'super-secret');
+    assert.equal(withToken, 'wss://homelab.example.ts.net/ws?token=super-secret');
+    assert.equal(redactBridgeUrl(withToken), 'wss://homelab.example.ts.net/ws');
 
-    const mixedErr = describeBridgeConnectionError('ws://192.168.100.219:8765/ws', 'https:', false);
+    const mixedErr = describeBridgeConnectionError('ws://192.0.2.219:8765/ws', 'https:', false);
     assert.match(mixedErr, /Mixed Content/i);
 
     const loopbackErr = describeBridgeConnectionError('ws://127.0.0.1:8765', 'https:', false);
@@ -209,11 +210,11 @@ describe('OpenSerial Studio v3.3 — Pure Bridge URL, Security & Linux by-id Hel
     assert.equal(isOriginAllowed(undefined, ['127.0.0.1:8765'], []), true);
     // Same-origin via Tailscale Serve Host / X-Forwarded-Host (with or without :443)
     assert.equal(
-      isOriginAllowed('https://pt.tamarin-geological.ts.net', ['127.0.0.1:8765', 'pt.tamarin-geological.ts.net'], []),
+      isOriginAllowed('https://homelab.example.ts.net', ['127.0.0.1:8765', 'homelab.example.ts.net'], []),
       true,
     );
     assert.equal(
-      isOriginAllowed('https://pt.tamarin-geological.ts.net', ['pt.tamarin-geological.ts.net:443'], []),
+      isOriginAllowed('https://homelab.example.ts.net', ['homelab.example.ts.net:443'], []),
       true,
     );
     // Loopback Vite dev
@@ -328,8 +329,15 @@ describe('OpenSerial Studio v3.3 — Unified Single-Port HTTP + WS Bridge Integr
     const encTraversal = await rawHttpGet(mux.wsPort, '/%2e%2e/package.json');
     assert.equal(encTraversal.status, 403);
 
-    // Health endpoint returns live bridge metadata with synced version
-    const healthRes = await rawHttpGet(mux.wsPort, '/api/health');
+    // Unauthenticated health endpoint hides hardware metadata when authToken is configured
+    const unauthHealthRes = await rawHttpGet(mux.wsPort, '/api/health');
+    assert.equal(unauthHealthRes.status, 200);
+    assert.deepEqual(JSON.parse(unauthHealthRes.body), { ok: true });
+
+    // Authenticated health endpoint returns live bridge metadata with synced version
+    const healthRes = await rawHttpGet(mux.wsPort, '/api/health', 'GET', {
+      Authorization: `Bearer ${AUTH_TOKEN}`,
+    });
     assert.equal(healthRes.status, 200);
     const health = JSON.parse(healthRes.body);
     assert.equal(health.ok, true);
@@ -376,8 +384,8 @@ describe('OpenSerial Studio v3.3 — Unified Single-Port HTTP + WS Bridge Integr
     // Accept legacy root / with Bearer token & Tailscale X-Forwarded-Host same-origin
     const okLegacy = await connectWsExpectStatus(`ws://127.0.0.1:${mux.wsPort}/`, {
       Authorization: `Bearer ${AUTH_TOKEN}`,
-      Origin: 'https://pt.tamarin-geological.ts.net',
-      'X-Forwarded-Host': 'pt.tamarin-geological.ts.net',
+      Origin: 'https://homelab.example.ts.net',
+      'X-Forwarded-Host': 'homelab.example.ts.net',
     });
     assert.equal(okLegacy.opened, true);
     assert.equal(okLegacy.firstMessage?.type, 'status');

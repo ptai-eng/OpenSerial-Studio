@@ -43,6 +43,18 @@ export function resolveDefaultBridgeWsUrl(loc?: LocationLike | null): string {
 }
 
 /**
+ * Strictly validates that a Bridge endpoint uses ws:// or wss:// with a non-empty hostname.
+ */
+export function isValidBridgeWsUrl(wsUrl: string): boolean {
+  try {
+    const parsed = new URL(wsUrl);
+    return (parsed.protocol === 'ws:' || parsed.protocol === 'wss:') && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Returns the user's explicit override if provided, otherwise the auto-resolved default.
  */
 export function resolveEffectiveBridgeWsUrl(
@@ -55,18 +67,20 @@ export function resolveEffectiveBridgeWsUrl(
 }
 
 /**
- * Appends `?token=<secret>` to a WebSocket URL when a non-empty auth token is configured.
+ * Appends `?token=<secret>` to a valid ws:// or wss:// URL when a non-empty auth token is configured.
  */
 export function appendBridgeToken(wsUrl: string, token?: string | null): string {
   const trimmed = (token ?? '').trim();
   if (!trimmed) return wsUrl;
   try {
     const parsed = new URL(wsUrl);
+    if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
+      return wsUrl;
+    }
     parsed.searchParams.set('token', trimmed);
     return parsed.toString();
   } catch {
-    const sep = wsUrl.includes('?') ? '&' : '?';
-    return `${wsUrl}${sep}token=${encodeURIComponent(trimmed)}`;
+    return wsUrl;
   }
 }
 
@@ -98,6 +112,9 @@ export function describeBridgeConnectionError(
   const safeUrl = redactBridgeUrl(wsUrl);
   try {
     const parsed = new URL(wsUrl);
+    if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
+      return `Invalid Bridge WebSocket URL "${safeUrl}". Must start with ws:// or wss://.`;
+    }
     const isLoopback = LOOPBACK_HOSTNAMES.has(parsed.hostname.toLowerCase());
 
     if (pageProtocol === 'https:' && parsed.protocol === 'ws:' && !isLoopback) {

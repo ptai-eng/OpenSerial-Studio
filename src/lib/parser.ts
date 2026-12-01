@@ -74,6 +74,19 @@ function formatTimeLabel(timestamp: number): string {
   return `${secs}.${ms}`;
 }
 
+export const MAX_PARSE_LINE_LEN = 8192;
+export const MAX_WIDGET_CHANNELS = 64;
+
+const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isSafeTelemetryKey(key: string): boolean {
+  if (!key || key.length > 96) return false;
+  for (const part of key.split('.')) {
+    if (!part || DANGEROUS_OBJECT_KEYS.has(part)) return false;
+  }
+  return true;
+}
+
 function flattenJsonPayload(
   obj: Record<string, unknown>,
   prefix = '',
@@ -84,7 +97,9 @@ function flattenJsonPayload(
   if (depth > 3) return;
 
   for (const [rawKey, rawVal] of Object.entries(obj)) {
+    if (DANGEROUS_OBJECT_KEYS.has(rawKey)) continue;
     const key = prefix ? `${prefix}.${rawKey}` : rawKey;
+    if (!isSafeTelemetryKey(key)) continue;
 
     if (rawVal === null || rawVal === undefined) continue;
 
@@ -130,13 +145,41 @@ function flattenJsonPayload(
  *   "pitch:1.23\troll:-0.45\tyaw:90.0"
  *   "/*Temp:25.4,Humid:60.2*\/"
  */
+const PLOTTER_KEY_PREFIX_RE = /^[A-Za-z_][A-Za-z0-9_.]*[:=]/;
+
+/**
+ * O(N) linear tokenizer for Arduino Serial Plotter / Key:Value streams.
+ * Replaces lookahead regex splitting to eliminate quadratic ReDoS backtracking.
+ */
+function splitPlotterTokens(clean: string): string[] {
+  const result: string[] = [];
+  const segments = clean.split(/[,;|\t]+/);
+  for (const seg of segments) {
+    const trimmedSeg = seg.trim();
+    if (!trimmedSeg) continue;
+    const words = trimmedSeg.split(/\s+/);
+    let current = '';
+    for (const word of words) {
+      if (!word) continue;
+      if (current && PLOTTER_KEY_PREFIX_RE.test(word)) {
+        result.push(current);
+        current = word;
+      } else {
+        current = current ? `${current} ${word}` : word;
+      }
+    }
+    if (current) result.push(current);
+  }
+  return result;
+}
+
 function parsePlotterKeyValue(trimmed: string): { values: Record<string, number | string | boolean>; units: Record<string, string> } | null {
   // Strip optional Serial Studio /* ... */ framing if present
   const clean = trimmed.replace(/^\/\*/, '').replace(/\*\/$/, '').trim();
   if (!clean.includes(':') && !clean.includes('=')) return null;
 
-  // Split by comma, semicolon, pipe, tab, or whitespace around key:val pairs
-  const tokens = clean.split(/[,;|\t]+|\s+(?=[A-Za-z_][A-Za-z0-9_.]*[:=])/);
+  // Linear O(N) split by comma, semicolon, pipe, tab, or whitespace around key:val pairs
+  const tokens = splitPlotterTokens(clean);
   const values: Record<string, number | string | boolean> = {};
   const units: Record<string, string> = {};
   let validPairs = 0;
@@ -151,13 +194,13 @@ function parsePlotterKeyValue(trimmed: string): { values: Record<string, number 
 
     const key = match[1].trim();
     const rawValStr = match[2].trim();
-    if (!key || !rawValStr) return null;
+    if (!key || !rawValStr || !isSafeTelemetryKey(key)) return null;
 
     // Reject hex register dumps (e.g. ESP32 boot ROM "rst:0x1", "SPIWP:0xee")
     if (/^0x[0-9a-fA-F]+/i.test(rawValStr)) return null;
 
-    // Match number with optional unit suffix e.g. "25.4C", "3.31V", "-12.5"
-    const numWithUnit = rawValStr.match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-zA-Z%°]+)?$/i);
+    // Match number with optional bounded unit suffix e.g. "25.4C", "3.31V", "-12.5"
+    const numWithUnit = rawValStr.match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-zA-Z%°]{1,8})?$/i);
     if (numWithUnit) {
       const parsedNum = Number(numWithUnit[1]);
       if (Number.isFinite(parsedNum)) {
@@ -282,11 +325,231 @@ export function extractHardwareTimebase(
   };
 }
 
+const KNOWN_INLINE_UNIT_RE = /^(°?[CF]|%|mV|V|mA|A|kHz|Hz|RPM|hPa|Pa|dBm|dB|ms|us|s|cm|mm|m)$/i;
+
+/**
+ * Splits a decoded serial text stream on either standard line endings (`\r\n` / `\n`)
+ * or null-byte frame delimiters (`\0+`, used by COBS-framed firmware packets).
+ * Always preserves the trailing incomplete fragment as `remainder`.
+ */
+export function splitSerialFrames(buffer: string): { frames: string[]; remainder: string } {
+  const frames: string[] = [];
+  let start = 0;
+  for (let i = 0; i < buffer.length; i++) {
+    const code = buffer.charCodeAt(i);
+    if (code === 0x0a || code === 0x00) {
+      const end = code === 0x0a && i > start && buffer.charCodeAt(i - 1) === 0x0d ? i - 1 : i;
+      const trimmed = buffer.slice(start, end).trim();
+      if (trimmed) {
+        frames.push(trimmed);
+      }
+      start = i + 1;
+    }
+  }
+  return { frames, remainder: buffer.slice(start) };
+}
+
+/**
+ * Returns true when an un-delimited serial text buffer has grown large enough
+ * that it should be flushed to the console immediately (prevents memory growth
+ * and frozen console displays on wrong-baud or binary streams lacking \n / 0x00).
+ * Allows JSON frames up to 4096 chars before forcing a flush.
+ */
+export function shouldFlushUnframedBuffer(buffer: string): boolean {
+  if (buffer.length >= 4096) return true;
+  if (buffer.length >= 512 && !buffer.trimStart().startsWith('{')) return true;
+  return false;
+}
+
+function isNonPrintableDisplayCode(code: number): boolean {
+  return (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f || code === 0xfffd;
+}
+
+/**
+ * Formats a serial log line for clean ASCII Console / StatusBar display without
+ * mutating the underlying raw frame text or rawBytes (HEX inspector remains exact).
+ * - Pure printable lines return untouched in O(N) with zero extra allocation.
+ * - Mostly-printable binary-framed lines (e.g. COBS-wrapped ASCII telemetry) trim
+ *   leading/trailing control bytes and replace interior control runs with spaces,
+ *   eliminating tofu boxes while keeping all payload characters readable.
+ * - Predominantly garbled / wrong-baud lines replace C0 control bytes with '·' so
+ *   wrong-baud noise remains clearly visible instead of rendering blank or tofu glyphs.
+ */
+export function formatConsoleAsciiText(rawText: string): string {
+  if (!rawText) return rawText;
+
+  let hasNonPrintable = false;
+  let printableCount = 0;
+  let totalCount = 0;
+
+  for (let i = 0; i < rawText.length; i++) {
+    const code = rawText.charCodeAt(i);
+    totalCount++;
+    if (isNonPrintableDisplayCode(code)) {
+      hasNonPrintable = true;
+    } else if (code >= 0x20 || code === 0x09 || code === 0x0a || code === 0x0d) {
+      printableCount++;
+    }
+  }
+
+  if (!hasNonPrintable) {
+    return rawText;
+  }
+
+  if (totalCount > 0 && printableCount / totalCount >= 0.5) {
+    let out = '';
+    let pendingSpace = false;
+    for (let i = 0; i < rawText.length; i++) {
+      const code = rawText.charCodeAt(i);
+      if (isNonPrintableDisplayCode(code)) {
+        if (out.length > 0) {
+          pendingSpace = true;
+        }
+      } else {
+        if (pendingSpace && code !== 0x20 && out.charCodeAt(out.length - 1) !== 0x20) {
+          out += ' ';
+        }
+        pendingSpace = false;
+        out += rawText[i];
+      }
+    }
+    const cleaned = out.trim();
+    if (cleaned) return cleaned;
+  }
+
+  // Predominantly binary/wrong-baud framing noise: show '·' instead of C0 tofu glyphs
+  let fallback = '';
+  for (let i = 0; i < rawText.length; i++) {
+    const code = rawText.charCodeAt(i);
+    if ((code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f) {
+      fallback += '·';
+    } else {
+      fallback += rawText[i];
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Fallback telemetry extractor for tagged firmware logs and COBS/binary-framed
+ * ASCII packets carrying multiple `key=value` numeric metrics, e.g.:
+ *   "\x04\x02\x02B...SCAN aps=6 chosen=ch11 p1=-37.0 p6=-34.0 p11=-47.0dj"
+ *   "[INFO] TELEM rssi=-48dBm snr=12.5 loss=0"
+ *
+ * Strictly requires `=` (never matches colon boot ROM dumps like `rst:0x1`),
+ * rejects hex values, requires >= 2 numeric pairs, and verifies overall frame
+ * printability (>= 0.60) so garbled wrong-baud noise never spawns fake channels.
+ */
+function parseTaggedKeyValueFrame(
+  rawText: string,
+): { values: Record<string, number | string | boolean>; units: Record<string, string> } | null {
+  if (!rawText.includes('=')) return null;
+
+  let totalChars = 0;
+  let printableChars = 0;
+  let hasBinaryFraming = false;
+
+  for (const ch of rawText) {
+    totalChars++;
+    const code = ch.codePointAt(0) ?? 0;
+    if (code === 0xfffd || (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f) {
+      hasBinaryFraming = true;
+      continue;
+    }
+    if (code >= 0x20 && (code < 0x80 || code > 0x9f)) {
+      printableChars++;
+    } else if (code === 0x09 || code === 0x0a || code === 0x0d) {
+      printableChars++;
+    }
+  }
+
+  if (totalChars === 0 || printableChars / totalChars < 0.6) {
+    return null;
+  }
+
+  const tokens = rawText.split(/[\s,;|]+/).filter(Boolean);
+  if (tokens.length < 2) return null;
+
+  const values: Record<string, number | string | boolean> = {};
+  const units: Record<string, string> = {};
+  let numericPairs = 0;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    const eqIdx = token.indexOf('=');
+    if (eqIdx <= 0 || eqIdx === token.length - 1) continue;
+
+    // Strip any binary framing control chars immediately preceding the key (e.g. COBS header)
+    let keyStart = 0;
+    while (keyStart < eqIdx) {
+      const code = token.charCodeAt(keyStart);
+      if (code < 0x20 || code === 0x7f || code === 0xfffd) {
+        keyStart++;
+      } else {
+        break;
+      }
+    }
+    const rawKey = token.slice(keyStart, eqIdx);
+    const rawVal = token.slice(eqIdx + 1);
+
+    // Key must contain at least one letter (allows e.g. `11g`, `p1`, `lq4`) and be identifier-like
+    if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$/.test(rawKey) || !/[A-Za-z]/.test(rawKey) || !isSafeTelemetryKey(rawKey)) {
+      continue;
+    }
+
+    // Reject hex register dumps like 0x1A
+    if (/^0x[0-9a-f]+/i.test(rawVal)) continue;
+
+    let parsedNum: number | null = null;
+    let inlineUnit: string | undefined;
+
+    // 1. Clean numeric value with optional recognized unit suffix
+    const cleanMatch = rawVal.match(/^([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)([A-Za-z%°]*)$/i);
+    if (cleanMatch) {
+      const candidateNum = Number(cleanMatch[1]);
+      const suffix = cleanMatch[2] || '';
+      if (Number.isFinite(candidateNum)) {
+        if (!suffix) {
+          parsedNum = candidateNum;
+        } else if (KNOWN_INLINE_UNIT_RE.test(suffix)) {
+          parsedNum = candidateNum;
+          inlineUnit = suffix === 'C' ? '°C' : suffix === 'F' ? '°F' : suffix;
+        }
+      }
+    }
+
+    // 2. Final token of a binary-framed (e.g. COBS) packet may carry a 1-3 byte trailing CRC
+    const isLastToken = i === tokens.length - 1;
+    if (parsedNum === null && isLastToken && hasBinaryFraming) {
+      const crcMatch = rawVal.match(/^([+-]?(?:\d+(?:\.\d+)?|\.\d+))([^\d][\s\S]{0,2})$/);
+      if (crcMatch) {
+        const candidateNum = Number(crcMatch[1]);
+        if (Number.isFinite(candidateNum)) {
+          parsedNum = candidateNum;
+        }
+      }
+    }
+
+    if (parsedNum !== null) {
+      values[rawKey] = parsedNum;
+      const resolvedUnit = inlineUnit ?? inferUnitFromKey(rawKey);
+      if (resolvedUnit) {
+        units[rawKey] = resolvedUnit;
+      }
+      numericPairs++;
+    }
+  }
+
+  return numericPairs >= 2 ? { values, units } : null;
+}
+
 /**
  * Detailed multi-protocol telemetry parser:
- * Supports JSON (flat & nested), Arduino Serial Plotter (Key:Value / Key=Value), and Raw CSV streams.
+ * Supports JSON (flat & nested), Arduino Serial Plotter (Key:Value / Key=Value),
+ * Raw CSV streams, and tagged/COBS key=value telemetry packets.
  */
 export function parseSerialPayloadDetailed(rawText: string, timestamp = Date.now()): ParsedTelemetryFrame | null {
+  if (!rawText || rawText.length > MAX_PARSE_LINE_LEN) return null;
   const trimmed = rawText.trim();
   if (!trimmed) return null;
 
@@ -342,6 +605,22 @@ export function parseSerialPayloadDetailed(rawText: string, timestamp = Date.now
     };
   }
 
+  // 4. Fallback: tagged / COBS-framed key=value telemetry packets (requires >= 2 numeric pairs)
+  const tagged = parseTaggedKeyValueFrame(trimmed);
+  if (tagged) {
+    const tb = extractHardwareTimebase(tagged.values, tagged.units, timestamp);
+    if (Object.keys(tagged.values).length > 0) {
+      return {
+        protocol: 'plotter',
+        values: tagged.values,
+        units: tagged.units,
+        timestamp: tb.effectiveTimestampMs,
+        hardwareTimestampUs: tb.hardwareTimestampUs,
+        sampleSeq: tb.sampleSeq,
+      };
+    }
+  }
+
   return null;
 }
 
@@ -359,7 +638,8 @@ export function parseSerialPayload(rawText: string): Record<string, number | str
 export function extractWidgetsFromBatch(
   frames: ParsedTelemetryFrame[],
   currentWidgets: Map<string, WidgetConfig>,
-  maxHistory = MAX_DEFAULT_HISTORY
+  maxHistory = MAX_DEFAULT_HISTORY,
+  maxWidgets = MAX_WIDGET_CHANNELS
 ): Map<string, WidgetConfig> {
   if (frames.length === 0) return currentWidgets;
   const nextWidgets = new Map(currentWidgets);
@@ -368,6 +648,8 @@ export function extractWidgetsFromBatch(
     const timeLabel = formatTimeLabel(frame.timestamp);
 
     for (const [key, value] of Object.entries(frame.values)) {
+      if (!isSafeTelemetryKey(key)) continue;
+
       let inferredType: WidgetConfig['type'] = 'text';
       if (typeof value === 'number') {
         inferredType = 'chart';
@@ -375,7 +657,10 @@ export function extractWidgetsFromBatch(
         inferredType = 'boolean';
       }
 
-      const unit = frame.units[key] || inferUnitFromKey(key);
+      const ownUnit = Object.prototype.hasOwnProperty.call(frame.units, key)
+        ? frame.units[key]
+        : undefined;
+      const unit = ownUnit || inferUnitFromKey(key);
       const existing = nextWidgets.get(key);
 
       if (existing) {
@@ -402,6 +687,7 @@ export function extractWidgetsFromBatch(
           history: updatedHistory,
         });
       } else {
+        if (nextWidgets.size >= maxWidgets) continue;
         const initialHistory: DataPoint[] =
           typeof value === 'number'
             ? [

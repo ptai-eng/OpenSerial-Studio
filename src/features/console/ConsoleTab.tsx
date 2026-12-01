@@ -18,7 +18,7 @@ import {
   filterLogs,
   compileSafeRegex,
 } from './logFilter';
-import { parseHexInput, toHexString } from '../../lib/parser';
+import { formatConsoleAsciiText, parseHexInput, toHexString } from '../../lib/parser';
 import { copyTextToClipboard } from '../../lib/clipboard';
 import { useStudioStore } from '../../store/useStudioStore';
 import type { TerminalLogItem, TerminalLogEntry } from '../../components/widgets/TerminalLog';
@@ -127,7 +127,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         const entry = filtered[i];
         const text = isHexView && entry.rawBytes
           ? toHexString(entry.rawBytes)
-          : entry.text;
+          : formatConsoleAsciiText(entry.text);
 
         if (rx) {
           if (rx.test(text)) matchRowIndices.push(i);
@@ -174,7 +174,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   // Copy visible logs to clipboard
   const handleCopyVisible = async () => {
     const text = filteredLogs
-      .map((item) => (isHexView && item.rawBytes ? toHexString(item.rawBytes) : item.text))
+      .map((item) => (isHexView && item.rawBytes ? toHexString(item.rawBytes) : formatConsoleAsciiText(item.text)))
       .join('\n');
     const ok = await copyTextToClipboard(text);
     if (ok) {
@@ -186,7 +186,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   // Export visible logs as .log file
   const handleExportLog = () => {
     const text = filteredLogs
-      .map((item) => (isHexView && item.rawBytes ? toHexString(item.rawBytes) : item.text))
+      .map((item) => (isHexView && item.rawBytes ? toHexString(item.rawBytes) : formatConsoleAsciiText(item.text)))
       .join('\n');
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);

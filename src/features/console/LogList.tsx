@@ -3,7 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import type { TerminalLogEntry } from '../../components/widgets/TerminalLog';
 import { useStudioStore } from '../../store/useStudioStore';
 import { highlightMatches, formatLogTimestamp } from './logFilter';
-import { toHexString } from '../../lib/parser';
+import { formatConsoleAsciiText, toHexString } from '../../lib/parser';
 import { cn } from '../../lib/utils';
 
 interface LogListProps {
@@ -83,10 +83,10 @@ export const LogList: React.FC<LogListProps> = ({
           const item = items[virtualRow.index];
           const isFocused = virtualRow.index === activeMatchVirtualIndex;
 
-          let displayContent = item.text;
-          if (isHexView && item.rawBytes) {
-            displayContent = toHexString(item.rawBytes);
-          }
+          const displayContent =
+            isHexView && item.rawBytes
+              ? toHexString(item.rawBytes)
+              : formatConsoleAsciiText(item.text);
 
           const segments = searchQuery
             ? highlightMatches(displayContent, searchQuery, isRegex, isCaseSensitive)

@@ -78,19 +78,114 @@ export function contentTypeFor(filePath: string): string {
 }
 
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+const TAILNET_HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\.ts\.net$/;
+const PRIVATE_IPV4_RE = /^(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})$/;
+
+export const ALLOWED_SIM_SCENARIOS = new Set([
+  'dsp_harmonics',
+  'pid_motor',
+  'iot_env',
+  'raymarcher_gpu',
+]);
+
+const LINUX_SERIAL_DEV_RE = /^\/dev\/(?:tty(?:USB|ACM|AMA|THS)\d+|ttyS\d+)$/;
+
+export const BRIDGE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'serial=(self), camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:* ws://[::1]:* wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+};
+
+export interface HostTrustOptions {
+  trustedHosts?: readonly string[];
+  allowPrivateIpHosts?: boolean;
+}
+
+export interface OriginCheckOptions extends HostTrustOptions {
+  allowLoopbackOrigins?: boolean;
+}
+
+export function extractHostnameFromHostHeader(rawHost: string): string | null {
+  const trimmed = rawHost.trim().toLowerCase();
+  if (!trimmed || /[\s/\\@#?]/.test(trimmed)) return null;
+  if (trimmed.startsWith('[')) {
+    const endIdx = trimmed.indexOf(']');
+    if (endIdx < 0) return null;
+    const rest = trimmed.slice(endIdx + 1);
+    if (rest && !/^:\d{1,5}$/.test(rest)) return null;
+    return trimmed.slice(0, endIdx + 1);
+  }
+  const colonIdx = trimmed.lastIndexOf(':');
+  if (colonIdx > -1) {
+    const portPart = trimmed.slice(colonIdx + 1);
+    if (!/^\d{1,5}$/.test(portPart)) return null;
+    return trimmed.slice(0, colonIdx);
+  }
+  return trimmed;
+}
+
+export function isTrustedHostCandidate(
+  rawHost: string | undefined,
+  options: HostTrustOptions = {},
+): boolean {
+  if (!rawHost) return false;
+  const hostname = extractHostnameFromHostHeader(rawHost);
+  if (!hostname) return false;
+
+  if (LOOPBACK_HOSTNAMES.has(hostname)) return true;
+  if (TAILNET_HOST_RE.test(hostname)) return true;
+
+  if (options.trustedHosts) {
+    for (const h of options.trustedHosts) {
+      const normalized = extractHostnameFromHostHeader(h);
+      if (normalized && normalized === hostname) return true;
+    }
+  }
+
+  if (options.allowPrivateIpHosts && PRIVATE_IPV4_RE.test(hostname)) {
+    return true;
+  }
+
+  return false;
+}
+
+export function isHostAllowed(
+  hostHeader: string | undefined,
+  options: HostTrustOptions = {},
+): boolean {
+  if (!hostHeader) return true;
+  return isTrustedHostCandidate(hostHeader, options);
+}
+
+export function isValidBaudRate(baudRate: unknown): baudRate is number {
+  return (
+    typeof baudRate === 'number' &&
+    Number.isInteger(baudRate) &&
+    baudRate >= 300 &&
+    baudRate <= 4_000_000
+  );
+}
+
+export function isAllowedLinuxRealDevicePath(resolvedPath: string): boolean {
+  return LINUX_SERIAL_DEV_RE.test(resolvedPath);
+}
 
 /**
  * Cross-Site WebSocket Hijacking guard. Browsers always send `Origin` on WS upgrades,
  * so a page on an arbitrary website cannot drive the serial port unless it is:
- *  - same-origin with the Bridge (Origin host == Host / X-Forwarded-Host),
- *  - a loopback dev origin (Vite on localhost), or
- *  - explicitly allow-listed via --allow-origin.
+ *  - explicitly allow-listed via --allow-origin,
+ *  - same-origin with a trusted Host / X-Forwarded-Host (blocking DNS rebinding), or
+ *  - a loopback dev origin (Vite on localhost) when `allowLoopbackOrigins` is enabled.
  * Requests without an Origin header come from non-browser clients (Node, CLI) and are allowed.
  */
 export function isOriginAllowed(
   originHeader: string | undefined,
   hostHeaders: Array<string | undefined>,
   allowedOrigins: readonly string[] = [],
+  options: OriginCheckOptions = {},
 ): boolean {
   if (originHeader === undefined || originHeader === '') return true;
 
@@ -106,17 +201,25 @@ export function isOriginAllowed(
   if (normalizedAllow.includes(origin.origin.toLowerCase())) return true;
 
   const originHost = origin.host.toLowerCase();
+  const originHostname = origin.hostname.toLowerCase();
   const defaultPort = origin.protocol === 'https:' ? ':443' : ':80';
   const originHostWithDefaultPort = origin.port ? originHost : `${originHost}${defaultPort}`;
   for (const host of hostHeaders) {
     if (!host) continue;
     for (const candidate of host.split(',')) {
       const normalized = candidate.trim().toLowerCase();
-      if (normalized === originHost || normalized === originHostWithDefaultPort) return true;
+      if (!normalized) continue;
+      if (normalized !== originHost && normalized !== originHostWithDefaultPort) continue;
+      if (!isTrustedHostCandidate(normalized, options)) continue;
+      // Tailscale Serve terminates HTTPS; reject plaintext http://*.ts.net spoofing
+      if (TAILNET_HOST_RE.test(originHostname) && origin.protocol !== 'https:') continue;
+      return true;
     }
   }
 
-  return LOOPBACK_HOSTNAMES.has(origin.hostname.toLowerCase());
+  const allowLoopback = options.allowLoopbackOrigins ?? true;
+  if (!allowLoopback) return false;
+  return LOOPBACK_HOSTNAMES.has(originHostname);
 }
 
 function digest(value: string): Buffer {
@@ -303,6 +406,7 @@ function sendPlain(res: ServerResponse, statusCode: number, body: string): void 
     'Content-Type': 'text/plain; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
     'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
   });
   res.end(body);
 }
@@ -314,22 +418,27 @@ export function sendJson(res: ServerResponse, statusCode: number, payload: unkno
     'Content-Length': Buffer.byteLength(body),
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
   });
   res.end(headOnly ? undefined : body);
 }
 
-async function statFile(filePath: string): Promise<{ size: number } | null> {
+async function statFileContained(rootDir: string, filePath: string): Promise<{ size: number; realFile: string } | 'forbidden' | null> {
   try {
-    const s = await stat(filePath);
-    return s.isFile() ? { size: s.size } : null;
+    const [realRoot, realFile] = await Promise.all([realpath(rootDir), realpath(filePath)]);
+    if (realFile !== realRoot && !realFile.startsWith(realRoot + path.sep)) {
+      return 'forbidden';
+    }
+    const s = await stat(realFile);
+    return s.isFile() ? { size: s.size, realFile } : null;
   } catch {
     return null;
   }
 }
 
 /**
- * Serves a built SPA (dist/) with path-traversal protection, correct MIME types,
- * PWA-safe cache headers and SPA fallback for extensionless routes.
+ * Serves a built SPA (dist/) with path-traversal and symlink containment protection,
+ * correct MIME types, PWA-safe cache headers, browser security headers, and SPA fallback.
  */
 export async function serveStatic(req: IncomingMessage, res: ServerResponse, rootDir: string, pathname: string): Promise<void> {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -344,23 +453,24 @@ export async function serveStatic(req: IncomingMessage, res: ServerResponse, roo
 
   let filePath = resolved.filePath;
   let relPath = resolved.relPath;
-  let info = await statFile(filePath);
+  let info = await statFileContained(rootDir, filePath);
+  if (info === 'forbidden') return sendPlain(res, 403, 'Forbidden');
 
   if (!info && path.extname(filePath) === '') {
     // SPA fallback: client-side route such as /workspace/foo
     filePath = path.join(path.resolve(rootDir), 'index.html');
     relPath = 'index.html';
-    info = await statFile(filePath);
+    info = await statFileContained(rootDir, filePath);
+    if (info === 'forbidden') return sendPlain(res, 403, 'Forbidden');
   }
 
   if (!info) return sendPlain(res, 404, 'Not Found');
 
   res.writeHead(200, {
-    'Content-Type': contentTypeFor(filePath),
+    'Content-Type': contentTypeFor(info.realFile),
     'Content-Length': info.size,
     'Cache-Control': cacheControlFor(relPath),
-    'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'no-referrer',
+    ...BRIDGE_SECURITY_HEADERS,
   });
 
   if (req.method === 'HEAD') {
@@ -368,7 +478,7 @@ export async function serveStatic(req: IncomingMessage, res: ServerResponse, roo
     return;
   }
 
-  const stream = createReadStream(filePath);
+  const stream = createReadStream(info.realFile);
   stream.on('error', () => res.destroy());
   stream.pipe(res);
 }

@@ -155,13 +155,19 @@ export class OpenSerialMcpServer {
                   activePort: this.mux.activePort,
                   baudRate: this.mux.baudRate,
                   status: this.mux.status,
+                  ...(ok
+                    ? {}
+                    : {
+                        error:
+                          'Connection rejected: port must be a valid sim:// scenario or enumerated physical serial device with a valid baud rate (300..4000000).',
+                      }),
                 },
                 null,
                 2
               ),
             },
           ],
-          isError: false,
+          isError: !ok,
         };
       }
 

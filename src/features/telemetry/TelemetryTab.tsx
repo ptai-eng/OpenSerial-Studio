@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { RotateCcw, LayoutGrid, Columns2, Square } from 'lucide-react';
+import { RotateCcw, LayoutGrid, Columns2, Square, Zap, Loader2 } from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
 import { ChartWidget } from '../../components/widgets/ChartWidget';
 import { TextWidget } from '../../components/widgets/TextWidget';
@@ -10,12 +10,18 @@ interface TelemetryTabProps {
   isActive: boolean;
   onClearDashboard: () => void;
   onOpenCodeGen: () => void;
+  canAutoScanBaud?: boolean;
+  isScanningBaud?: boolean;
+  onAutoScanBaud?: () => void;
 }
 
 export const TelemetryTab: React.FC<TelemetryTabProps> = ({
   isActive: _isActive,
   onClearDashboard,
   onOpenCodeGen,
+  canAutoScanBaud = false,
+  isScanningBaud = false,
+  onAutoScanBaud,
 }) => {
   const widgets = useStudioStore((s) => s.widgets);
   const widgetPrefs = useStudioStore((s) => s.widgetPrefs);
@@ -55,6 +61,22 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
           <span className="px-2 py-0.5 rounded text-[0.6875rem] font-mono text-zinc-500 bg-zinc-900 border border-white/5">
             {baudRate} bps
           </span>
+          {canAutoScanBaud && onAutoScanBaud && (
+            <button
+              type="button"
+              disabled={isScanningBaud}
+              onClick={onAutoScanBaud}
+              title="Automatically probe standard baud rates on the connected USB port"
+              className="flex items-center gap-1 px-2 py-0.5 rounded text-[0.6875rem] font-mono font-medium bg-cyan-500/10 hover:bg-cyan-500/20 disabled:opacity-60 text-cyan-300 border border-cyan-500/25 transition-colors"
+            >
+              {isScanningBaud ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Zap className="w-3 h-3" />
+              )}
+              <span>{isScanningBaud ? 'Scanning...' : 'Auto-Scan'}</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -130,7 +152,14 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
         >
           {widgetList.map((widget) => {
             if (widget.type === 'chart') {
-              const currentDisplayType = widgetPrefs[widget.id] || widget.displayType || 'line';
+              const savedPref = Object.prototype.hasOwnProperty.call(widgetPrefs, widget.id)
+                ? widgetPrefs[widget.id]
+                : undefined;
+              const fallbackType =
+                widget.displayType && widget.displayType !== 'text'
+                  ? widget.displayType
+                  : undefined;
+              const currentDisplayType = savedPref || fallbackType || 'line';
               return (
                 <ChartWidget
                   key={widget.id}

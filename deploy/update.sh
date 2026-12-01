@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export PATH="/home/pt/.local/bin:${PATH}"
+export PATH="${HOME}/.local/bin:${PATH}"
 
 cd "${REPO_DIR}"
 echo "[OpenSerial Update] Pulling latest commits..."

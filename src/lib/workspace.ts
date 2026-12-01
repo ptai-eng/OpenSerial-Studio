@@ -122,16 +122,27 @@ export function parseWorkspaceProfile(rawJson: string): WorkspaceProfile | null 
       for (const item of obj.controls) {
         if (!item || typeof item !== 'object') continue;
         const c = item as Record<string, unknown>;
-        const id = typeof c.id === 'string' ? c.id.trim() : '';
+        const rawId = typeof c.id === 'string' ? c.id.trim() : '';
+        let id = '';
+        for (let i = 0; i < rawId.length && id.length < 64; i++) {
+          const code = rawId.charCodeAt(i);
+          if (code >= 0x20 && code !== 0x7f) id += rawId[i];
+        }
         const rawType = c.type;
         const type: ControlConfig['type'] | null =
           rawType === 'button' || rawType === 'slider' || rawType === 'toggle' || rawType === 'numeric'
             ? rawType
             : null;
-        if (!id || !type || seenIds.has(id)) continue;
+        if (!id || !type || seenIds.has(id) || id === '__proto__' || id === 'constructor' || id === 'prototype') continue;
         seenIds.add(id);
 
-        const group = typeof c.group === 'string' && c.group.trim() ? c.group.trim() : 'General';
+        const rawGroup = typeof c.group === 'string' ? c.group.trim() : '';
+        let cleanGroup = '';
+        for (let i = 0; i < rawGroup.length && cleanGroup.length < 64; i++) {
+          const code = rawGroup.charCodeAt(i);
+          if (code >= 0x20 && code !== 0x7f) cleanGroup += rawGroup[i];
+        }
+        const group = cleanGroup || 'General';
         const pinTo: WorkspaceTab[] = [];
         if (Array.isArray(c.pinTo)) {
           for (const tab of c.pinTo) {
@@ -159,6 +170,7 @@ export function parseWorkspaceProfile(rawJson: string): WorkspaceProfile | null 
     const widgetPrefs: Record<string, ChartType> = {};
     if (obj.widgetPrefs && typeof obj.widgetPrefs === 'object' && !Array.isArray(obj.widgetPrefs)) {
       for (const [k, v] of Object.entries(obj.widgetPrefs as Record<string, unknown>)) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
         if (typeof v === 'string' && VALID_CHART_TYPES.has(v as ChartType)) {
           widgetPrefs[k] = v as ChartType;
         }

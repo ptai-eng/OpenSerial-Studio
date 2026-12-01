@@ -19,8 +19,9 @@ Options:
   --ws-host <addr>          HTTP/WebSocket bind host (default: 127.0.0.1)
   --ws-port <port>          HTTP/WebSocket server port (default: 8765)
   --static-dir <dir>        Serve built Web UI (e.g. dist) on the same port
-  --token <secret>          Require auth token on WebSocket upgrades (or OPENSERIAL_BRIDGE_TOKEN env)
-  --allow-origin <origin>   Allow extra browser Origin for WebSocket upgrades (repeatable)
+  --token <secret>          Require auth token on WebSocket upgrades (prefer OPENSERIAL_BRIDGE_TOKEN env)
+  --allow-origin <origin>   Allow extra browser Origin for WebSocket upgrades (repeatable; or OPENSERIAL_ALLOW_ORIGINS)
+  --public-host <host>      Allow extra trusted Host/X-Forwarded-Host behind reverse proxy (repeatable)
   --show-all-ports          Include legacy Linux /dev/ttyS* nodes (or OPENSERIAL_SHOW_ALL_PORTS=1)
   --no-mcp                  Disable stdio MCP server (HTTP/WebSocket bridge only)
   --help, -h                Show this help message
@@ -42,7 +43,15 @@ async function main(): Promise<void> {
   let wsPort = 8765;
   let staticDir: string | null = null;
   let authToken: string | null = process.env.OPENSERIAL_BRIDGE_TOKEN?.trim() || null;
-  const allowedOrigins: string[] = [];
+  let tokenFromCliArg = false;
+  const allowedOrigins: string[] = (process.env.OPENSERIAL_ALLOW_ORIGINS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const publicHosts: string[] = (process.env.OPENSERIAL_PUBLIC_HOSTS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
   let showAllPorts =
     process.env.OPENSERIAL_SHOW_ALL_PORTS === '1' ||
     process.env.OPENSERIAL_SHOW_ALL_PORTS === 'true';
@@ -67,13 +76,22 @@ async function main(): Promise<void> {
       staticDir = path.resolve(args[++i]);
     } else if (arg === '--token' && i + 1 < args.length) {
       authToken = args[++i];
+      tokenFromCliArg = true;
     } else if (arg === '--allow-origin' && i + 1 < args.length) {
       allowedOrigins.push(args[++i]);
+    } else if (arg === '--public-host' && i + 1 < args.length) {
+      publicHosts.push(args[++i]);
     } else if (arg === '--show-all-ports') {
       showAllPorts = true;
     } else if (arg === '--no-mcp') {
       enableMcp = false;
     }
+  }
+
+  if (tokenFromCliArg) {
+    console.error(
+      `[OpenSerial Bridge] WARNING: --token on CLI is visible in process listings. Prefer OPENSERIAL_BRIDGE_TOKEN via a 0600 EnvironmentFile.`,
+    );
   }
 
   console.error(`[OpenSerial Bridge] Starting v${BRIDGE_VERSION} daemon...`);
@@ -83,6 +101,7 @@ async function main(): Promise<void> {
     staticDir,
     authToken,
     allowedOrigins,
+    publicHosts,
     showAllPorts,
   });
 

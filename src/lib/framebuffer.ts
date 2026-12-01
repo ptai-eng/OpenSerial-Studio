@@ -229,6 +229,11 @@ export class StatefulBinaryDemuxer {
 export function extractPixelsFromJson(payload: Record<string, any>): PixelData[] {
   const pixels: PixelData[] = [];
 
+  const clampCoreId = (raw: unknown): number => {
+    const n = typeof raw === 'number' && Number.isFinite(raw) ? Math.floor(raw) : 0;
+    return Math.max(0, Math.min(63, n));
+  };
+
   // Format 1: Single pixel object {"type":"px", "x":10, "y":20, "r":255, "g":128, "b":0, "core":5}
   if (
     typeof payload.x === 'number' &&
@@ -243,7 +248,7 @@ export function extractPixelsFromJson(payload: Record<string, any>): PixelData[]
       r: Math.max(0, Math.min(255, Math.floor(payload.r))),
       g: Math.max(0, Math.min(255, Math.floor(payload.g))),
       b: Math.max(0, Math.min(255, Math.floor(payload.b))),
-      coreId: typeof payload.core === 'number' ? Math.floor(payload.core) : (typeof payload.coreId === 'number' ? Math.floor(payload.coreId) : 0),
+      coreId: clampCoreId(typeof payload.core === 'number' ? payload.core : payload.coreId),
     });
     return pixels;
   }
@@ -258,7 +263,7 @@ export function extractPixelsFromJson(payload: Record<string, any>): PixelData[]
           r: Math.max(0, Math.min(255, Math.floor(px[2]))),
           g: Math.max(0, Math.min(255, Math.floor(px[3]))),
           b: Math.max(0, Math.min(255, Math.floor(px[4]))),
-          coreId: px.length >= 6 ? Math.floor(px[5]) : 0,
+          coreId: px.length >= 6 ? clampCoreId(px[5]) : 0,
         });
       } else if (typeof px === 'object' && px !== null && typeof px.x === 'number' && typeof px.y === 'number') {
         pixels.push({
@@ -267,7 +272,7 @@ export function extractPixelsFromJson(payload: Record<string, any>): PixelData[]
           r: Math.max(0, Math.min(255, Math.floor(px.r ?? 0))),
           g: Math.max(0, Math.min(255, Math.floor(px.g ?? 0))),
           b: Math.max(0, Math.min(255, Math.floor(px.b ?? 0))),
-          coreId: Math.floor(px.core ?? px.coreId ?? 0),
+          coreId: clampCoreId(px.core ?? px.coreId ?? 0),
         });
       }
     }

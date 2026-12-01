@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Terminal, Trash2, Send, Pause, Play, Binary } from 'lucide-react';
-import { parseHexInput, toHexString } from '../../lib/parser.ts';
+import { formatConsoleAsciiText, parseHexInput, toHexString } from '../../lib/parser.ts';
 
 export interface TerminalLogEntry {
   text: string;
@@ -174,7 +174,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
               ? rawBytes
                 ? toHexString(rawBytes)
                 : toHexString(cleanText)
-              : cleanText;
+              : formatConsoleAsciiText(cleanText);
 
             return (
               <div key={i} className="break-all flex items-start gap-1.5 leading-relaxed">

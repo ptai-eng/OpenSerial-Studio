@@ -1,9 +1,30 @@
 import { useState, useCallback, useRef } from 'react';
 
-function escapeCsvCell(val: unknown): string {
+export const MAX_CSV_COLUMNS = 256;
+
+// Leading formula triggers (=, +, -, @) even after whitespace/control chars, or leading tab/CR
+function isCsvFormulaTrigger(str: string): boolean {
+  if (str.length === 0) return false;
+  const first = str.charCodeAt(0);
+  if (first === 0x09 || first === 0x0d) return true;
+  let i = 0;
+  while (i < str.length && str.charCodeAt(i) <= 0x20) i++;
+  if (i >= str.length) return false;
+  const ch = str[i];
+  return ch === '=' || ch === '+' || ch === '-' || ch === '@';
+}
+
+export function escapeCsvCell(val: unknown): string {
   if (val === undefined || val === null) return '';
-  const str = String(val);
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+  // Preserve finite numeric telemetry (including negative values like -37.0) as numbers
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return String(val);
+  }
+  let str = String(val);
+  if (isCsvFormulaTrigger(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
@@ -68,14 +89,23 @@ export function useDataLogger(options?: DataLoggerOptions) {
     const keys = new Set<string>();
     keys.add('_timestamp');
     loggedDataRef.current.forEach((row) => {
-      Object.keys(row).forEach((k) => keys.add(k));
+      for (const k of Object.keys(row)) {
+        if (keys.size >= MAX_CSV_COLUMNS) break;
+        keys.add(k);
+      }
     });
 
     const headers = Array.from(keys);
-    const lines: string[] = [headers.map(escapeCsvCell).join(',')];
+    const lines: string[] = [headers.map((h) => escapeCsvCell(String(h))).join(',')];
 
     loggedDataRef.current.forEach((row) => {
-      lines.push(headers.map((header) => escapeCsvCell(row[header])).join(','));
+      lines.push(
+        headers
+          .map((header) =>
+            escapeCsvCell(Object.prototype.hasOwnProperty.call(row, header) ? row[header] : ''),
+          )
+          .join(','),
+      );
     });
 
     const csv = lines.join('\n') + '\n';
