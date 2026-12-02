@@ -19,6 +19,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { FlasherModalSession } from './WebFlasherModal';
+import type { CodegenPlatform } from '../../lib/codegen';
 import {
   ESP32_S3_APP_OFFSET,
   ESP32_S3_BOOTLOADER_OFFSET,
@@ -34,9 +35,11 @@ import {
   type FirmwareManifest,
   type FirmwareTarget,
   type FirmwareUsbVariant,
+  type SupportedEspChip,
 } from '../../lib/firmwareManifest';
 import {
   fetchFirmwareManifest,
+  flashAutoDetectPrebuilt,
   flashLocalBinaryFile,
   flashPrebuiltTarget,
   type FlashProgress,
@@ -47,7 +50,7 @@ interface WebFlasherPanelProps {
   flasherSession?: FlasherModalSession;
   isFlashing: boolean;
   onFlashingChange: (flashing: boolean) => void;
-  onSwitchToCodeTab?: (platform: 'esp32_rf' | 'shield_arduino') => void;
+  onSwitchToCodeTab?: (platform: CodegenPlatform) => void;
 }
 
 type FlashSourceTab = 'prebuilt' | 'local';
@@ -85,7 +88,8 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
 
   // Flash configuration state
   const [sourceTab, setSourceTab] = useState<FlashSourceTab>('prebuilt');
-  const [family, setFamily] = useState<FirmwareFamily>('rf_lab');
+  const [family, setFamily] = useState<FirmwareFamily>('all_in_one');
+  const [selectedChip, setSelectedChip] = useState<'AUTO' | SupportedEspChip>('AUTO');
   const suggestedVariant = useMemo(
     () => suggestEsp32S3UsbVariant(flasherSession?.usbPortInfo ?? null).variant,
     [flasherSession?.usbPortInfo],
@@ -149,6 +153,11 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
     if (result.status === 'ready') {
       setManifest(result.manifest);
       setManifestReason('');
+      setFamily((prev) =>
+        result.manifest.targets.some((t) => t.family === prev)
+          ? prev
+          : (result.manifest.targets[0]?.family ?? prev),
+      );
     } else {
       setManifest(null);
       setManifestReason(result.reason);
@@ -169,14 +178,43 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
     logEndRef.current?.scrollIntoView({ behavior: 'auto' });
   }, [logs.length]);
 
+  const familyTargets = useMemo(() => {
+    if (!manifest) return [];
+    return manifest.targets.filter((t) => t.family === family);
+  }, [manifest, family]);
+
+  const availableChipsForFamily = useMemo(() => {
+    const seen = new Set<SupportedEspChip>();
+    for (const t of familyTargets) {
+      seen.add(t.chip);
+    }
+    return SUPPORTED_ESP_CHIPS.filter((c) => seen.has(c));
+  }, [familyTargets]);
+
+  const allInOneChipCount = useMemo(() => {
+    if (!manifest) return 0;
+    return new Set(manifest.targets.filter((t) => t.family === 'all_in_one').map((t) => t.chip)).size;
+  }, [manifest]);
+
+  const hasNativeUsbForSelection = useMemo(() => {
+    if (selectedChip === 'AUTO') {
+      return familyTargets.some((t) => t.usbVariant === 'native_usb');
+    }
+    return familyTargets.some(
+      (t) => t.chip === selectedChip && t.usbVariant === 'native_usb',
+    );
+  }, [familyTargets, selectedChip]);
+
   const activeTarget: FirmwareTarget | null = useMemo(() => {
-    if (!manifest) return null;
+    if (!manifest || selectedChip === 'AUTO') return null;
     return (
-      manifest.targets.find((t) => t.family === family && t.usbVariant === usbVariant) ??
-      manifest.targets.find((t) => t.family === family) ??
+      manifest.targets.find(
+        (t) => t.family === family && t.chip === selectedChip && t.usbVariant === usbVariant,
+      ) ??
+      manifest.targets.find((t) => t.family === family && t.chip === selectedChip) ??
       null
     );
-  }, [manifest, family, usbVariant]);
+  }, [manifest, family, selectedChip, usbVariant]);
 
   const localOffsetNum =
     localOffsetHex === '0x0'
@@ -199,9 +237,13 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
     setNeedsUserReconnect(false);
   };
 
+  const canFlashPrebuilt =
+    Boolean(manifest && familyTargets.length > 0) &&
+    (selectedChip === 'AUTO' || Boolean(activeTarget));
+
   const handleFlash = async () => {
     if (!flasherSession || !webSerialSupported || isFlashing) return;
-    if (sourceTab === 'prebuilt' && !activeTarget) return;
+    if (sourceTab === 'prebuilt' && !canFlashPrebuilt) return;
     if (sourceTab === 'local' && (!localFileBytes || !localInspection?.valid)) return;
 
     setLogs([]);
@@ -229,18 +271,32 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
       }
 
       const result =
-        sourceTab === 'prebuilt' && activeTarget
-          ? await flashPrebuiltTarget({
-              target: activeTarget,
-              port: acquired.port,
-              uploadBaud,
-              eraseAll,
-              reopenAfter,
-              releasePortFromFlash: flasherSession.releasePortFromFlash,
-              onProgress: setProgress,
-              onLog: appendLog,
-              signal: controller.signal,
-            })
+        sourceTab === 'prebuilt'
+          ? selectedChip === 'AUTO' && manifest
+            ? await flashAutoDetectPrebuilt({
+                manifest,
+                family,
+                preferredUsbVariant: variantTouched ? usbVariant : 'auto',
+                port: acquired.port,
+                uploadBaud,
+                eraseAll,
+                reopenAfter,
+                releasePortFromFlash: flasherSession.releasePortFromFlash,
+                onProgress: setProgress,
+                onLog: appendLog,
+                signal: controller.signal,
+              })
+            : await flashPrebuiltTarget({
+                target: activeTarget!,
+                port: acquired.port,
+                uploadBaud,
+                eraseAll,
+                reopenAfter,
+                releasePortFromFlash: flasherSession.releasePortFromFlash,
+                onProgress: setProgress,
+                onLog: appendLog,
+                signal: controller.signal,
+              })
           : await flashLocalBinaryFile({
               fileName: localFileName,
               bytes: localFileBytes!,
@@ -257,7 +313,9 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
             });
 
       if (result.ok) {
-        if (result.chipName) setDetectedChipBadge(result.chipName);
+        if (result.resolvedChip || result.chipName) {
+          setDetectedChipBadge(result.resolvedChip ?? result.chipName ?? '');
+        }
         setNeedsUserReconnect(result.needsUserReconnect);
       }
     } finally {
@@ -365,12 +423,26 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
     }
   };
 
+  const selectFamily = useCallback(
+    (nextFamily: FirmwareFamily) => {
+      setFamily(nextFamily);
+      if (
+        selectedChip !== 'AUTO' &&
+        manifest &&
+        !manifest.targets.some((t) => t.family === nextFamily && t.chip === selectedChip)
+      ) {
+        setSelectedChip('AUTO');
+      }
+    },
+    [manifest, selectedChip],
+  );
+
   const canFlash =
     webSerialSupported &&
     Boolean(flasherSession) &&
     !isFlashing &&
     (sourceTab === 'prebuilt'
-      ? Boolean(activeTarget)
+      ? canFlashPrebuilt
       : Boolean(localFileBytes && localInspection?.valid));
 
   const canAbortPreWrite =
@@ -441,7 +513,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              Prebuilt Demos (ESP32-S3)
+              Prebuilt Firmware (All ESP)
             </button>
             <button
               type="button"
@@ -465,55 +537,135 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
               Loading prebuilt reference firmware manifest...
             </div>
-          ) : manifest && activeTarget ? (
+          ) : manifest && familyTargets.length > 0 ? (
             <div className="space-y-4">
               {/* Firmware Family Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  disabled={isFlashing}
-                  onClick={() => setFamily('rf_lab')}
-                  className={`text-left rounded-xl border p-3.5 transition-all ${
-                    family === 'rf_lab'
-                      ? 'border-cyan-400/50 bg-cyan-500/10'
-                      : 'border-white/10 bg-zinc-950/70 hover:border-white/20'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-zinc-100">
-                      ESP32-S3 RF Lab (Tab #2)
-                    </span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-900 border border-white/10 text-cyan-300">
-                      Wi-Fi + BLE + NVS
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[11px] text-zinc-400 leading-relaxed">
-                    2.4 GHz AP Scanner, BLE GATT bench, LAN iperf-mini client & Runtime NVS Wi-Fi.
-                  </p>
-                </button>
+                {allInOneChipCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={isFlashing}
+                    onClick={() => selectFamily('all_in_one')}
+                    className={`sm:col-span-2 text-left rounded-xl border p-3.5 transition-all ${
+                      family === 'all_in_one'
+                        ? 'border-cyan-400/60 bg-cyan-500/10 shadow-[0_0_0_1px_rgba(34,211,238,0.18)]'
+                        : 'border-white/10 bg-zinc-950/70 hover:border-white/20'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-zinc-100">
+                          All-in-One Studio (Recommended — All Tabs)
+                        </span>
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                          Auto-Sync · No Re-Flash
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-900 border border-cyan-500/30 text-cyan-300">
+                        {allInOneChipCount} ESP Chips
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-zinc-400 leading-relaxed">
+                      Unified firmware with runtime <code className="font-mono text-zinc-300">tab_mode</code>{' '}
+                      switching across Telemetry (50 Hz), Wireless &amp; RF, Virtual Shield HAL, and 80x60 Framebuffer.
+                    </p>
+                  </button>
+                )}
 
-                <button
-                  type="button"
-                  disabled={isFlashing}
-                  onClick={() => setFamily('virtual_shield')}
-                  className={`text-left rounded-xl border p-3.5 transition-all ${
-                    family === 'virtual_shield'
-                      ? 'border-cyan-400/50 bg-cyan-500/10'
-                      : 'border-white/10 bg-zinc-950/70 hover:border-white/20'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-zinc-100">
-                      ESP32-S3 Virtual Shield (Tab #3)
-                    </span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-900 border border-white/10 text-emerald-300">
-                      LCD + Servo HAL
-                    </span>
+                {manifest.targets.some((t) => t.family === 'rf_lab') && (
+                  <button
+                    type="button"
+                    disabled={isFlashing}
+                    onClick={() => selectFamily('rf_lab')}
+                    className={`text-left rounded-xl border p-3.5 transition-all ${
+                      family === 'rf_lab'
+                        ? 'border-cyan-400/50 bg-cyan-500/10'
+                        : 'border-white/10 bg-zinc-950/70 hover:border-white/20'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-zinc-100">
+                        ESP32-S3 RF Lab (Tab #2)
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-900 border border-white/10 text-cyan-300">
+                        Wi-Fi + BLE + NVS
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-zinc-400 leading-relaxed">
+                      2.4 GHz AP Scanner, BLE GATT bench, LAN iperf-mini client & Runtime NVS Wi-Fi.
+                    </p>
+                  </button>
+                )}
+
+                {manifest.targets.some((t) => t.family === 'virtual_shield') && (
+                  <button
+                    type="button"
+                    disabled={isFlashing}
+                    onClick={() => selectFamily('virtual_shield')}
+                    className={`text-left rounded-xl border p-3.5 transition-all ${
+                      family === 'virtual_shield'
+                        ? 'border-cyan-400/50 bg-cyan-500/10'
+                        : 'border-white/10 bg-zinc-950/70 hover:border-white/20'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-zinc-100">
+                        ESP32-S3 Virtual Shield (Tab #3)
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-900 border border-white/10 text-emerald-300">
+                        LCD + Servo HAL
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-zinc-400 leading-relaxed">
+                      Closed-loop 16x2 LCD, 7-Segment, RGB LED, Servo & Button HAL simulator firmware.
+                    </p>
+                  </button>
+                )}
+              </div>
+
+              {/* Target Chip Selector (Auto-Detect Default + Manual Inspection Override) */}
+              <div className="rounded-xl border border-white/10 bg-zinc-950/70 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
+                    <Cpu className="w-3.5 h-3.5 text-cyan-400" />
+                    Target ESP Chip
                   </div>
-                  <p className="mt-1 text-[11px] text-zinc-400 leading-relaxed">
-                    Closed-loop 16x2 LCD, 7-Segment, RGB LED, Servo & Button HAL simulator firmware.
-                  </p>
-                </button>
+                  <span className="text-[11px] text-zinc-400">
+                    {selectedChip === 'AUTO'
+                      ? 'Auto-detects connected ROM chip & flashes exact binary offsets'
+                      : `Manual selection: ${selectedChip}`}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Target ESP chip selector">
+                  <button
+                    type="button"
+                    disabled={isFlashing}
+                    onClick={() => setSelectedChip('AUTO')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium border transition-colors ${
+                      selectedChip === 'AUTO'
+                        ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-300'
+                        : 'border-white/10 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    Auto-Detect Chip
+                  </button>
+                  {availableChipsForFamily.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      disabled={isFlashing}
+                      onClick={() => setSelectedChip(chip)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium border transition-colors ${
+                        selectedChip === chip
+                          ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-300'
+                          : 'border-white/10 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* USB Interface Variant Selector + Auto-suggestion */}
@@ -521,10 +673,14 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
                     <Usb className="w-3.5 h-3.5 text-cyan-400" />
-                    USB Port Mode (Reference Demo: {activeTarget.chip})
+                    USB Port Mode ({selectedChip === 'AUTO' ? 'Auto-Detect' : selectedChip})
                   </div>
                   <p className="text-[11px] text-zinc-400">
-                    {flasherSession?.usbPortInfo?.usbVendorId === 0x303a ? (
+                    {!hasNativeUsbForSelection ? (
+                      <span>
+                        Selected chip uses external USB-UART bridge (RX/TX) — UART Bridge mode is active.
+                      </span>
+                    ) : flasherSession?.usbPortInfo?.usbVendorId === 0x303a ? (
                       <span className="text-cyan-300">
                         Auto-detected Espressif Native USB (VID 0x303A) — Native USB CDC recommended.
                       </span>
@@ -553,7 +709,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                       setUsbVariant('uart');
                     }}
                     className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
-                      usbVariant === 'uart'
+                      usbVariant === 'uart' || !hasNativeUsbForSelection
                         ? 'bg-zinc-800 text-cyan-300 border border-cyan-500/30'
                         : 'text-zinc-400 hover:text-zinc-200'
                     }`}
@@ -562,13 +718,13 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                   </button>
                   <button
                     type="button"
-                    disabled={isFlashing}
+                    disabled={isFlashing || !hasNativeUsbForSelection}
                     onClick={() => {
                       setVariantTouched(true);
                       setUsbVariant('native_usb');
                     }}
-                    className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
-                      usbVariant === 'native_usb'
+                    className={`px-3 py-1.5 rounded-md font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                      usbVariant === 'native_usb' && hasNativeUsbForSelection
                         ? 'bg-zinc-800 text-cyan-300 border border-cyan-500/30'
                         : 'text-zinc-400 hover:text-zinc-200'
                     }`}
@@ -579,51 +735,84 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               </div>
 
               {/* Verified Build Specs & Multi-Part Offset Table */}
-              <div className="rounded-xl border border-white/10 bg-zinc-950/60 p-3 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
-                  <span className="flex items-center gap-1.5 text-zinc-300 font-medium">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                    SHA-256 Verified Multi-Part Flash (Preserves NVS at{' '}
-                    <code className="font-mono text-zinc-200">0x9000</code>)
-                  </span>
-                  <span className="font-mono text-zinc-400">
-                    v{activeTarget.version} · {activeTarget.chip} · {activeTarget.flashMode.toUpperCase()} ·{' '}
-                    {activeTarget.flashSize} · {activeTarget.partitionScheme}
-                  </span>
-                </div>
+              {activeTarget ? (
+                <div className="rounded-xl border border-white/10 bg-zinc-950/60 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+                    <span className="flex items-center gap-1.5 text-zinc-300 font-medium">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      {activeTarget.chip === 'ESP8266'
+                        ? 'SHA-256 Verified Single-Image Flash (0x0)'
+                        : 'SHA-256 Verified Multi-Part Flash (Preserves NVS at 0x9000)'}
+                    </span>
+                    <span className="font-mono text-zinc-400">
+                      v{activeTarget.version} · {activeTarget.chip} · {activeTarget.flashMode.toUpperCase()} ·{' '}
+                      {activeTarget.flashSize} · {activeTarget.partitionScheme}
+                    </span>
+                  </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] font-mono">
-                  {activeTarget.parts.map((part) => {
-                    const name = part.url.split('/').pop() ?? part.url;
-                    return (
-                      <div
-                        key={part.url}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-zinc-900/70 border border-white/5 px-2.5 py-1.5"
-                      >
-                        <div className="min-w-0 truncate">
-                          <span className="text-cyan-300 font-semibold">
-                            0x{part.offset.toString(16)}
-                          </span>{' '}
-                          <span className="text-zinc-300 truncate" title={name}>
-                            {name}
-                          </span>
+                  {activeTarget.caps && activeTarget.caps.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                      <span className="text-zinc-500">Capabilities:</span>
+                      {activeTarget.caps.map((cap) => (
+                        <span
+                          key={cap}
+                          className="rounded bg-cyan-500/10 border border-cyan-500/25 px-1.5 py-0.5 text-cyan-300"
+                        >
+                          {cap}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] font-mono">
+                    {activeTarget.parts.map((part) => {
+                      const name = part.url.split('/').pop() ?? part.url;
+                      return (
+                        <div
+                          key={part.url}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-zinc-900/70 border border-white/5 px-2.5 py-1.5"
+                        >
+                          <div className="min-w-0 truncate">
+                            <span className="text-cyan-300 font-semibold">
+                              0x{part.offset.toString(16)}
+                            </span>{' '}
+                            <span className="text-zinc-300 truncate" title={name}>
+                              {name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0 text-zinc-400">
+                            <span>{formatByteSize(part.size)}</span>
+                            <a
+                              href={part.url}
+                              download={name}
+                              title={`Download ${name}`}
+                              className="text-zinc-400 hover:text-cyan-300 transition-colors"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </a>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0 text-zinc-400">
-                          <span>{formatByteSize(part.size)}</span>
-                          <a
-                            href={part.url}
-                            download={name}
-                            title={`Download ${name}`}
-                            className="text-zinc-400 hover:text-cyan-300 transition-colors"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                          </a>
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3 space-y-2 text-[11px] text-zinc-300">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-medium text-cyan-200">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      1-Click ROM Auto-Detect + SHA-256 Verification
+                    </span>
+                    <span className="font-mono text-zinc-400">
+                      {availableChipsForFamily.length} chip{availableChipsForFamily.length === 1 ? '' : 's'} ready
+                    </span>
+                  </div>
+                  <p className="text-zinc-400 leading-relaxed">
+                    Clicking <strong className="text-zinc-200">Flash Firmware</strong> reads the exact chip ID over Web Serial and downloads the verified segments for{' '}
+                    <span className="font-mono text-zinc-300">{availableChipsForFamily.join(' · ')}</span>. Click any chip pill above to inspect or download its raw <code className="font-mono">.bin</code> files.
+                  </p>
+                </div>
+              )}
             </div>
           ) : (
             <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-4 space-y-2.5 text-xs">
@@ -652,7 +841,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                 {onSwitchToCodeTab && (
                   <button
                     type="button"
-                    onClick={() => onSwitchToCodeTab('esp32_rf')}
+                    onClick={() => onSwitchToCodeTab('esp32_all')}
                     className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-zinc-300 font-medium text-[11px] hover:text-white inline-flex items-center gap-1.5"
                   >
                     <FileCode2 className="w-3.5 h-3.5 text-cyan-400" />
@@ -952,8 +1141,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               <p className="text-[11px] text-zinc-400">
                 Writes Wi-Fi STA credentials to NVS (<code className="font-mono">0x9000</code>, key{' '}
                 <code className="font-mono">os_wifi</code>) over local USB Web Serial for OpenSerial
-                ESP32 RF / Virtual Shield firmware. Redacted in Console &amp; HEX logs; blocked over
-                Bridge WebSocket.
+                All-in-One / RF firmware. Redacted in Console &amp; HEX logs; blocked over Bridge WebSocket.
               </p>
             </div>
           </div>

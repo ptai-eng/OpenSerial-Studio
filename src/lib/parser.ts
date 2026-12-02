@@ -583,6 +583,10 @@ export function parseSerialPayloadDetailed(rawText: string, timestamp = Date.now
         if (rawVsIn !== null && typeof rawVsIn === 'object' && !Array.isArray(rawVsIn)) {
           return null;
         }
+        const rawOsStudio = parsedObj.os_studio;
+        if (rawOsStudio !== null && typeof rawOsStudio === 'object' && !Array.isArray(rawOsStudio)) {
+          return null;
+        }
         const values: Record<string, number | string | boolean> = {};
         const units: Record<string, string> = {};
         flattenJsonPayload(parsed as Record<string, unknown>, '', 0, values, units);

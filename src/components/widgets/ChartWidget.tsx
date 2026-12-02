@@ -271,7 +271,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
             </span>
             <span className="text-zinc-600 hidden sm:inline">|</span>
             <span className="hidden sm:inline text-zinc-500">
-              N={metrics.fftSize} (Î”f={metrics.freqResolutionHz.toFixed(2)}Hz)
+              N={metrics.fftSize} ({'\u0394'}f={metrics.freqResolutionHz.toFixed(2)}Hz)
             </span>
           </div>
 
@@ -434,9 +434,9 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
           className="truncate"
           title={`Effective Sample Rate (Nyquist: ${metrics.nyquistHz} Hz)${
             metrics.hasHardwareTiming
-              ? ' â€” âš¡ Synchronized with MCU hardware microsecond timer (zero USB latency jitter)'
+              ? ' - Synchronized with MCU hardware microsecond timer (zero USB latency jitter)'
               : metrics.isJitterHigh
-                ? ` â€” âš ï¸ High Inter-Sample Jitter: ${metrics.jitterPercent}% (Ïƒ=${metrics.jitterMs}ms)`
+                ? ` - High Inter-Sample Jitter: ${metrics.jitterPercent}% (σ=${metrics.jitterMs}ms)`
                 : ''
           }`}
         >
@@ -454,9 +454,9 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
           ) : metrics.isJitterHigh ? (
             <span
               className="text-[0.625rem] text-amber-400 font-mono ml-0.5"
-              title={`Uneven packet intervals detected: jitter ${metrics.jitterPercent}% (Ïƒ=${metrics.jitterMs}ms)`}
+              title={`Uneven packet intervals detected: jitter ${metrics.jitterPercent}% (\u03C3=${metrics.jitterMs}ms)`}
             >
-              âš ï¸
+              {'⚠'}
             </span>
           ) : null}
         </div>
@@ -483,7 +483,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
           {metrics.sineFit && (
             <div
               className="hidden sm:block truncate text-right text-zinc-400"
-              title={`IEEE-1057 Sine Fit: Amplitude=${metrics.sineFit.amplitude}, Phase=${metrics.sineFit.phaseDeg}Â°, Offset=${metrics.sineFit.offset}, RMSE=${metrics.sineFit.rmse}`}
+              title={`IEEE-1057 Sine Fit: Amplitude=${metrics.sineFit.amplitude}, Phase=${metrics.sineFit.phaseDeg}\u00B0, Offset=${metrics.sineFit.offset}, RMSE=${metrics.sineFit.rmse}`}
             >
               FIT <span className="text-zinc-200">A={metrics.sineFit.amplitude}</span>
             </div>

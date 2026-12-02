@@ -550,8 +550,11 @@ describe('v3.7 real firmware manifest, caching headers, and PWA exclusions', () 
     const parsed = parseFirmwareManifest(raw);
     assert.ok(parsed, 'Real manifest.json must parse cleanly');
 
-    const ids = parsed.targets.map((target) => target.id).sort();
-    assert.deepEqual(ids, [
+    const legacyIds = parsed.targets
+      .filter((t) => t.family === 'rf_lab' || t.family === 'virtual_shield')
+      .map((target) => target.id)
+      .sort();
+    assert.deepEqual(legacyIds, [
       'esp32s3-rf-lab-native-usb',
       'esp32s3-rf-lab-uart',
       'esp32s3-virtual-shield-native-usb',
@@ -566,12 +569,14 @@ describe('v3.7 real firmware manifest, caching headers, and PWA exclusions', () 
     ];
 
     for (const target of parsed.targets) {
-      assert.equal(target.chip, 'ESP32-S3');
-      assert.equal(target.parts.length, 4);
-      assert.deepEqual(
-        target.parts.map((part) => part.offset),
-        expectedOffsets,
-      );
+      if (target.family === 'rf_lab' || target.family === 'virtual_shield') {
+        assert.equal(target.chip, 'ESP32-S3');
+        assert.equal(target.parts.length, 4);
+        assert.deepEqual(
+          target.parts.map((part) => part.offset),
+          expectedOffsets,
+        );
+      }
 
       for (const part of target.parts) {
         assert.ok(part.url.startsWith('/firmware/'), `Unexpected part URL: ${part.url}`);
@@ -583,8 +588,13 @@ describe('v3.7 real firmware manifest, caching headers, and PWA exclusions', () 
         const shaResult = await verifyFirmwarePartSha256(bytes, part.sha256);
         assert.equal(shaResult.valid, true, `SHA-256 mismatch for ${part.url}`);
 
-        if (part.offset === ESP32_S3_APP_OFFSET) {
-          const inspection = inspectLocalFirmwareBinary(bytes, path.basename(binPath), ESP32_S3_APP_OFFSET);
+        if (part.offset === ESP32_S3_APP_OFFSET || (target.chip === 'ESP8266' && part.offset === 0)) {
+          const inspection = inspectLocalFirmwareBinary(
+            bytes,
+            path.basename(binPath),
+            part.offset,
+            target.chip,
+          );
           assert.equal(inspection.valid, true, `App binary inspection error: ${inspection.error ?? ''}`);
           assert.equal(inspection.hasMagicByte, true);
         }

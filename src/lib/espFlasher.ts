@@ -3,11 +3,15 @@ import {
   ESP32_S3_VID,
   inspectLocalFirmwareBinary,
   isExpectedEsp32Chip,
+  resolvePrebuiltTargetForChip,
   validateFirmwareManifest,
   verifyFirmwarePartSha256,
   type ExpectedChipGuard,
+  type FirmwareFamily,
   type FirmwareManifest,
   type FirmwareTarget,
+  type FirmwareUsbVariant,
+  type SupportedEspChip,
 } from './firmwareManifest.ts';
 
 export type FlashPhase =
@@ -48,6 +52,8 @@ export interface FlashExecutionResult {
   ok: boolean;
   aborted?: boolean;
   chipName?: string;
+  resolvedChip?: SupportedEspChip;
+  resolvedTargetId?: string;
   reconnected: boolean;
   needsUserReconnect: boolean;
   error?: string;
@@ -159,6 +165,21 @@ export interface WebSerialPortLike {
 
 export interface FlashPrebuiltOptions {
   target: FirmwareTarget;
+  port: WebSerialPortLike;
+  uploadBaud?: number;
+  eraseAll: boolean;
+  reopenAfter: boolean;
+  releasePortFromFlash: (options?: FlashPortReleaseOptions) => Promise<FlashPortReleaseResult>;
+  onProgress: (progress: FlashProgress) => void;
+  onLog: (line: string) => void;
+  signal?: AbortSignal;
+  loadEsptool?: EsptoolModuleFactory;
+}
+
+export interface FlashAutoDetectOptions {
+  manifest: FirmwareManifest;
+  family: FirmwareFamily;
+  preferredUsbVariant?: FirmwareUsbVariant | 'auto';
   port: WebSerialPortLike;
   uploadBaud?: number;
   eraseAll: boolean;
@@ -541,7 +562,12 @@ function createTerminalAdapter(onLog: (line: string) => void): {
 const defaultLoadEsptool: EsptoolModuleFactory = () => import('esptool-js');
 
 async function runEsptoolFlashCore(params: {
-  parts: PreparedPart[];
+  parts?: PreparedPart[];
+  resolvePartsAfterDetect?: (detectedChip: string) => Promise<{
+    parts: PreparedPart[];
+    target?: FirmwareTarget;
+    resolvedChip?: SupportedEspChip;
+  }>;
   expectedChip?: ExpectedChipGuard;
   port: WebSerialPortLike;
   uploadBaud?: number;
@@ -554,7 +580,6 @@ async function runEsptoolFlashCore(params: {
   loadEsptool?: EsptoolModuleFactory;
 }): Promise<FlashExecutionResult> {
   const {
-    parts,
     expectedChip = 'ANY',
     port,
     uploadBaud = 921600,
@@ -567,17 +592,8 @@ async function runEsptoolFlashCore(params: {
     loadEsptool = defaultLoadEsptool,
   } = params;
 
-  const totalParts = parts.length;
-  const totalBytesAllParts = Math.max(
-    1,
-    parts.reduce((acc, p) => acc + p.data.byteLength, 0),
-  );
-  const cumulativeOffsets: number[] = [];
-  let runningTotal = 0;
-  for (const p of parts) {
-    cumulativeOffsets.push(runningTotal);
-    runningTotal += p.data.byteLength;
-  }
+  let activeParts = params.parts ?? [];
+  let totalParts = Math.max(1, activeParts.length);
 
   const rawInfo = typeof port.getInfo === 'function' ? port.getInfo() : undefined;
   const isNativeUsb = rawInfo?.usbVendorId === ESP32_S3_VID;
@@ -604,10 +620,15 @@ async function runEsptoolFlashCore(params: {
       overallPct: 5,
       partIndex: 0,
       partCount: totalParts,
-      partLabel: expectedChip === 'ANY' ? 'ESP ROM' : `${expectedChip} ROM`,
+      partLabel:
+        expectedChip === 'ANY'
+          ? params.resolvePartsAfterDetect
+            ? 'Auto-Detect ESP ROM'
+            : 'ESP ROM'
+          : `${expectedChip} ROM`,
       message:
         expectedChip === 'ANY'
-          ? 'Loading Web Flasher engine & syncing ESP ROM bootloader...'
+          ? 'Loading Web Flasher engine & auto-detecting ESP chip...'
           : `Loading Web Flasher engine & syncing ${expectedChip} ROM bootloader...`,
     });
 
@@ -656,6 +677,32 @@ async function runEsptoolFlashCore(params: {
       );
     }
 
+    let resolvedChip: SupportedEspChip | undefined;
+    let resolvedTargetId: string | undefined;
+    if (params.resolvePartsAfterDetect) {
+      const resolved = await params.resolvePartsAfterDetect(detectedChip);
+      activeParts = resolved.parts;
+      resolvedChip = resolved.resolvedChip;
+      resolvedTargetId = resolved.target?.id;
+      totalParts = Math.max(1, activeParts.length);
+      throwIfAborted(signal);
+    }
+
+    if (activeParts.length === 0) {
+      throw new Error('No firmware segments prepared to flash.');
+    }
+
+    const totalBytesAllParts = Math.max(
+      1,
+      activeParts.reduce((acc, p) => acc + p.data.byteLength, 0),
+    );
+    const cumulativeOffsets: number[] = [];
+    let runningTotal = 0;
+    for (const p of activeParts) {
+      cumulativeOffsets.push(runningTotal);
+      runningTotal += p.data.byteLength;
+    }
+
     if (eraseAll) {
       throwIfAborted(signal);
       onProgress({
@@ -679,12 +726,12 @@ async function runEsptoolFlashCore(params: {
       overallPct: 12,
       partIndex: 1,
       partCount: totalParts,
-      partLabel: parts[0].label,
+      partLabel: activeParts[0].label,
       message: `Writing ${totalParts} image segment${totalParts > 1 ? 's' : ''} to flash...`,
     });
 
     await loader.writeFlash({
-      fileArray: parts.map((p) => ({
+      fileArray: activeParts.map((p) => ({
         data: p.data,
         address: p.offset,
       })),
@@ -695,7 +742,7 @@ async function runEsptoolFlashCore(params: {
       eraseAll: false,
       compress: true,
       reportProgress: (fileIndex, written, total) => {
-        const part = parts[fileIndex];
+        const part = activeParts[fileIndex];
         const partBase = cumulativeOffsets[fileIndex] ?? 0;
         const partSpan = part?.data.byteLength ?? total;
         const ratio = total > 0 ? Math.min(1, written / total) : 1;
@@ -775,6 +822,8 @@ async function runEsptoolFlashCore(params: {
     return {
       ok: true,
       chipName: detectedChip,
+      resolvedChip,
+      resolvedTargetId,
       reconnected,
       needsUserReconnect,
     };
@@ -856,7 +905,7 @@ export async function flashPrebuiltTarget(
   try {
     throwIfAborted(signal);
     const parts = await preparePrebuiltParts(target, onProgress, onLog, signal);
-    return await runEsptoolFlashCore({
+    const result = await runEsptoolFlashCore({
       parts,
       expectedChip: target.chip,
       port,
@@ -869,6 +918,7 @@ export async function flashPrebuiltTarget(
       signal,
       loadEsptool,
     });
+    return result.ok ? { ...result, resolvedChip: target.chip, resolvedTargetId: target.id } : result;
   } catch (err) {
     if (signal?.aborted || isAbortError(err)) {
       const abortMessage = 'Flash cancelled before writing to flash.';
@@ -909,6 +959,69 @@ export async function flashPrebuiltTarget(
       error: message,
     };
   }
+}
+
+export async function flashAutoDetectPrebuilt(
+  options: FlashAutoDetectOptions,
+): Promise<FlashExecutionResult> {
+  const {
+    manifest,
+    family,
+    preferredUsbVariant = 'auto',
+    port,
+    uploadBaud,
+    eraseAll,
+    reopenAfter,
+    releasePortFromFlash,
+    onProgress,
+    onLog,
+    signal,
+    loadEsptool,
+  } = options;
+
+  const rawInfo = typeof port.getInfo === 'function' ? port.getInfo() : undefined;
+  const effectivePreferredUsb: FirmwareUsbVariant =
+    preferredUsbVariant === 'auto'
+      ? rawInfo?.usbVendorId === ESP32_S3_VID
+        ? 'native_usb'
+        : 'uart'
+      : preferredUsbVariant;
+
+  return await runEsptoolFlashCore({
+    expectedChip: 'ANY',
+    port,
+    uploadBaud,
+    eraseAll,
+    reopenAfter,
+    releasePortFromFlash,
+    onProgress,
+    onLog,
+    signal,
+    loadEsptool,
+    resolvePartsAfterDetect: async (detectedChip) => {
+      const match = resolvePrebuiltTargetForChip(
+        manifest,
+        family,
+        detectedChip,
+        effectivePreferredUsb,
+      );
+      if (!match.ok || !match.target) {
+        throw new Error(
+          match.error ||
+            `No prebuilt firmware matched detected chip "${detectedChip || 'unknown'}".`,
+        );
+      }
+      onLog(
+        `[auto-detect] Matched ${match.detectedChip} -> "${match.target.id}" (${match.target.usbVariant}${match.usedFallbackUsbVariant ? ', UART fallback' : ''})`,
+      );
+      const parts = await preparePrebuiltParts(match.target, onProgress, onLog, signal);
+      return {
+        parts,
+        target: match.target,
+        resolvedChip: match.detectedChip ?? undefined,
+      };
+    },
+  });
 }
 
 export async function flashLocalBinaryFile(

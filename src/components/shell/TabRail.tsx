@@ -9,9 +9,11 @@ import {
   SlidersHorizontal,
   PanelRightClose,
   PanelRight,
+  RefreshCw,
 } from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
 import { WORKSPACE_TAB_LABELS, WORKSPACE_TAB_ORDER, type WorkspaceTab } from '../../lib/workspace';
+import { isTabSupportedByCaps, type StudioModeOverride } from '../../lib/studioSync';
 import { cn } from '../../lib/utils';
 
 interface TabItem {
@@ -37,7 +39,23 @@ const TABS: TabItem[] = WORKSPACE_TAB_ORDER.map((id, idx) => ({
   icon: TAB_ICONS[id],
 }));
 
-export const TabRail: React.FC = () => {
+const NEXT_OVERRIDE: Record<StudioModeOverride, StudioModeOverride> = {
+  auto: 'all',
+  all: 'off',
+  off: 'auto',
+};
+
+const OVERRIDE_LABEL: Record<StudioModeOverride, string> = {
+  auto: 'Auto',
+  all: 'All',
+  off: 'Off',
+};
+
+interface TabRailProps {
+  onProbeStudio?: () => void;
+}
+
+export const TabRail: React.FC<TabRailProps> = ({ onProbeStudio }) => {
   const activeTab = useStudioStore((s) => s.activeTab);
   const setActiveTab = useStudioStore((s) => s.setActiveTab);
   const unreadLogsCount = useStudioStore((s) => s.unreadLogsCount);
@@ -46,6 +64,10 @@ export const TabRail: React.FC = () => {
   const hasNewShield = useStudioStore((s) => s.hasNewShield);
   const inspectorOpen = useStudioStore((s) => s.inspectorOpen);
   const toggleInspector = useStudioStore((s) => s.toggleInspector);
+  const status = useStudioStore((s) => s.status);
+  const studioDevice = useStudioStore((s) => s.studioDevice);
+  const studioModeOverride = useStudioStore((s) => s.studioModeOverride);
+  const setStudioModeOverride = useStudioStore((s) => s.setStudioModeOverride);
 
   return (
     <div className="h-11 border-b border-white/[0.08] bg-[#09090b] px-4 flex items-center justify-between select-none overflow-x-auto scrollbar-none">
@@ -53,6 +75,8 @@ export const TabRail: React.FC = () => {
         {TABS.map((tab) => {
           const isActive = activeTab === tab.id;
           const Icon = tab.icon;
+          const supportInfo = studioDevice ? isTabSupportedByCaps(tab.id, studioDevice.caps) : null;
+          const isUnsupported = Boolean(supportInfo && !supportInfo.supported);
 
           return (
             <button
@@ -61,13 +85,19 @@ export const TabRail: React.FC = () => {
               role="tab"
               aria-selected={isActive}
               type="button"
-              title={`${tab.index} · ${tab.label}`}
+              title={
+                isUnsupported && supportInfo?.reason
+                  ? `${tab.index} · ${tab.label} — ${supportInfo.reason}`
+                  : `${tab.index} · ${tab.label}`
+              }
               onClick={() => setActiveTab(tab.id)}
               className={cn(
                 'relative flex items-center gap-2 px-2.5 lg:px-3 py-1.5 rounded-lg text-xs font-medium transition-colors outline-none focus-visible:ring-1 focus-visible:ring-cyan-400',
                 isActive
                   ? 'text-zinc-100 font-semibold'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
+                  : isUnsupported
+                    ? 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900/40'
+                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
               )}
             >
               {isActive && (
@@ -107,8 +137,52 @@ export const TabRail: React.FC = () => {
         })}
       </div>
 
-      {activeTab !== 'controls' && (
-        <div className="flex items-center gap-2 pl-4">
+      <div className="flex items-center gap-2 pl-4 shrink-0">
+        {status === 'connected' && studioDevice && (
+          <button
+            type="button"
+            data-testid="studio-autosync-pill"
+            onClick={() => setStudioModeOverride(NEXT_OVERRIDE[studioModeOverride])}
+            title={`All-in-One Auto-Sync (${studioDevice.board}, MCU mode: ${studioDevice.mode}). Click to cycle Auto -> All -> Off.`}
+            className={cn(
+              'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono border transition-colors whitespace-nowrap',
+              studioModeOverride === 'auto'
+                ? 'bg-cyan-500/10 text-cyan-200 border-cyan-500/30 hover:bg-cyan-500/20'
+                : studioModeOverride === 'all'
+                  ? 'bg-amber-500/10 text-amber-200 border-amber-500/30 hover:bg-amber-500/20'
+                  : 'bg-zinc-900 text-zinc-400 border-white/10 hover:text-zinc-200',
+            )}
+          >
+            <span
+              className={cn(
+                'w-1.5 h-1.5 rounded-full shrink-0',
+                studioModeOverride === 'auto'
+                  ? 'bg-cyan-400'
+                  : studioModeOverride === 'all'
+                    ? 'bg-amber-400'
+                    : 'bg-zinc-500',
+              )}
+            />
+            <span className="max-w-[8rem] truncate">{studioDevice.board}</span>
+            <span className="text-zinc-500">·</span>
+            <span>{OVERRIDE_LABEL[studioModeOverride]}</span>
+          </button>
+        )}
+
+        {status === 'connected' && !studioDevice && onProbeStudio && (
+          <button
+            type="button"
+            data-testid="studio-probe-btn"
+            onClick={onProbeStudio}
+            title="Send one studio_hello probe to check if connected firmware supports All-in-One Auto-Sync"
+            className="flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 bg-zinc-900/60 hover:bg-zinc-800/80 border border-white/10 transition-colors whitespace-nowrap"
+          >
+            <RefreshCw className="w-3 h-3 text-cyan-400" />
+            <span className="hidden md:inline">Sync</span>
+          </button>
+        )}
+
+        {activeTab !== 'controls' && (
           <button
             type="button"
             onClick={toggleInspector}
@@ -130,8 +204,8 @@ export const TabRail: React.FC = () => {
               ]
             </kbd>
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };

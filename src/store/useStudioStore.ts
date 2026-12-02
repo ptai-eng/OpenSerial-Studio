@@ -12,6 +12,11 @@ import {
 } from '../lib/workspace';
 import type { ConnectionStatus } from '../hooks/useWebSerial';
 import type { WidgetConfig, SerialProtocol } from '../lib/parser';
+import {
+  resolveStudioDeviceOnStatus,
+  type StudioDeviceState,
+  type StudioModeOverride,
+} from '../lib/studioSync';
 import type { TerminalLogEntry } from '../components/widgets/TerminalLog';
 
 export type SourceMode = 'usb' | 'bridge';
@@ -119,6 +124,8 @@ export interface StudioState {
   // Modals & UI State
   isCodeGenOpen: boolean;
   isSettingsOpen: boolean;
+  studioDevice: StudioDeviceState | null;
+  studioModeOverride: StudioModeOverride;
 
   // Actions
   setActiveTab: (tab: WorkspaceTab) => void;
@@ -137,6 +144,8 @@ export interface StudioState {
   setBridgeStatus: (status: any) => void;
   setUsbDeviceLabel: (label: string | null) => void;
   setActiveProtocol: (proto: SerialProtocol | null) => void;
+  setStudioDevice: (device: StudioDeviceState | null) => void;
+  setStudioModeOverride: (mode: StudioModeOverride) => void;
   setWidgets: (updater: (prev: Map<string, WidgetConfig>) => Map<string, WidgetConfig>) => void;
   setWidgetPref: (id: string, type: ChartType) => void;
   setControls: (controls: ControlConfig[]) => void;
@@ -189,6 +198,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   isCodeGenOpen: false,
   isSettingsOpen: false,
+  studioDevice: null,
+  studioModeOverride: 'auto',
 
   setActiveTab: (tab) => {
     set((s) => ({
@@ -255,7 +266,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     saveBridgeConfigToStorage({ bridgeWsUrl: cleanUrl, bridgeToken: cleanToken });
   },
 
-  setStatus: (status) => set({ status }),
+  setStatus: (status) =>
+    set((s) => ({
+      status,
+      studioDevice: resolveStudioDeviceOnStatus(status, s.studioDevice),
+    })),
 
   setError: (error) => set({ error }),
 
@@ -264,6 +279,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setUsbDeviceLabel: (usbDeviceLabel) => set({ usbDeviceLabel }),
 
   setActiveProtocol: (activeProtocol) => set({ activeProtocol }),
+
+  setStudioDevice: (studioDevice) => set({ studioDevice }),
+
+  setStudioModeOverride: (studioModeOverride) => set({ studioModeOverride }),
 
   setWidgets: (updater) => {
     set((s) => ({ widgets: updater(s.widgets) }));

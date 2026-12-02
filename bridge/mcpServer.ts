@@ -5,6 +5,11 @@ import {
   generateArduinoPlotterCode,
   generateSTM32Code,
   generateMicroPythonCode,
+  generateEsp32AllInOneCode,
+  generateEsp8266AllInOneCode,
+  generateArduinoAvrAllInOneCode,
+  generateStm32AllInOneCode,
+  generateMicroPythonAllInOneCode,
   type CodegenPlatform,
   type ControlSpec,
 } from '../src/lib/codegen/index.ts';
@@ -92,7 +97,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       properties: {
         platform: {
           type: 'string',
-          enum: ['arduino', 'plotter', 'stm32', 'micropython'],
+          enum: ['esp32_all', 'esp8266_all', 'avr_all', 'stm32_all', 'micropython_all', 'arduino', 'plotter', 'stm32', 'micropython'],
           description: 'Target firmware platform',
         },
         channels: {
@@ -242,7 +247,17 @@ export class OpenSerialMcpServer {
             ];
 
         let code = '';
-        if (platform === 'arduino') {
+        if (platform === 'esp32_all') {
+          code = generateEsp32AllInOneCode();
+        } else if (platform === 'esp8266_all') {
+          code = generateEsp8266AllInOneCode();
+        } else if (platform === 'avr_all') {
+          code = generateArduinoAvrAllInOneCode();
+        } else if (platform === 'stm32_all') {
+          code = generateStm32AllInOneCode();
+        } else if (platform === 'micropython_all') {
+          code = generateMicroPythonAllInOneCode();
+        } else if (platform === 'arduino') {
           code = generateArduinoCode(channels, controls);
         } else if (platform === 'plotter') {
           code = generateArduinoPlotterCode(channels, controls);

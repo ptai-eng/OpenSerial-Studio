@@ -1,4 +1,5 @@
 import { hasForbiddenKeysDeep, sanitizeRfString } from './rf.ts';
+import type { StudioCapability } from './studioSync.ts';
 
 export const ESP32_IMAGE_MAGIC_BYTE = 0xe9;
 export const ESP32_S3_VID = 0x303a;
@@ -9,7 +10,7 @@ export const ESP32_S3_BOOT_APP0_OFFSET = 0xe000;
 export const ESP32_S3_APP_OFFSET = 0x10000;
 
 export const MAX_FIRMWARE_BINARY_BYTES = 16 * 1024 * 1024;
-export const MAX_FIRMWARE_MANIFEST_TARGETS = 32;
+export const MAX_FIRMWARE_MANIFEST_TARGETS = 64;
 export const MAX_FIRMWARE_PARTS_PER_TARGET = 8;
 
 const SAFE_PART_URL_REGEX = /^\/firmware\/[a-zA-Z0-9._-]+$/;
@@ -47,7 +48,7 @@ const ESP_CHIP_MATCHERS: Record<ExpectedChipGuard, RegExp> = {
 
 const textEncoder = new TextEncoder();
 
-export type FirmwareFamily = 'rf_lab' | 'virtual_shield';
+export type FirmwareFamily = 'all_in_one' | 'rf_lab' | 'virtual_shield';
 export type FirmwareUsbVariant = 'uart' | 'native_usb';
 
 export interface FirmwarePart {
@@ -69,6 +70,7 @@ export interface FirmwareTarget {
   flashSize: string;
   partitionScheme: string;
   psram: 'disabled' | 'enabled' | 'qspi' | 'opi';
+  caps?: StudioCapability[];
   parts: FirmwarePart[];
 }
 
@@ -195,7 +197,7 @@ export function validateFirmwareManifest(input: string | unknown): ManifestParse
     seenTargetIds.add(id);
 
     const family = rawTarget.family;
-    if (family !== 'rf_lab' && family !== 'virtual_shield') {
+    if (family !== 'all_in_one' && family !== 'rf_lab' && family !== 'virtual_shield') {
       return { ok: false, error: `Target "${id}" has unsupported family.` };
     }
 
@@ -294,6 +296,31 @@ export function validateFirmwareManifest(input: string | unknown): ManifestParse
       parts.push({ offset, url: rawPart.url, sha256, size });
     }
 
+    let caps: StudioCapability[] | undefined;
+    if (rawTarget.caps !== undefined) {
+      if (!Array.isArray(rawTarget.caps) || rawTarget.caps.length > 16) {
+        return { ok: false, error: `Target "${id}" has invalid caps array.` };
+      }
+      const allowedCaps = new Set<string>([
+        'telemetry',
+        'rf_wifi',
+        'rf_ble',
+        'shield',
+        'framebuffer',
+      ]);
+      const parsedCaps: StudioCapability[] = [];
+      for (const rawCap of rawTarget.caps) {
+        if (typeof rawCap !== 'string' || !allowedCaps.has(rawCap)) {
+          return { ok: false, error: `Target "${id}" has unsupported capability "${String(rawCap)}".` };
+        }
+        const typedCap = rawCap as StudioCapability;
+        if (!parsedCaps.includes(typedCap)) {
+          parsedCaps.push(typedCap);
+        }
+      }
+      caps = parsedCaps;
+    }
+
     parts.sort((a, b) => a.offset - b.offset);
 
     targets.push({
@@ -308,6 +335,7 @@ export function validateFirmwareManifest(input: string | unknown): ManifestParse
       flashSize,
       partitionScheme,
       psram,
+      ...(caps ? { caps } : {}),
       parts,
     });
   }
@@ -366,6 +394,97 @@ export function isExpectedEsp32Chip(
     ? ESP_CHIP_MATCHERS[expectedChip]
     : undefined;
   return matcher ? matcher.test(normalized) : false;
+}
+
+export interface ChipTargetMatchResult {
+  ok: boolean;
+  detectedChip: SupportedEspChip | null;
+  target: FirmwareTarget | null;
+  usedFallbackUsbVariant: boolean;
+  error: string | null;
+}
+
+const CHIP_DETECTION_ORDER: readonly SupportedEspChip[] = [
+  'ESP32-S3',
+  'ESP32-C3',
+  'ESP32-S2',
+  'ESP32-C6',
+  'ESP32-H2',
+  'ESP8266',
+  'ESP32',
+];
+
+/**
+ * Maps an `esptool-js` chip description string (e.g. `"ESP32-D0WD-V3"`, `"ESP32-S3 (QFN56)"`,
+ * `"ESP8266EX"`) to a normalized `SupportedEspChip`, checking sub-variants before classic `ESP32`.
+ */
+export function detectSupportedEspChip(detectedChipName: string): SupportedEspChip | null {
+  for (const chip of CHIP_DETECTION_ORDER) {
+    if (isExpectedEsp32Chip(detectedChipName, chip)) {
+      return chip;
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolves a prebuilt target from the validated manifest for a detected Espressif chip + family,
+ * gracefully falling back from `native_usb` to `uart` on chips without native USB CDC (ESP32, ESP8266).
+ */
+export function resolvePrebuiltTargetForChip(
+  manifest: FirmwareManifest,
+  family: FirmwareFamily,
+  detectedChipName: string,
+  preferredUsbVariant: FirmwareUsbVariant = 'uart',
+): ChipTargetMatchResult {
+  const detectedChip = detectSupportedEspChip(detectedChipName);
+  if (!detectedChip) {
+    return {
+      ok: false,
+      detectedChip: null,
+      target: null,
+      usedFallbackUsbVariant: false,
+      error: `Detected chip "${detectedChipName || 'unknown'}" is not a supported ESP target (${SUPPORTED_ESP_CHIPS.join(', ')}).`,
+    };
+  }
+
+  const chipCandidates = manifest.targets.filter(
+    (t) => t.family === family && t.chip === detectedChip,
+  );
+  if (chipCandidates.length === 0) {
+    const anyFamilyForChip = manifest.targets.some((t) => t.chip === detectedChip);
+    const familyLabel =
+      family === 'all_in_one' ? 'All-in-One Lab' : family === 'rf_lab' ? 'RF Lab' : 'Virtual Shield';
+    return {
+      ok: false,
+      detectedChip,
+      target: null,
+      usedFallbackUsbVariant: false,
+      error: anyFamilyForChip
+        ? `No prebuilt "${familyLabel}" binary is bundled for ${detectedChip}. Switch Firmware Family to "All-in-One Lab" or flash a local .bin.`
+        : `No prebuilt binary found in manifest for detected chip ${detectedChip}.`,
+    };
+  }
+
+  const exact = chipCandidates.find((t) => t.usbVariant === preferredUsbVariant);
+  if (exact) {
+    return {
+      ok: true,
+      detectedChip,
+      target: exact,
+      usedFallbackUsbVariant: false,
+      error: null,
+    };
+  }
+
+  const fallback = chipCandidates[0];
+  return {
+    ok: true,
+    detectedChip,
+    target: fallback,
+    usedFallbackUsbVariant: true,
+    error: null,
+  };
 }
 
 export function suggestEsp32S3UsbVariant(

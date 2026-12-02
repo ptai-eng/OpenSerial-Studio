@@ -96,7 +96,7 @@ export const WebFlasherModal: React.FC<WebFlasherModalProps> = ({
                 ESP Web Flasher &amp; NVS Wi-Fi
               </h2>
               <p className="text-xs text-zinc-400 truncate">
-                Flash prebuilt demos or local .bin images across ESP32, ESP32-S3, C3, C6 &amp; ESP8266 over Web Serial
+                Auto-detect &amp; flash All-in-One Studio across 7 ESP chips, or flash local .bin images over Web Serial
               </p>
             </div>
           </div>
@@ -106,7 +106,7 @@ export const WebFlasherModal: React.FC<WebFlasherModalProps> = ({
               <button
                 type="button"
                 disabled={isFlashing}
-                onClick={() => handleSwitchToCode('esp32_rf')}
+                onClick={() => handleSwitchToCode('esp32_all')}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 bg-zinc-900 text-zinc-300 hover:text-zinc-100 hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium transition-colors"
                 title="Open Auto Firmware Code Generator"
               >

@@ -4,6 +4,11 @@
 }
 
 export type CodegenPlatform =
+  | 'esp32_all'
+  | 'esp8266_all'
+  | 'avr_all'
+  | 'stm32_all'
+  | 'micropython_all'
   | 'arduino'
   | 'plotter'
   | 'stm32'

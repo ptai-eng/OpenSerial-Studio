@@ -9,6 +9,11 @@ import {
   generateVirtualShieldArduinoCode,
   generateVirtualShieldMicroPythonCode,
   generateVirtualShieldSTM32Code,
+  generateEsp32AllInOneCode,
+  generateEsp8266AllInOneCode,
+  generateArduinoAvrAllInOneCode,
+  generateStm32AllInOneCode,
+  generateMicroPythonAllInOneCode,
   type ControlSpec,
   type CodegenPlatform,
 } from '../../lib/codegen';
@@ -25,6 +30,41 @@ interface CodeGeneratorModalProps {
 }
 
 const PLATFORM_TABS: Array<{ id: CodegenPlatform; label: string; ext: string; subtitle: string; filenamePrefix?: string }> = [
+  {
+    id: 'esp32_all',
+    label: 'All-in-One: ESP32-Family',
+    ext: 'ino',
+    subtitle: 'Unified ESP32 / S3 / C3 / C6 / S2 / H2 — Auto-Sync Tab (Telemetry + RF + Shield + Framebuffer)',
+    filenamePrefix: 'openserial_esp32_all_in_one',
+  },
+  {
+    id: 'esp8266_all',
+    label: 'All-in-One: ESP8266',
+    ext: 'ino',
+    subtitle: 'NodeMCU / D1 Mini — Auto-Sync Tab (Telemetry + 2.4 GHz Wi-Fi Scan + Shield + Framebuffer)',
+    filenamePrefix: 'openserial_esp8266_all_in_one',
+  },
+  {
+    id: 'avr_all',
+    label: 'All-in-One: Arduino AVR',
+    ext: 'ino',
+    subtitle: 'Uno / Nano / Mega — Zero-Heap Static Buffers (Telemetry + Shield + Framebuffer)',
+    filenamePrefix: 'openserial_avr_all_in_one',
+  },
+  {
+    id: 'stm32_all',
+    label: 'All-in-One: STM32 HAL',
+    ext: 'c',
+    subtitle: 'HAL_UARTEx_ReceiveToIdle_DMA + Zero malloc (Telemetry + Shield + Framebuffer)',
+    filenamePrefix: 'openserial_stm32_all_in_one',
+  },
+  {
+    id: 'micropython_all',
+    label: 'All-in-One: MicroPython',
+    ext: 'py',
+    subtitle: 'RP2040 Pico / Pico W / ESP32 — Non-blocking select.poll() + Auto WLAN capability detection',
+    filenamePrefix: 'openserial_micropython_all_in_one',
+  },
   {
     id: 'arduino',
     label: 'Arduino / ESP32 (JSON)',
@@ -86,7 +126,7 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
   initialPlatform,
   onOpenWebFlasher,
 }) => {
-  const [activeTab, setActiveTab] = useState<CodegenPlatform>(initialPlatform ?? 'arduino');
+  const [activeTab, setActiveTab] = useState<CodegenPlatform>(initialPlatform ?? 'esp32_all');
   const [copied, setCopied] = useState(false);
   const shieldLayout = useVirtualShieldStore((s) => s.layout);
 
@@ -110,23 +150,33 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
   if (!isOpen) return null;
 
   const code =
-    activeTab === 'arduino'
-      ? generateArduinoCode(widgetKeys, controls)
-      : activeTab === 'plotter'
-        ? generateArduinoPlotterCode(widgetKeys, controls)
-        : activeTab === 'stm32'
-          ? generateSTM32Code(widgetKeys, controls)
-          : activeTab === 'micropython'
-            ? generateMicroPythonCode(widgetKeys, controls)
-            : activeTab === 'esp32_rf'
-              ? generateEsp32WirelessRfCode()
-              : activeTab === 'shield_stm32'
-                ? generateVirtualShieldSTM32Code(shieldLayout)
-                : activeTab === 'shield_arduino'
-                  ? generateVirtualShieldArduinoCode(shieldLayout)
-                  : activeTab === 'shield_micropython'
-                    ? generateVirtualShieldMicroPythonCode(shieldLayout)
-                    : '';
+    activeTab === 'esp32_all'
+      ? generateEsp32AllInOneCode()
+      : activeTab === 'esp8266_all'
+        ? generateEsp8266AllInOneCode()
+        : activeTab === 'avr_all'
+          ? generateArduinoAvrAllInOneCode()
+          : activeTab === 'stm32_all'
+            ? generateStm32AllInOneCode()
+            : activeTab === 'micropython_all'
+              ? generateMicroPythonAllInOneCode()
+              : activeTab === 'arduino'
+                ? generateArduinoCode(widgetKeys, controls)
+                : activeTab === 'plotter'
+                  ? generateArduinoPlotterCode(widgetKeys, controls)
+                  : activeTab === 'stm32'
+                    ? generateSTM32Code(widgetKeys, controls)
+                    : activeTab === 'micropython'
+                      ? generateMicroPythonCode(widgetKeys, controls)
+                      : activeTab === 'esp32_rf'
+                        ? generateEsp32WirelessRfCode()
+                        : activeTab === 'shield_stm32'
+                          ? generateVirtualShieldSTM32Code(shieldLayout)
+                          : activeTab === 'shield_arduino'
+                            ? generateVirtualShieldArduinoCode(shieldLayout)
+                            : activeTab === 'shield_micropython'
+                              ? generateVirtualShieldMicroPythonCode(shieldLayout)
+                              : '';
 
   const currentPlatform = PLATFORM_TABS.find((t) => t.id === activeTab)!;
 
@@ -200,7 +250,7 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
 
         {/* Body Content */}
         <div className="flex-1 overflow-auto p-6 relative group bg-[#0d0d0f]">
-          {(activeTab === 'esp32_rf' || activeTab === 'shield_arduino') && onOpenWebFlasher && (
+          {(activeTab === 'esp32_all' || activeTab === 'esp8266_all' || activeTab === 'esp32_rf' || activeTab === 'shield_arduino') && onOpenWebFlasher && (
             <div className="mb-4 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-cyan-100">
                 Skip Arduino IDE? Flash compiled ESP32 / ESP8266 binaries &amp; configure NVS Wi-Fi directly in Chrome/Edge.

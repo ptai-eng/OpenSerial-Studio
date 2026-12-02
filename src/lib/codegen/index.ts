@@ -20,6 +20,14 @@ export {
 } from './wirelessRf.ts';
 
 export {
+  generateArduinoAvrAllInOneCode,
+  generateEsp32AllInOneCode,
+  generateEsp8266AllInOneCode,
+  generateMicroPythonAllInOneCode,
+  generateStm32AllInOneCode,
+} from './allInOne.ts';
+
+export {
   generateVirtualShieldArduinoCode,
   generateVirtualShieldCode,
   generateVirtualShieldMicroPythonCode,

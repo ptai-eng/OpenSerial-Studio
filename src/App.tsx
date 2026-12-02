@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
-import { AlertTriangle, Radio, X } from 'lucide-react';
+import { AlertTriangle, Cpu, Radio, X } from 'lucide-react';
 import { Header } from './components/layout/Header';
 import { TabRail } from './components/shell/TabRail';
 import { StatusBar } from './components/shell/StatusBar';
@@ -73,6 +73,14 @@ import {
 import type { TerminalLogEntry } from './components/widgets/TerminalLog';
 import { getBrowserContextWarnings } from './lib/bridgeUrl';
 import { executeRedactedUsbWrite } from './lib/firmwareManifest';
+import {
+  parseStudioAnnouncement,
+  buildTabModeCommand,
+  buildStudioHelloCommand,
+  resolveDesiredStudioMode,
+  isTabSupportedByCaps,
+  describePartialCapabilities,
+} from './lib/studioSync';
 import { cn } from './lib/utils';
 
 function App() {
@@ -140,6 +148,9 @@ function App() {
   const clearLogs = useStudioStore((s) => s.clearLogs);
   const markNewPixels = useStudioStore((s) => s.markNewPixels);
   const markNewShield = useStudioStore((s) => s.markNewShield);
+  const studioDevice = useStudioStore((s) => s.studioDevice);
+  const studioModeOverride = useStudioStore((s) => s.studioModeOverride);
+  const setStudioDevice = useStudioStore((s) => s.setStudioDevice);
   const isCodeGenOpen = useStudioStore((s) => s.isCodeGenOpen);
   const openCodeGen = useStudioStore((s) => s.openCodeGen);
   const [isFlasherOpen, setIsFlasherOpen] = useState(false);
@@ -285,11 +296,61 @@ function App() {
         scanNoticeTimerRef.current = null;
       }
       setScanNotice(null);
+      setStudioDevice(null);
+      lastSyncedStudioRef.current = null;
       shieldTxSchedulerRef.current.cancelPending();
       useVirtualShieldStore.getState().setSensorAutoStream(false);
       useVirtualShieldStore.getState().silenceBuzzer();
     }
-  }, [status, sessionId]);
+  }, [status, sessionId, setStudioDevice]);
+
+  // Debounced All-in-One Auto-Sync Tab dispatcher (zero unsolicited TX before os_studio handshake)
+  const lastSyncedStudioRef = useRef<{ key: string; atMs: number } | null>(null);
+  useEffect(() => {
+    if (status !== 'connected' || !studioDevice) return;
+    const desiredMode = resolveDesiredStudioMode(activeTab, studioModeOverride);
+    if (!desiredMode) return;
+    if (
+      studioModeOverride === 'auto' &&
+      !isTabSupportedByCaps(activeTab, studioDevice.caps).supported
+    ) {
+      return;
+    }
+
+    const syncKey = `${sessionId}:${studioDevice.board}:${desiredMode}`;
+    if (studioDevice.mode === desiredMode) {
+      lastSyncedStudioRef.current = { key: syncKey, atMs: Date.now() };
+      return;
+    }
+
+    const lastSent = lastSyncedStudioRef.current;
+    if (lastSent && lastSent.key === syncKey && Date.now() - lastSent.atMs < 800) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      lastSyncedStudioRef.current = { key: syncKey, atMs: Date.now() };
+      handleWriteRef.current(buildTabModeCommand(desiredMode));
+    }, 150);
+
+    return () => clearTimeout(timer);
+  }, [activeTab, status, sessionId, studioDevice, studioModeOverride]);
+
+  const activeStudioSupport = useMemo(() => {
+    if (status !== 'connected' || !studioDevice) return null;
+    const support = isTabSupportedByCaps(activeTab, studioDevice.caps);
+    const partial = support.supported
+      ? describePartialCapabilities(activeTab, studioDevice.caps)
+      : null;
+    if (support.supported && !partial) return null;
+    return {
+      board: studioDevice.board,
+      supported: support.supported,
+      reason: support.reason,
+      partial,
+      hasTelemetry: studioDevice.caps.includes('telemetry'),
+    };
+  }, [status, studioDevice, activeTab]);
 
   const [dismissedContextWarning, setDismissedContextWarning] = useState(false);
   const contextWarnings = useMemo(() => getBrowserContextWarnings(), []);
@@ -419,6 +480,21 @@ function App() {
           if (rfBenchEventsBufferRef.current.length > 512) {
             rfBenchEventsBufferRef.current = rfBenchEventsBufferRef.current.slice(-256);
           }
+          if (
+            !isNativeUsbCdcRef.current &&
+            activeDeviceInputRef.current &&
+            savedBaudForSessionRef.current !== baudRateRef.current
+          ) {
+            saveRememberedUsbBaud(activeDeviceInputRef.current, baudRateRef.current);
+            savedBaudForSessionRef.current = baudRateRef.current;
+            setRememberedBaudTick((n) => n + 1);
+          }
+          return;
+        }
+
+        const studioAnnouncement = parseStudioAnnouncement(data);
+        if (studioAnnouncement) {
+          useStudioStore.getState().setStudioDevice(studioAnnouncement);
           if (
             !isNativeUsbCdcRef.current &&
             activeDeviceInputRef.current &&
@@ -860,7 +936,7 @@ function App() {
       />
 
       {/* 2. Sub-Header Tab Rail (44px) */}
-      <TabRail />
+      <TabRail onProbeStudio={() => handleWrite(buildStudioHelloCommand())} />
 
       {/* Non-intrusive browser context notice for USB mode (HTTP / non-Chromium) */}
       {activeContextWarning && (
@@ -947,6 +1023,42 @@ function App() {
             }
           }}
         />
+      )}
+
+      {/* Non-blocking capability notice for connected All-in-One boards */}
+      {activeStudioSupport && (
+        <div
+          data-testid="studio-capability-banner"
+          className={cn(
+            'border-b px-4 py-1.5 flex items-center justify-between gap-3 text-xs z-20 shrink-0',
+            activeStudioSupport.supported
+              ? 'bg-zinc-900/70 border-white/[0.08] text-zinc-300'
+              : 'bg-amber-950/40 border-amber-500/25 text-amber-200',
+          )}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {activeStudioSupport.supported ? (
+              <Cpu className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            )}
+            <span className="font-mono font-semibold shrink-0">{activeStudioSupport.board}:</span>
+            <span className="truncate">
+              {activeStudioSupport.supported
+                ? activeStudioSupport.partial
+                : activeStudioSupport.reason}
+            </span>
+          </div>
+          {!activeStudioSupport.supported && activeStudioSupport.hasTelemetry && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('telemetry')}
+              className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/30 font-medium whitespace-nowrap transition-colors"
+            >
+              Switch to Telemetry
+            </button>
+          )}
+        </div>
       )}
 
       {/* 3. Main Workspace & Collapsible Inspector */}
