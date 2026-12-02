@@ -26,7 +26,7 @@ import {
   generateArduinoPlotterCode,
   generateMicroPythonCode,
   generateSTM32Code,
-} from '../src/lib/codegen.ts';
+} from '../src/lib/codegen/index.ts';
 import { parseWorkspaceProfile } from '../src/lib/workspace.ts';
 import { extractPixelsFromJson } from '../src/lib/framebuffer.ts';
 import {

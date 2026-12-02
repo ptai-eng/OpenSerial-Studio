@@ -695,7 +695,7 @@ import {
   generateEsp32WirelessRfCode,
   generateMicroPythonCode,
   generateSTM32Code,
-} from '../src/lib/codegen.ts';
+} from '../src/lib/codegen/index.ts';
 
 describe('v3.5.0 Task 5 — Unified ESP32-S3 Wireless & RF Lab Firmware Codegen', () => {
   it('updates all 5 firmware template headers to OpenSerial Studio v3.5', () => {

@@ -1,8 +1,17 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Activity, Camera, Terminal, SlidersHorizontal, Radio, PanelRightClose, PanelRight } from 'lucide-react';
+import {
+  Activity,
+  Radio,
+  CircuitBoard,
+  Camera,
+  Terminal,
+  SlidersHorizontal,
+  PanelRightClose,
+  PanelRight,
+} from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
-import type { WorkspaceTab } from '../../lib/workspace';
+import { WORKSPACE_TAB_LABELS, WORKSPACE_TAB_ORDER, type WorkspaceTab } from '../../lib/workspace';
 import { cn } from '../../lib/utils';
 
 interface TabItem {
@@ -12,13 +21,21 @@ interface TabItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const TABS: TabItem[] = [
-  { id: 'telemetry', index: 1, label: 'Telemetry & DSP', icon: Activity },
-  { id: 'framebuffer', index: 2, label: 'Framebuffer', icon: Camera },
-  { id: 'console', index: 3, label: 'Console & Sniffer', icon: Terminal },
-  { id: 'controls', index: 4, label: 'Control Panel', icon: SlidersHorizontal },
-  { id: 'wireless', index: 5, label: 'Wireless & RF', icon: Radio },
-];
+const TAB_ICONS: Record<WorkspaceTab, React.ComponentType<{ className?: string }>> = {
+  telemetry: Activity,
+  wireless: Radio,
+  shield: CircuitBoard,
+  framebuffer: Camera,
+  console: Terminal,
+  controls: SlidersHorizontal,
+};
+
+const TABS: TabItem[] = WORKSPACE_TAB_ORDER.map((id, idx) => ({
+  id,
+  index: idx + 1,
+  label: WORKSPACE_TAB_LABELS[id],
+  icon: TAB_ICONS[id],
+}));
 
 export const TabRail: React.FC = () => {
   const activeTab = useStudioStore((s) => s.activeTab);
@@ -26,6 +43,7 @@ export const TabRail: React.FC = () => {
   const unreadLogsCount = useStudioStore((s) => s.unreadLogsCount);
   const hasNewPixels = useStudioStore((s) => s.hasNewPixels);
   const hasNewRf = useStudioStore((s) => s.hasNewRf);
+  const hasNewShield = useStudioStore((s) => s.hasNewShield);
   const inspectorOpen = useStudioStore((s) => s.inspectorOpen);
   const toggleInspector = useStudioStore((s) => s.toggleInspector);
 
@@ -77,6 +95,10 @@ export const TabRail: React.FC = () => {
                 )}
 
                 {tab.id === 'wireless' && hasNewRf && !isActive && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+                )}
+
+                {tab.id === 'shield' && hasNewShield && !isActive && (
                   <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
                 )}
               </span>

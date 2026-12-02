@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { HOTKEY_TO_TAB } from '../lib/workspace';
 import { useStudioStore } from '../store/useStudioStore';
 
 function isInputElement(el: Element | null): boolean {
@@ -19,21 +20,10 @@ export function useHotkeys() {
 
       const { setActiveTab, toggleInspector } = useStudioStore.getState();
 
-      if (e.key === '1') {
+      const targetTab = HOTKEY_TO_TAB[e.key];
+      if (targetTab) {
         e.preventDefault();
-        setActiveTab('telemetry');
-      } else if (e.key === '2') {
-        e.preventDefault();
-        setActiveTab('framebuffer');
-      } else if (e.key === '3') {
-        e.preventDefault();
-        setActiveTab('console');
-      } else if (e.key === '4') {
-        e.preventDefault();
-        setActiveTab('controls');
-      } else if (e.key === '5') {
-        e.preventDefault();
-        setActiveTab('wireless');
+        setActiveTab(targetTab);
       } else if (e.key === ']') {
         e.preventDefault();
         toggleInspector();

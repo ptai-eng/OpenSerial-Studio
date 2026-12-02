@@ -178,9 +178,9 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
           </div>
 
           {/* Pin to Tabs Checkbox Pills */}
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             <span className="text-[0.6875rem] font-mono text-zinc-500">Pin to Inspector:</span>
-            {(['telemetry', 'framebuffer', 'console'] as WorkspaceTab[]).map((tab) => {
+            {(['telemetry', 'wireless', 'shield', 'framebuffer', 'console'] as WorkspaceTab[]).map((tab) => {
               const isPinned = newControlPinTo.includes(tab);
               return (
                 <button

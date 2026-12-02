@@ -8,7 +8,7 @@ import {
   ARDUINO_PWM_PINS,
   ARDUINO_DIGITAL_PINS,
   ESP32_ADC1_PINS,
-} from '../src/lib/codegen.ts';
+} from '../src/lib/codegen/index.ts';
 import { appendDataLoggerRecord, DEFAULT_MAX_LOG_RECORDS } from '../src/hooks/useDataLogger.ts';
 import { toHexString } from '../src/lib/parser.ts';
 import {

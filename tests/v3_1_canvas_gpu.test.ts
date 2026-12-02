@@ -15,7 +15,7 @@ import {
 } from '../src/lib/framebuffer.ts';
 import { VirtualMcuSimulator } from '../bridge/virtualMcu.ts';
 import { SerialMultiplexer } from '../bridge/serialMux.ts';
-import { generateArduinoCode, generateSTM32Code, generateMicroPythonCode } from '../src/lib/codegen.ts';
+import { generateArduinoCode, generateSTM32Code, generateMicroPythonCode } from '../src/lib/codegen/index.ts';
 
 describe('OpenSerial Studio v3.1 — Framebuffer Pixel Protocol & Ingestion', () => {
   test('decodes single and multi-packet binary pixel streams ([0xAA, 0x55, X, Y, R, G, B, Core])', () => {

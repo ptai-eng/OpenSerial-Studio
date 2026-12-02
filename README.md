@@ -9,7 +9,7 @@
     <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19.2-61DAFB.svg?logo=react" alt="React 19"></a>
     <a href="https://vitejs.dev/"><img src="https://img.shields.io/badge/Vite-8.1-646CFF.svg?logo=vite" alt="Vite 8"></a>
     <a href="https://tailwindcss.com/"><img src="https://img.shields.io/badge/TailwindCSS-v4.3-38B2AC.svg?logo=tailwind-css" alt="Tailwind CSS v4"></a>
-    <a href="https://github.com/ptai-eng/OpenSerial-Studio/releases"><img src="https://img.shields.io/badge/Release-v3.5.0-cyan.svg" alt="Release v3.5.0"></a>
+    <a href="https://github.com/ptai-eng/OpenSerial-Studio/releases"><img src="https://img.shields.io/badge/Release-v3.6.0-cyan.svg" alt="Release v3.6.0"></a>
     <a href="https://openserial-studio.pages.dev/"><img src="https://img.shields.io/badge/Live_App-pages.dev-0ea5e9.svg?logo=cloudflarepages" alt="Live App on Cloudflare Pages"></a>
     <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-Compatible-green.svg" alt="MCP Compatible"></a>
     <a href="https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps"><img src="https://img.shields.io/badge/PWA-Ready-5A0FC8.svg?logo=pwa" alt="PWA Ready"></a>
@@ -28,20 +28,21 @@
 **[OpenSerial Studio](https://openserial-studio.pages.dev/)** is a platform-agnostic telemetry dashboard, binary framebuffer visualizer, RF metrology bench, and signal DSP workstation built for electronics & telecommunications engineers, embedded firmware developers, and robotics researchers. It features a **Hybrid Multi-Transport Architecture**:
 
 1. **Zero-Install Web Serial & Web Bluetooth Mode:** Connects directly from modern Chromium browsers (Chrome, Edge, Opera) to hardware COM ports via the native **Web Serial API**, or over-the-air to ESP32-S3 BLE GATT peripherals via the **Web Bluetooth API** with no local drivers required.
-2. **Local Bridge Daemon & MCP Server Mode (`v3.0+`):** Runs a lightweight local daemon multiplexing physical serial ports or closed-loop virtual simulators (`dsp_harmonics`, `pid_motor`, `iot_env`, `raymarcher_gpu`, `wireless_rf`) to both the Web Dashboard (`ws://127.0.0.1:8765`) and AI Coding Assistants (Claude, Cursor, Antigravity) via the official **Model Context Protocol (MCP)**.
+2. **Local Bridge Daemon & MCP Server Mode (`v3.0+`):** Runs a lightweight local daemon multiplexing physical serial ports or closed-loop virtual simulators (`dsp_harmonics`, `pid_motor`, `iot_env`, `raymarcher_gpu`, `wireless_rf`, `virtual_shield`) to both the Web Dashboard (`ws://127.0.0.1:8765`) and AI Coding Assistants (Claude, Cursor, Antigravity) via the official **Model Context Protocol (MCP)**.
 3. **2D/3D Canvas Framebuffer & Binary Stream Demuxing (`v3.1+`):** Ingests compact 8-byte binary pixel packets (`[0xAA, 0x55, ...]`) alongside standard JSON/CSV telemetry, rendering real-time camera feeds, thermal arrays, or custom hardware graphics with optional worker-node heatmap overlays.
-4. **Industrial Precision 5-Tab Workstation (`v3.2–v3.5`):** Organizes the engineering console into 5 focused tabs (Telemetry & DSP, Framebuffer Studio, Virtualized 10k-Line Console, Control Panel, and **Wireless & RF**) paired with a collapsible contextual Inspector panel (`]`) and a global Status Bar.
+4. **Industrial Precision 6-Tab Workstation (`v3.2–v3.6`):** Organizes the engineering console into 6 focused tabs (**Telemetry & DSP**, **Wireless & RF**, **Virtual Shield**, **Framebuffer**, **Console & Sniffer**, and **Control Panel**) paired with a collapsible contextual Inspector panel (`]`) and a global Status Bar.
 5. **Unified Homelab Bridge, Adaptive Auto-FFT & UX Ergonomics (`v3.3+`):** Serves the compiled web app, `/api/health`, and WebSocket bridge (`/ws`) from a single port with CSWSH Origin/Token guards, automatic Linux `/dev/serial/by-id/*` resolution & `/dev/ttyS*` noise filtering, scalable `rem` typography (`15 / 17 / 18 px`), adaptive Auto FFT window sizing (`N`), and a non-intrusive Baud Suggestion banner.
-6. **Wireless & RF Lab (`v3.4–v3.5`):** Adds Tab **`5 · Wireless & RF`** (hotkey `5`) featuring a High-DPI 2.4 GHz Wi-Fi Channel Spectrum & RSSI Analyzer (Ch 1–13, asymmetric `HT40+` / `HT40−` spectral masks, `1/6/11` & `1/5/9/13` recommendations), BLE Advertiser Scanner, Split Coexistence view, and **`RF Bench`** — combining zero-USB **Web Bluetooth NUS GATT** benchmarking (`ATT MTU` up to `247 B`, Echo RTT / TX Burst / RX Stream, RFC 3550 jitter) with an opt-in **LAN Wi-Fi `iperf`-mini** TCP/UDP server (`bridge/rfBenchServer.ts`), 2.4 GHz Coex Stress, guarded RSSI-vs-Throughput Pearson correlation, and unified Arduino-ESP32 `2.x / 3.x / 4.0.0` hardware-verified firmware.
+6. **Wireless & RF Lab (`v3.4–v3.5`):** Tab **`2 · Wireless & RF`** (hotkey `2`) featuring a High-DPI 2.4 GHz Wi-Fi Channel Spectrum & RSSI Analyzer (Ch 1–13, asymmetric `HT40+` / `HT40−` spectral masks, `1/6/11` & `1/5/9/13` recommendations), BLE Advertiser Scanner, Split Coexistence view, and **`RF Bench`** — combining zero-USB **Web Bluetooth NUS GATT** benchmarking (`ATT MTU` up to `247 B`, Echo RTT / TX Burst / RX Stream, RFC 3550 jitter) with an opt-in **LAN Wi-Fi `iperf`-mini** TCP/UDP server (`bridge/rfBenchServer.ts`), 2.4 GHz Coex Stress, guarded RSSI-vs-Throughput Pearson correlation, and unified Arduino-ESP32 `2.x / 3.x / 4.0.0` hardware-verified firmware.
+7. **Virtual Peripheral Shield & HIL Bench (`v3.6.0`):** Adds Tab **`3 · Virtual Shield`** (hotkey `3`) — a closed-loop Hardware-in-the-Loop (HIL) breadboard over standard UART NDJSON (`{"vs":...}` / `{"vs_in":...}`) with HD44780 16×2/20×4 Character LCD, 4-digit 7-Segment Display, 8-channel LED Bank, Servo Dial (`angle` / `pulse_us`), WebAudio Virtual Buzzer (muted by default), 4-key Push Button Pad (`Q/W/E/R`, Active-Low/Active-High pin-level mask, `0 ms` TX, `blur`/`visibilitychange` auto-release), multi-mode Sensor Injector (`phys` / `adc12` / `adc10` + digital `hum`/`dist`/`echo_us`, 10–20 Hz throttled TX & waveforms), 4 presets + `*.shield.json` import/export, closed-loop `sim://virtual_shield`, and 3-platform Virtual Shield HAL Shims (`STM32 HAL`, `Arduino/ESP32`, `MicroPython`).
 
 ```mermaid
 flowchart TD
     subgraph Hardware ["Hardware Layer / Virtual MCU"]
         MCU["Physical Microcontroller\n(Arduino / STM32 / ESP32-S3 / RISC-V / Pico)"]
-        SIM["Virtual MCU Simulator\n(DSP / PID / IoT / Framebuffer / Wireless RF)"]
+        SIM["Virtual MCU Simulator\n(DSP / PID / IoT / Framebuffer / Wireless RF / Virtual Shield)"]
     end
 
-    subgraph BridgeDaemon ["OpenSerial Bridge Daemon (v3.5.0)"]
+    subgraph BridgeDaemon ["OpenSerial Bridge Daemon (v3.6.0)"]
         DEMUX["Stateful Binary/Text Stream Demuxer\n(8-Byte Pixel Stripper + UTF-8 Line Parser)"]
         MUX["Single-Owner Serial Multiplexer\n(Rate Limiter / Flasher Release Lock / Linux Port Filter)"]
         MCP["MCP Server (JSON-RPC stdio)\n6 Autonomous Tools"]
@@ -106,19 +107,20 @@ flowchart TD
 - **Stateful USB Bulk Transfer Demuxer (`StatefulBinaryDemuxer`):** Reassembles 8-byte pixel packets split across 64-byte USB CDC transfer boundaries and strips binary pixels out before UTF-8 line decoding, ensuring coordinate or color bytes equal to `0x0A` (`10`) never trigger false newline breaks in the text parser.
 - **1-Click PNG Snapshot:** Exports the live hardware framebuffer directly to a timestamped `.png` image.
 
-### 5. 5-Platform Auto Firmware Code Generator
-Instantly generates memory-safe, production-ready embedded firmware templates:
+### 5. 8-Target Auto Firmware Code Generator
+Instantly generates memory-safe, production-ready embedded firmware templates (modularized under `src/lib/codegen/`):
 - **Arduino C++ / ESP32 (ArduinoJson v7):** Zero dynamic heap allocations using a static `char rxBuffer[256]` line reader, hardware PWM timer pin routing (`D3, D5, D6, D9, D10, D11`), and inline `sendPixel512()` helper.
 - **Zero-Library Arduino Serial Plotter:** Ultra-lightweight firmware without third-party dependencies.
 - **STM32 HAL C (Idle Line DMA):** `HAL_UARTEx_ReceiveToIdle_DMA` circular reception with atomic IRQ protection (`__disable_irq()` / `__enable_irq()`), half-transfer interrupt suppression, and `-u _printf_float` linker guidance.
 - **MicroPython (ESP32 & RP2040 Pico):** Non-blocking `select.poll` event loop with `duty_u16` PWM control and ADC1 pin routing (`GPIO 32..39`) to prevent driver panics when Wi-Fi is active.
 - **ESP32-S3 Wireless & RF (`v3.5.0` — Hardware Verified):** Unified zero-external-library sketch compatible with **Arduino-ESP32 `2.x`, `3.x`, and `4.0.0`** (`OS_BLE_V4`), combining `<WiFi.h>` + `<BLE.h>`/`<BLEDevice.h>`, FreeRTOS queues (`xQueueSend`/`xQueueReceive`), async `WiFi.scanNetworks(true, true)`, Nordic UART Service GATT benchmarking (`ATT MTU: 247 B`, `OSBM` negotiation, Echo RTT / TX Burst / RX Stream), and LAN `OSB2` TCP/UDP `iperf`-mini benchmarking with automatic scanner radio isolation and compile-time switches (`#define ENABLE_WIFI_BENCH`, `#define ENABLE_BLE_GATT`). Requires **Huge APP (3MB No OTA/1MB SPIFFS)** partition; tested end-to-end on real **ESP32-S3** hardware (`arduino-cli compile` + Web Bluetooth GATT).
+- **Virtual Shield HAL Shims (`v3.6.0` — STM32 HAL C, Arduino/ESP32, MicroPython):** Drop-in bidirectional `vs` / `vs_in` shims mirroring your active Shield preset and payload format (`phys` / `adc12` / `adc10`, Active-Low/High button polarity). The STM32 HAL C shim runs purely with `HAL_UARTEx_ReceiveToIdle_DMA`, `strstr`/`strtol`/`strtof`, and integer-tenths `snprintf` (zero `malloc`, zero `cJSON`, zero `-u _scanf_float`/`-u _printf_float`); the Arduino/ESP32 shim avoids dynamic `String` allocation; the MicroPython shim uses non-blocking `select.poll()` with bounded `1024`-byte line buffering.
 
 ### 6. Unified Bridge Daemon, Homelab Deployment & MCP Server Ecosystem
 - **Single-Port HTTP + WebSocket Server (`v3.3.0`):** Pass `--static-dir ./dist` to serve the built SPA, `/api/health`, and WebSocket bridge (`/ws` and legacy `/`) from one port (`127.0.0.1:8765`), ready for reverse proxies like `tailscale serve --bg 8765` with CSWSH `Origin` validation (`--allow-origin`) and optional constant-time Bearer/query auth (`--token`).
 - **Single-Owner Serial Multiplexer:** Solves the physical single-owner constraint of UART hardware. Web dashboards and AI assistants read and write simultaneously through the bridge, complete with a **Header Target Port Selector** and **1-Click Flash Unlock (`released_for_flash`)** button.
 - **Linux Port Hygiene (`by-id` + `/dev/ttyS*` Filter):** Automatically upgrades Linux USB/ACM ports to stable `/dev/serial/by-id/*` symlinks and hides unpopulated legacy x86 8250 `/dev/ttyS*` placeholder nodes (while keeping SBC DeviceTree/SoC/PCI UARTs and offering `--show-all-ports` / `OPENSERIAL_SHOW_ALL_PORTS=1` as an escape hatch).
-- **Closed-Loop Virtual MCU Simulator (Bridge / MCP):** Provides 5 real-time hardware simulation channels (`sim://dsp_harmonics`, `sim://pid_motor`, `sim://iot_env`, `sim://raymarcher_gpu`, `sim://wireless_rf`) accessible via Bridge mode and MCP tools.
+- **Closed-Loop Virtual MCU Simulator (Bridge / MCP):** Provides 6 real-time hardware simulation channels (`sim://dsp_harmonics`, `sim://pid_motor`, `sim://iot_env`, `sim://raymarcher_gpu`, `sim://wireless_rf`, `sim://virtual_shield`) accessible via Bridge mode and MCP tools.
 - **Standard Model Context Protocol (MCP) Tools:**
   - `serial_list_ports`: Enumerates available COM ports and virtual simulation channels.
   - `serial_connect`: Connects to hardware or virtual simulator.
@@ -127,13 +129,14 @@ Instantly generates memory-safe, production-ready embedded firmware templates:
   - `serial_send_command`: Injects command to hardware and broadcasts `[MCP TX]` badge on connected dashboards.
   - `serial_generate_firmware`: Generates target-specific embedded firmware.
 
-### 7. Industrial Precision 5-Tab Workstation, Auto-FFT & Wireless RF Lab (`v3.2–v3.4`)
-- **Dedicated 5-Tab Workspace Architecture:**
+### 7. Industrial Precision 6-Tab Workstation, Auto-FFT, Wireless RF & Virtual Shield (`v3.2–v3.6`)
+- **Dedicated 6-Tab Workspace Architecture (hotkeys `1`–`6`):**
   - `1 · Telemetry & DSP`: Dedicated waveform and spectral metrology workstation with 1, 2, or 3 column grid layouts, real-time FFT, and signal statistics.
-  - `2 · Framebuffer Studio`: High-performance rAF canvas rendering loop pulling directly from typed pixel memory (`framebufferStore`), with `1x`, `2x`, `4x`, and `Fit` zoom presets, RGB vs 64-Core Heatmap view modes, PNG snapshots, and real-time cursor hover readout (`X, Y → #RRGGBB · CoreID`).
-  - `3 · Console & Sniffer`: 10,000-line zero-allocation virtualized ring buffer (`@tanstack/react-virtual`), live regex and case-sensitive search with match navigation ("match 3 of 41"), stream filters (`All | RX | TX | MCP`), ASCII vs HEX byte view, timestamps toggle, autoscroll lock, and `.log` file export.
-  - `4 · Control Panel`: Drag-and-drop grouped controls (`@dnd-kit/sortable`), supporting Button (momentary), Slider (range), **Toggle** (latched ON/OFF), and **Numeric** (exact typed input) controls.
-  - `5 · Wireless & RF` (`v3.4.0`, hotkey `5`): High-DPI 2.4 GHz Wi-Fi Channel Spectrum Analyzer (`2400–2486 MHz`, Ch 1–13, raised-cosine `HT20` / `HT40+` / `HT40−` masks, `1/6/11` & `1/5/9/13` plan scoring), BLE Advertiser Scanner (`public`/`random` address badges, optional `tx_pwr`, RSSI history sparklines), Split Coexistence view, Freeze/Auto controls, and formula-safe CSV export. RF NDJSON envelopes (`{"rf":"wifi_ap"|"wifi_scan"|"wifi_scan_start"|"wifi_scan_end"|"ble_adv"|"rf_status",...}`) are isolated from Tab 1 Telemetry widgets and sanitized against control characters, bidi overrides, and CSV injection.
+  - `2 · Wireless & RF` (`v3.4–v3.5`, hotkey `2`): High-DPI 2.4 GHz Wi-Fi Channel Spectrum Analyzer (`2400–2486 MHz`, Ch 1–13, raised-cosine `HT20` / `HT40+` / `HT40−` masks, `1/6/11` & `1/5/9/13` plan scoring), BLE Advertiser Scanner, Split Coexistence view, **RF Bench** (Web Bluetooth NUS GATT + LAN Wi-Fi `iperf`-mini), Freeze/Auto controls, and formula-safe CSV export. RF NDJSON envelopes (`{"rf":...}`) are isolated from Tab 1 Telemetry widgets.
+  - `3 · Virtual Shield` (`v3.6.0`, hotkey `3`): Bidirectional HIL peripheral bench over flat NDJSON (`{"vs":...}` RX / `{"vs_in":...}` TX) featuring HD44780 16×2/20×4 Character LCD (array overwrite & cursor `op:"print"` modes), 4-digit 7-Segment Display, 8-channel LED Bank (`led_mask` / RGB `leds`), Servo Dial (`angle` / `pulse_us`), WebAudio Virtual Buzzer (muted by default), 4-key Push Button Pad (`Q/W/E/R`, Active-Low / Active-High pin-level mask, `0 ms` instant TX, auto-release on `blur`/`visibilitychange`), Sensor Injector Panel (`phys` / `adc12` / `adc10` + digital `hum`/`dist`/`echo_us`, 10–20 Hz throttled TX & Sine/Triangle/Step waveforms), 4 presets (`Lab Starter`, `LCD Menu`, `PWM Actuator`, `IoT Sensor`), and prototype-pollution-safe `*.shield.json` export/import.
+  - `4 · Framebuffer Studio` (hotkey `4`): High-performance rAF canvas rendering loop pulling directly from typed pixel memory (`framebufferStore`), with `1x`, `2x`, `4x`, and `Fit` zoom presets, RGB vs 64-Core Heatmap view modes, PNG snapshots, and real-time cursor hover readout (`X, Y → #RRGGBB · CoreID`).
+  - `5 · Console & Sniffer` (hotkey `5`): 10,000-line zero-allocation virtualized ring buffer (`@tanstack/react-virtual`), live regex and case-sensitive search with match navigation ("match 3 of 41"), stream filters (`All | RX | TX | MCP`), ASCII vs HEX byte view, timestamps toggle, autoscroll lock, and `.log` file export.
+  - `6 · Control Panel` (hotkey `6`): Drag-and-drop grouped controls (`@dnd-kit/sortable`), supporting Button (momentary), Slider (range), **Toggle** (latched ON/OFF), and **Numeric** (exact typed input) controls, pinnable to any tab's contextual Inspector (`Telemetry`, `Wireless & RF`, `Virtual Shield`, `Framebuffer`, `Console`, or `All`).
 - **Streamlined Connection Header (`USB | Bridge`):** Focused strictly on real hardware transports (Web Serial USB & Bridge WS), with hardware chip identification (`Espressif Native USB`, `WCH CH343/CH9102`, `CP210x`, `FTDI`, `ST-Link`, `RP2040`, `Arduino`) displayed in the Status Bar.
 - **Scalable `rem` Typography (`v3.3.0`):** Full UI scales cleanly via **Settings → UI Text Size** (`Compact 15px` · **`Default 17px`** · `Large 18px`) with instant live preview and virtualized log re-measurement.
 - **Adaptive Auto FFT Window Size `N` (`v3.3.0`):** Automatically selects $N \in \{64, 128, 256, 512, 1024\}$ from the measured telemetry sampling rate $F_s$ with $\pm 15\%$ hysteresis and a 3-second stability debounce, or locks to any manual $N$ in Settings.
@@ -144,6 +147,9 @@ Instantly generates memory-safe, production-ready embedded firmware templates:
 
 #### Quickstart OpenSerial Bridge Daemon & Homelab Deployment:
 ```bash
+# Start bridge with closed-loop Virtual Shield simulator (LCD, 7-Seg, LEDs, Servo, Buzzer, Buttons, Sensors)
+npm run bridge -- --sim virtual_shield --no-mcp
+
 # Start bridge with virtual Wireless & RF simulator (12 Wi-Fi APs + 8 BLE advertisers)
 npm run bridge -- --sim wireless_rf --no-mcp
 
@@ -269,7 +275,7 @@ $$
 - **Node.js** (`v20+` or `v24+`) — required only if running the local Bridge daemon, MCP server, virtual simulators, or building from source.
 - **Firmware Toolchain (for ESP32-S3 Wireless & RF Lab):** Recommended **[`arduino-cli`](https://arduino.github.io/arduino-cli/)** (`winget install ArduinoSA.CLI` on Windows, `brew install arduino-cli` on macOS/Linux) with Espressif's `esp32:esp32` board package (`2.x / 3.x / 4.0.0`), or Arduino IDE configured with **Partition Scheme: Huge APP (3MB No OTA/1MB SPIFFS)**.
 
-> **Coming in `v3.6.0` (Zero-Install Web Flasher):** We plan to ship a **1-Click Web Flasher (`esptool-js`)** directly inside OpenSerial Studio for prebuilt ESP32-S3 RF & Virtual Shield firmware binaries (with runtime NVS Wi-Fi setup) so users can flash boards right from Chrome/Edge without needing to install `arduino-cli` or Arduino IDE.
+> **Coming in `v3.7.0` (Zero-Install Web Flasher):** We plan to ship a **1-Click Web Flasher (`esptool-js`)** directly inside OpenSerial Studio for prebuilt ESP32-S3 RF & Virtual Shield firmware binaries (with runtime NVS Wi-Fi setup) so users can flash boards right from Chrome/Edge without needing to install `arduino-cli` or Arduino IDE.
 
 ### Installation & Local Run
 
@@ -396,9 +402,10 @@ $ npm test
 ▶ OpenSerial Studio v3.3 — Security Hardening Regression Suite (18/18 PASS)
 ▶ OpenSerial Studio v3.4 — Wireless & RF Lab (Parser, Spectrum, Store, Simulator & Codegen) (21/21 PASS)
 ▶ OpenSerial Studio v3.5 — RF Bench Domain, Opt-in LAN iperf-mini & ESP32-S3 Codegen (14/14 PASS)
+▶ OpenSerial Studio v3.6 — Virtual Peripheral Shield, 6-Tab Layout, sim://virtual_shield & 3-Platform HAL Shims (17/17 PASS)
 ▶ OpenSerial Studio — Workspace Persistence & Profile Serialization (5/5 PASS)
 
-✔ All 140 tests passing across 43 suites (0 warnings, 0 errors; 0 skipped)
+✔ All 157 tests passing across 48 suites (0 warnings, 0 errors; 0 skipped)
 ```
 
 ---

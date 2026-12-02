@@ -14,7 +14,7 @@ import {
   generateArduinoPlotterCode,
   generateSTM32Code,
   generateMicroPythonCode,
-} from '../src/lib/codegen.ts';
+} from '../src/lib/codegen/index.ts';
 
 describe('OpenSerial Studio v2.0 — Multi-Protocol Telemetry Parser', () => {
   it('parses flat and nested JSON payloads with unit inference and {value, unit} unwrapping', () => {

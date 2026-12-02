@@ -87,6 +87,7 @@ export const ALLOWED_SIM_SCENARIOS = new Set([
   'iot_env',
   'raymarcher_gpu',
   'wireless_rf',
+  'virtual_shield',
 ]);
 
 const LINUX_SERIAL_DEV_RE = /^\/dev\/(?:tty(?:USB|ACM|AMA|THS)\d+|ttyS\d+)$/;
@@ -97,7 +98,7 @@ export const BRIDGE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'serial=(self), bluetooth=(self), camera=(), microphone=(), geolocation=()',
   'Content-Security-Policy':
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:* ws://[::1]:* wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:* wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
 };
 
 export interface HostTrustOptions {

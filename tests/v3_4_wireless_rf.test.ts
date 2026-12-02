@@ -34,7 +34,7 @@ import { SerialMultiplexer } from '../bridge/serialMux.ts';
 import {
   escapeEsp32JsonBytes,
   generateEsp32WirelessRfCode,
-} from '../src/lib/codegen.ts';
+} from '../src/lib/codegen/index.ts';
 
 describe('v3.4 Task 1: RF sanitizer, parser, and non-pollution', () => {
   it('strips C0, DEL, C1, bidi controls, and zero-width chars while preserving U+FFFD', () => {

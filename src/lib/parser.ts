@@ -570,8 +570,17 @@ export function parseSerialPayloadDetailed(rawText: string, timestamp = Date.now
     try {
       const parsed = JSON.parse(trimmed);
       if (typeof parsed === 'object' && !Array.isArray(parsed) && parsed !== null) {
-        const rawRfTag = (parsed as Record<string, unknown>).rf;
+        const parsedObj = parsed as Record<string, unknown>;
+        const rawRfTag = parsedObj.rf;
         if (typeof rawRfTag === 'string' && RF_ENVELOPE_TAGS.has(rawRfTag)) {
+          return null;
+        }
+        const rawVs = parsedObj.vs;
+        if (rawVs !== null && typeof rawVs === 'object' && !Array.isArray(rawVs)) {
+          return null;
+        }
+        const rawVsIn = parsedObj.vs_in;
+        if (rawVsIn !== null && typeof rawVsIn === 'object' && !Array.isArray(rawVsIn)) {
           return null;
         }
         const values: Record<string, number | string | boolean> = {};

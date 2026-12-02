@@ -1,12 +1,13 @@
-import type { ControlConfig, WorkspaceTab } from '../../lib/workspace.ts';
+import { VALID_WORKSPACE_TABS, type ControlConfig, type WorkspaceTab } from '../../lib/workspace.ts';
 
-const VALID_TABS = new Set<WorkspaceTab>(['telemetry', 'framebuffer', 'console', 'controls']);
+const VALID_TABS = VALID_WORKSPACE_TABS;
+const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export function migrateControlConfig(raw: Partial<ControlConfig>): ControlConfig | null {
   if (!raw || typeof raw !== 'object') return null;
 
   const id = typeof raw.id === 'string' ? raw.id.trim() : '';
-  if (!id) return null;
+  if (!id || FORBIDDEN_IDS.has(id)) return null;
 
   const label = typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : id;
 

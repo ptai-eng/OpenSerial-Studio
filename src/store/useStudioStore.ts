@@ -113,6 +113,7 @@ export interface StudioState {
   unreadLogsCount: number;
   hasNewPixels: boolean;
   hasNewRf: boolean;
+  hasNewShield: boolean;
   lastRxLine: string;
 
   // Modals & UI State
@@ -147,6 +148,7 @@ export interface StudioState {
   resetUnreadLogs: () => void;
   markNewPixels: (val: boolean) => void;
   markNewRf: (val: boolean) => void;
+  markNewShield: (val: boolean) => void;
   openCodeGen: (open: boolean) => void;
   openSettings: (open: boolean) => void;
   saveWorkspace: () => void;
@@ -182,22 +184,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   unreadLogsCount: 0,
   hasNewPixels: false,
   hasNewRf: false,
+  hasNewShield: false,
   lastRxLine: '',
 
   isCodeGenOpen: false,
   isSettingsOpen: false,
 
   setActiveTab: (tab) => {
-    set({ activeTab: tab });
-    if (tab === 'console') {
-      set({ unreadLogsCount: 0 });
-    }
-    if (tab === 'framebuffer') {
-      set({ hasNewPixels: false });
-    }
-    if (tab === 'wireless') {
-      set({ hasNewRf: false });
-    }
+    set((s) => ({
+      activeTab: tab,
+      unreadLogsCount: tab === 'console' ? 0 : s.unreadLogsCount,
+      hasNewPixels: tab === 'framebuffer' ? false : s.hasNewPixels,
+      hasNewRf: tab === 'wireless' ? false : s.hasNewRf,
+      hasNewShield: tab === 'shield' ? false : s.hasNewShield,
+    }));
     get().saveWorkspace();
   },
 
@@ -325,6 +325,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   markNewRf: (val) => {
     if (get().hasNewRf !== val) {
       set({ hasNewRf: val });
+    }
+  },
+
+  markNewShield: (val) => {
+    if (get().hasNewShield !== val) {
+      set({ hasNewShield: val });
     }
   },
 

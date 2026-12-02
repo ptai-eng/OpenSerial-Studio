@@ -8,6 +8,7 @@ import { FramebufferTab } from './features/framebuffer/FramebufferTab';
 import { ConsoleTab } from './features/console/ConsoleTab';
 import { ControlsTab } from './features/controls/ControlsTab';
 import { WirelessTab } from './features/wireless/WirelessTab';
+import { VirtualShieldTab } from './features/shield/VirtualShieldTab';
 import { Inspector } from './features/inspector/Inspector';
 import type { CodegenPlatform } from './lib/codegen';
 import { CodeGeneratorModal } from './components/widgets/CodeGeneratorModal';
@@ -23,8 +24,17 @@ import { useStudioStore, UI_FONT_SCALE_PX } from './store/useStudioStore';
 import { framebufferStore } from './store/framebufferStore';
 import { useRfStore } from './store/rfStore';
 import { useRfBenchStore } from './store/rfBenchStore';
+import { useVirtualShieldStore } from './store/virtualShieldStore';
 import { parseRfEvent, type RfEvent } from './lib/rf';
 import { parseRfBenchEvent, type RfBenchEvent } from './lib/rfBench';
+import {
+  buildShieldSensorsCommand,
+  parseVirtualShieldEvent,
+  ShieldTxScheduler,
+  type SensorEncodingMode,
+  type ShieldSensorValues,
+  type VirtualShieldPatch,
+} from './lib/virtualShield';
 import {
   parseSerialPayloadDetailed,
   extractWidgetsFromBatch,
@@ -125,6 +135,7 @@ function App() {
   const pushLog = useStudioStore((s) => s.pushLog);
   const clearLogs = useStudioStore((s) => s.clearLogs);
   const markNewPixels = useStudioStore((s) => s.markNewPixels);
+  const markNewShield = useStudioStore((s) => s.markNewShield);
   const isCodeGenOpen = useStudioStore((s) => s.isCodeGenOpen);
   const openCodeGen = useStudioStore((s) => s.openCodeGen);
   const [codeGenPlatform, setCodeGenPlatform] = useState<CodegenPlatform | undefined>(undefined);
@@ -234,10 +245,12 @@ function App() {
   }, []);
 
   useEffect(() => {
+    const scheduler = shieldTxSchedulerRef.current;
     return () => {
       if (scanNoticeTimerRef.current) {
         clearTimeout(scanNoticeTimerRef.current);
       }
+      scheduler.dispose();
     };
   }, []);
 
@@ -257,6 +270,9 @@ function App() {
         scanNoticeTimerRef.current = null;
       }
       setScanNotice(null);
+      shieldTxSchedulerRef.current.cancelPending();
+      useVirtualShieldStore.getState().setSensorAutoStream(false);
+      useVirtualShieldStore.getState().silenceBuzzer();
     }
   }, [status, sessionId]);
 
@@ -276,6 +292,14 @@ function App() {
   const incomingPixelsBufferRef = useRef<PixelData[]>([]);
   const rfEventsBufferRef = useRef<RfEvent[]>([]);
   const rfBenchEventsBufferRef = useRef<RfBenchEvent[]>([]);
+  const shieldEventsBufferRef = useRef<VirtualShieldPatch[]>([]);
+  const handleWriteRef = useRef<(data: string) => void>(() => {});
+  const shieldTxSchedulerRef = useRef<ShieldTxScheduler>(
+    new ShieldTxScheduler((line) => {
+      handleWriteRef.current(line);
+      useVirtualShieldStore.getState().recordTx(line);
+    }),
+  );
   const [incomingPixelsBatch, setIncomingPixelsBatch] = useState<PixelData[]>([]);
   const [hasPixels, setHasPixels] = useState(false);
   const [logs, setLogs] = useState<TerminalLogEntry[]>([]);
@@ -379,6 +403,24 @@ function App() {
           rfBenchEventsBufferRef.current.push(rfBenchEvent);
           if (rfBenchEventsBufferRef.current.length > 512) {
             rfBenchEventsBufferRef.current = rfBenchEventsBufferRef.current.slice(-256);
+          }
+          if (
+            !isNativeUsbCdcRef.current &&
+            activeDeviceInputRef.current &&
+            savedBaudForSessionRef.current !== baudRateRef.current
+          ) {
+            saveRememberedUsbBaud(activeDeviceInputRef.current, baudRateRef.current);
+            savedBaudForSessionRef.current = baudRateRef.current;
+            setRememberedBaudTick((n) => n + 1);
+          }
+          return;
+        }
+
+        const vsPatch = parseVirtualShieldEvent(data);
+        if (vsPatch) {
+          shieldEventsBufferRef.current.push(vsPatch);
+          if (shieldEventsBufferRef.current.length > 512) {
+            shieldEventsBufferRef.current = shieldEventsBufferRef.current.slice(-256);
           }
           if (
             !isNativeUsbCdcRef.current &&
@@ -528,9 +570,17 @@ function App() {
           useStudioStore.getState().markNewRf(true);
         }
       }
+      if (shieldEventsBufferRef.current.length > 0) {
+        const vsBatch = shieldEventsBufferRef.current;
+        shieldEventsBufferRef.current = [];
+        useVirtualShieldStore.getState().ingestBatch(vsBatch, Date.now());
+        if (useStudioStore.getState().activeTab !== 'shield') {
+          markNewShield(true);
+        }
+      }
     }, 50);
     return () => clearInterval(interval);
-  }, [setActiveProtocol, setWidgets]);
+  }, [setActiveProtocol, setWidgets, markNewShield]);
 
   // Keep stream callbacks fresh via refs without re-entering readLoop
   useEffect(() => {
@@ -644,6 +694,7 @@ function App() {
     pushLog(entry);
     write(data);
   };
+  handleWriteRef.current = handleWrite;
 
   const handleWriteBytes = (bytes: Uint8Array, displayHex: string) => {
     const entry: TerminalLogEntry = {
@@ -655,6 +706,27 @@ function App() {
     pushLog(entry);
     writeBytes(bytes);
   };
+
+  const handleSendShieldButton = useCallback((line: string) => {
+    shieldTxSchedulerRef.current.sendButton(line);
+  }, []);
+
+  const handleScheduleShieldSensors = useCallback(
+    (sensors: ShieldSensorValues, mode: SensorEncodingMode, rateHz: number) => {
+      shieldTxSchedulerRef.current.scheduleSensors(
+        () => buildShieldSensorsCommand(sensors, mode),
+        rateHz,
+      );
+    },
+    [],
+  );
+
+  const handleFlushShieldSensorsNow = useCallback(
+    (sensors: ShieldSensorValues, mode: SensorEncodingMode) => {
+      shieldTxSchedulerRef.current.flushSensorsNow(buildShieldSensorsCommand(sensors, mode));
+    },
+    [],
+  );
 
   const handleExportProfile = () => {
     const json = serializeWorkspaceProfile({
@@ -822,7 +894,39 @@ function App() {
             />
           </div>
 
-          {/* Tab 2: Framebuffer */}
+          {/* Tab 2: Wireless & RF */}
+          <div
+            className={cn('h-full w-full', activeTab !== 'wireless' && 'hidden')}
+            inert={activeTab !== 'wireless' ? true : undefined}
+          >
+            <WirelessTab
+              isActive={activeTab === 'wireless'}
+              isConnected={
+                status === 'connected' && (sourceMode === 'usb' || Boolean(bridgeStatus?.activePort))
+              }
+              onSend={handleWrite}
+              onOpenCodeGen={openCodeGenWithPlatform}
+            />
+          </div>
+
+          {/* Tab 3: Virtual Shield */}
+          <div
+            className={cn('h-full w-full', activeTab !== 'shield' && 'hidden')}
+            inert={activeTab !== 'shield' ? true : undefined}
+          >
+            <VirtualShieldTab
+              isActive={activeTab === 'shield'}
+              isConnected={
+                status === 'connected' && (sourceMode === 'usb' || Boolean(bridgeStatus?.activePort))
+              }
+              onSendButton={handleSendShieldButton}
+              onScheduleSensors={handleScheduleShieldSensors}
+              onFlushSensorsNow={handleFlushShieldSensorsNow}
+              onOpenCodeGen={openCodeGenWithPlatform}
+            />
+          </div>
+
+          {/* Tab 4: Framebuffer */}
           <div
             className={cn('h-full w-full', activeTab !== 'framebuffer' && 'hidden')}
             inert={activeTab !== 'framebuffer' ? true : undefined}
@@ -836,7 +940,7 @@ function App() {
             />
           </div>
 
-          {/* Tab 3: Console */}
+          {/* Tab 5: Console */}
           <div
             className={cn('h-full w-full', activeTab !== 'console' && 'hidden')}
             inert={activeTab !== 'console' ? true : undefined}
@@ -854,27 +958,12 @@ function App() {
             />
           </div>
 
-          {/* Tab 4: Controls */}
+          {/* Tab 6: Controls */}
           <div
             className={cn('h-full w-full', activeTab !== 'controls' && 'hidden')}
             inert={activeTab !== 'controls' ? true : undefined}
           >
             <ControlsTab isActive={activeTab === 'controls'} onSend={handleWrite} />
-          </div>
-
-          {/* Tab 5: Wireless & RF */}
-          <div
-            className={cn('h-full w-full', activeTab !== 'wireless' && 'hidden')}
-            inert={activeTab !== 'wireless' ? true : undefined}
-          >
-            <WirelessTab
-              isActive={activeTab === 'wireless'}
-              isConnected={
-                status === 'connected' && (sourceMode === 'usb' || Boolean(bridgeStatus?.activePort))
-              }
-              onSend={handleWrite}
-              onOpenCodeGen={openCodeGenWithPlatform}
-            />
           </div>
         </main>
 

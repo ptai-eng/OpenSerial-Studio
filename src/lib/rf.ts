@@ -228,7 +228,7 @@ export function parseWifiChannel(raw: unknown): number | null {
   return raw;
 }
 
-function hasForbiddenKeysDeep(value: unknown, depth = 0): boolean {
+export function hasForbiddenKeysDeep(value: unknown, depth = 0): boolean {
   if (depth > 6 || value === null || typeof value !== 'object') return false;
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) {

@@ -5,19 +5,13 @@ import { ButtonControl } from '../../components/controls/ButtonControl';
 import { SliderControl } from '../../components/controls/SliderControl';
 import { ToggleControl } from '../../components/controls/ToggleControl';
 import { NumericControl } from '../../components/controls/NumericControl';
-import type { WorkspaceTab } from '../../lib/workspace';
+import { WORKSPACE_TAB_LABELS } from '../../lib/workspace';
 
 interface InspectorProps {
   onSend: (data: string) => void;
 }
 
-const TAB_TITLES: Record<WorkspaceTab, string> = {
-  telemetry: 'Telemetry & DSP',
-  framebuffer: 'Framebuffer',
-  console: 'Console & Sniffer',
-  controls: 'Control Panel',
-  wireless: 'Wireless & RF',
-};
+const TAB_TITLES = WORKSPACE_TAB_LABELS;
 
 export const Inspector: React.FC<InspectorProps> = ({ onSend }) => {
   const activeTab = useStudioStore((s) => s.activeTab);

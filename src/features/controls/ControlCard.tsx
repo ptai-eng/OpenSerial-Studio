@@ -18,6 +18,8 @@ interface ControlCardProps {
 
 const TAB_OPTIONS: { id: WorkspaceTab; label: string }[] = [
   { id: 'telemetry', label: 'Telemetry' },
+  { id: 'wireless', label: 'Wireless & RF' },
+  { id: 'shield', label: 'Virtual Shield' },
   { id: 'framebuffer', label: 'Framebuffer' },
   { id: 'console', label: 'Console' },
 ];

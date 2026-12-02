@@ -6,10 +6,14 @@ import {
   generateSTM32Code,
   generateMicroPythonCode,
   generateEsp32WirelessRfCode,
+  generateVirtualShieldArduinoCode,
+  generateVirtualShieldMicroPythonCode,
+  generateVirtualShieldSTM32Code,
   type ControlSpec,
   type CodegenPlatform,
 } from '../../lib/codegen';
 import { copyTextToClipboard } from '../../lib/clipboard';
+import { useVirtualShieldStore } from '../../store/virtualShieldStore';
 
 interface CodeGeneratorModalProps {
   isOpen: boolean;
@@ -19,7 +23,7 @@ interface CodeGeneratorModalProps {
   initialPlatform?: CodegenPlatform;
 }
 
-const PLATFORM_TABS: Array<{ id: CodegenPlatform; label: string; ext: string; subtitle: string }> = [
+const PLATFORM_TABS: Array<{ id: CodegenPlatform; label: string; ext: string; subtitle: string; filenamePrefix?: string }> = [
   {
     id: 'arduino',
     label: 'Arduino / ESP32 (JSON)',
@@ -50,6 +54,27 @@ const PLATFORM_TABS: Array<{ id: CodegenPlatform; label: string; ext: string; su
     ext: 'ino',
     subtitle: 'Unified Scanner + BLE NUS GATT + Wi-Fi iperf-mini (Huge APP partition)',
   },
+  {
+    id: 'shield_stm32',
+    label: 'Shield: STM32 HAL (C)',
+    ext: 'c',
+    subtitle: 'Virtual Shield HAL Shim — Static buffers + strstr/strtol/strtof (Zero heap, Zero scanf float)',
+    filenamePrefix: 'openserial_shield_hal',
+  },
+  {
+    id: 'shield_arduino',
+    label: 'Shield: Arduino / ESP32',
+    ext: 'ino',
+    subtitle: 'Virtual Shield HAL Shim — Zero heap Strings, handles vs_in buttons & sensors at 115200 bps',
+    filenamePrefix: 'openserial_shield_hal',
+  },
+  {
+    id: 'shield_micropython',
+    label: 'Shield: MicroPython',
+    ext: 'py',
+    subtitle: 'Virtual Shield HAL Shim — Non-blocking select.poll() + json loop for Pico / ESP32',
+    filenamePrefix: 'openserial_shield_hal',
+  },
 ];
 
 export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
@@ -61,6 +86,7 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<CodegenPlatform>(initialPlatform ?? 'arduino');
   const [copied, setCopied] = useState(false);
+  const shieldLayout = useVirtualShieldStore((s) => s.layout);
 
   useEffect(() => {
     if (isOpen && initialPlatform) {
@@ -79,7 +105,13 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
           ? generateSTM32Code(widgetKeys, controls)
           : activeTab === 'micropython'
             ? generateMicroPythonCode(widgetKeys, controls)
-            : generateEsp32WirelessRfCode();
+            : activeTab === 'esp32_rf'
+              ? generateEsp32WirelessRfCode()
+              : activeTab === 'shield_stm32'
+                ? generateVirtualShieldSTM32Code(shieldLayout)
+                : activeTab === 'shield_arduino'
+                  ? generateVirtualShieldArduinoCode(shieldLayout)
+                  : generateVirtualShieldMicroPythonCode(shieldLayout);
 
   const currentPlatform = PLATFORM_TABS.find((t) => t.id === activeTab)!;
 
@@ -96,7 +128,7 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `openserial_firmware.${currentPlatform.ext}`;
+    a.download = `${currentPlatform.filenamePrefix ?? 'openserial_firmware'}.${currentPlatform.ext}`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

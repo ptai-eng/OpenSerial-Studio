@@ -1,7 +1,42 @@
 export type ChartType = 'line' | 'bar' | 'gauge' | 'fft';
 /** @deprecated Legacy v2/v3.2 field retained only for importing older profile JSON files. */
 export type DemoPreset = 'dsp_harmonics' | 'pid_motor' | 'iot_env' | 'raymarcher_gpu';
-export type WorkspaceTab = 'telemetry' | 'framebuffer' | 'console' | 'controls' | 'wireless';
+export type WorkspaceTab =
+  | 'telemetry'
+  | 'wireless'
+  | 'shield'
+  | 'framebuffer'
+  | 'console'
+  | 'controls';
+
+export const WORKSPACE_TAB_ORDER: readonly WorkspaceTab[] = [
+  'telemetry',
+  'wireless',
+  'shield',
+  'framebuffer',
+  'console',
+  'controls',
+] as const;
+
+export const WORKSPACE_TAB_LABELS: Record<WorkspaceTab, string> = {
+  telemetry: 'Telemetry & DSP',
+  wireless: 'Wireless & RF',
+  shield: 'Virtual Shield',
+  framebuffer: 'Framebuffer',
+  console: 'Console & Sniffer',
+  controls: 'Control Panel',
+};
+
+export const HOTKEY_TO_TAB: Record<string, WorkspaceTab> = {
+  '1': 'telemetry',
+  '2': 'wireless',
+  '3': 'shield',
+  '4': 'framebuffer',
+  '5': 'console',
+  '6': 'controls',
+};
+
+export const VALID_WORKSPACE_TABS = new Set<WorkspaceTab>(WORKSPACE_TAB_ORDER);
 export type AutoOrManual = 'auto' | 'manual';
 export type PersistedSourceMode = 'usb' | 'bridge';
 
@@ -42,7 +77,7 @@ export interface WorkspaceProfile {
 export const WORKSPACE_STORAGE_KEY = 'openserial_studio_workspace_v2';
 
 const VALID_CHART_TYPES = new Set<ChartType>(['line', 'bar', 'gauge', 'fft']);
-const VALID_TABS = new Set<WorkspaceTab>(['telemetry', 'framebuffer', 'console', 'controls', 'wireless']);
+const VALID_TABS = VALID_WORKSPACE_TABS;
 
 function parseAutoOrManual(raw: unknown): AutoOrManual | undefined {
   return raw === 'auto' || raw === 'manual' ? raw : undefined;
