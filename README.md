@@ -94,7 +94,7 @@ Click **`Flasher`** in the top header to open the `esptool-js` Web Serial flashe
 
 - **All-in-One Studio (`Auto-Detect Chip`) across 7 ESP Chips:** Flash SHA-256-verified prebuilt binaries for **ESP32**, **ESP32-S3**, **ESP32-C3**, **ESP32-C6**, **ESP32-S2**, **ESP32-H2**, and **ESP8266** (`16` prebuilt targets, covering both UART USB bridges and Native USB CDC on ESP32-S3, C3, C6, S2, and H2, plus standalone ESP32-S3 RF Lab and Virtual Shield builds). Connect your board and let the flasher inspect the ROM chip ID and load matching flash offsets (`0x0`, `0x1000`, `0x8000`, `0xe000`, `0x10000`), or pick a chip pill to inspect and download raw `.bin` files.
 - **Local `.bin` (All ESP Chips):** Flash custom firmware images to any of the seven ESP chip families. Use `Auto-detect` or lock a target chip guard, inspect `0xE9` headers, and pick `0x10000`, `0x1000`, or `0x0` offset presets. Handles Windows `usbser.sys` / CH343 `RTS -> DTR` reset timing and releases active Bridge or USB port locks before syncing.
-- **USB NVS Wi-Fi Provisioning:** Write or clear Wi-Fi STA credentials (`wifi_set` / `wifi_clear`, NVS namespace `os_wifi`) over local USB Web Serial without recompiling firmware. Bridge WebSocket blocks these commands, and Console and HEX logs redact passphrases.
+- **USB NVS Wi-Fi Provisioning:** Write or clear Wi-Fi STA credentials (`wifi_set` / `wifi_clear`, NVS namespace `os_wifi`) over local USB Web Serial without recompiling firmware (Wi-Fi-capable ESP targets only; BLE-only ESP32-H2 shows an inline notice). Bridge WebSocket blocks these commands, and Console and HEX logs redact passphrases.
 
 ### Telemetry Parsing, Hardware Timebase, and Binary Demuxing
 
@@ -265,7 +265,7 @@ npm run bridge -- --no-mcp --static-dir ./dist --ws-host 127.0.0.1 --ws-port 876
 # Optional flags/env: OPENSERIAL_BRIDGE_TOKEN=<secret> --allow-origin https://openserial-studio.pages.dev --show-all-ports
 
 # Rebuild all 16 prebuilt firmware targets across 7 ESP chip families into public/firmware/
-npm run firmware:build -- --version 3.8.0
+npm run firmware:build -- --version 3.8.1
 
 # Deploy static frontend (including prebuilt firmware binaries) to Cloudflare Pages
 npm run build && npx wrangler pages deploy dist --branch main

@@ -427,10 +427,11 @@ static void handleCommandLine(const char* line) {
       vsRecompute();
       vsDirty = true;
     }
-    if (studioMode == STUDIO_MODE_WIRELESS) {
+    if (studioMode == STUDIO_MODE_WIRELESS || studioMode == STUDIO_MODE_ALL) {
       emitRfStatus();
+      lastRfScanMs = millis();
       startWifiScan();
-    } else if (studioMode != STUDIO_MODE_ALL && wifiScanning) {
+    } else if (wifiScanning) {
       WiFi.scanDelete();
       wifiScanning = false;
     }
@@ -455,12 +456,17 @@ static void handleCommandLine(const char* line) {
         }
       }
     }
-    if (extractFloatField(line, "\\"temp\\"", &fv)) { vsTempC = clampF(fv, -10.0f, 150.0f); changed = true; }
+    bool adc12 = strstr(line, "\\"adc12\\"") != nullptr;
+    bool adc10 = strstr(line, "\\"adc10\\"") != nullptr;
+    bool rawAdc = adc12 || adc10;
+    float maxC = adc12 ? 4095.0f : 1023.0f;
+    float vref = adc12 ? 3.3f : 5.0f;
+    if (extractFloatField(line, "\\"temp\\"", &fv)) { vsTempC = clampF(rawAdc ? ((fv / maxC) * vref) / 0.01f : fv, -10.0f, 150.0f); changed = true; }
     if (extractFloatField(line, "\\"hum\\"", &fv)) { vsHumPct = clampF(fv, 0.0f, 100.0f); changed = true; }
-    if (extractFloatField(line, "\\"lux\\"", &fv)) { vsLux = clampF(fv, 0.0f, 1000.0f); changed = true; }
+    if (extractFloatField(line, "\\"lux\\"", &fv)) { vsLux = clampF(rawAdc ? (fv / maxC) * 1000.0f : fv, 0.0f, 1000.0f); changed = true; }
     if (extractFloatField(line, "\\"dist\\"", &fv)) { vsDistCm = clampF(fv, 2.0f, 400.0f); changed = true; }
-    if (extractFloatField(line, "\\"p0\\"", &fv)) { vsP0Pct = clampF(fv, 0.0f, 100.0f); vsServoDeg = (uint8_t)((vsP0Pct * 180.0f) / 100.0f + 0.5f); changed = true; }
-    if (extractFloatField(line, "\\"p1\\"", &fv)) { vsP1Pct = clampF(fv, 0.0f, 100.0f); changed = true; }
+    if (extractFloatField(line, "\\"p0\\"", &fv)) { vsP0Pct = clampF(rawAdc ? (fv / maxC) * 100.0f : fv, 0.0f, 100.0f); vsServoDeg = (uint8_t)((vsP0Pct * 180.0f) / 100.0f + 0.5f); changed = true; }
+    if (extractFloatField(line, "\\"p1\\"", &fv)) { vsP1Pct = clampF(rawAdc ? (fv / maxC) * 100.0f : fv, 0.0f, 100.0f); changed = true; }
     if (changed) { vsRecompute(); vsDirty = true; }
     return;
   }
@@ -500,7 +506,7 @@ static void handleCommandLine(const char* line) {
     secureZeroMemory(savedSsid, sizeof(savedSsid));
     secureZeroMemory(savedPass, sizeof(savedPass));
     wifiCredsSaved = false;
-    WiFi.disconnect(true);
+    WiFi.disconnect(false);
     emitRfStatus();
     return;
   }
@@ -517,7 +523,7 @@ void setup() {
   if (wifiCredsSaved && savedSsid[0] != '\\0') {
     WiFi.begin(savedSsid, savedPass[0] ? savedPass : nullptr);
   } else {
-    WiFi.disconnect(true);
+    WiFi.disconnect(false);
   }
   vsRecompute();
   emitStudioAnnouncement();
@@ -559,7 +565,7 @@ void loop() {
     if (vsDirty || (now - vsLastTxMs) >= shieldIv) vsEmitState();
   }
   if (studioMode == STUDIO_MODE_FRAMEBUFFER) stepFramebufferStream();
-  if (studioMode == STUDIO_MODE_WIRELESS && autoRfEnabled && !wifiScanning && (now - lastRfScanMs >= autoRfIntervalMs)) {
+  if ((studioMode == STUDIO_MODE_WIRELESS || studioMode == STUDIO_MODE_ALL) && autoRfEnabled && !wifiScanning && (now - lastRfScanMs >= autoRfIntervalMs)) {
     lastRfScanMs = now;
     startWifiScan();
   }
@@ -603,12 +609,31 @@ static unsigned long lastShieldMs = 0;
 static unsigned long lastFbMs = 0;
 
 static float teleFreqHz = 2.0f;
+static float teleAmpV = 1.8f;
 static float vsTempC = 24.5f;
+static float vsHumPct = 52.0f;
+static float vsLux = 320.0f;
+static float vsDistCm = 42.0f;
 static float vsP0Pct = 50.0f;
+static float vsP1Pct = 65.0f;
 static uint8_t vsServoDeg = 90;
 static uint8_t vsLedMask = 0x03;
 static uint8_t vsLcdPage = 0;
+static uint8_t vsBtnPressed[8] = { 0 };
 static bool vsDirty = true;
+
+static float clampAvrF(float v, float lo, float hi) {
+  return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static bool extractAvrNum(const char* line, const char* key, float* outVal) {
+  const char* p = strstr(line, key);
+  if (!p) return false;
+  const char* col = strchr(p + strlen(key), ':');
+  if (!col) return false;
+  *outVal = (float)atof(col + 1);
+  return true;
+}
 
 static uint16_t fbIdx = 0;
 static uint16_t fbTick = 0;
@@ -626,7 +651,7 @@ static void emitStudioAnnouncement() {
 static void emitTelemetry() {
   unsigned long nowUs = micros();
   float tSec = (float)nowUs * 1.0e-6f;
-  float sig = 2.5f + 1.8f * sinf(6.28318f * teleFreqHz * tSec);
+  float sig = 2.5f + teleAmpV * sinf(6.28318f * teleFreqHz * tSec);
   int rawA0 = analogRead(A0);
   char sigStr[12];
   dtostrf(sig, 1, 3, sigStr);
@@ -639,7 +664,11 @@ static void emitShield() {
   char tStr[10];
   dtostrf(vsTempC, 1, 1, tStr);
   char row0[17], row1[17];
-  snprintf(row0, sizeof(row0), vsLcdPage ? "AVR PAGE 1      " : "T:%sC AVR OK   ", tStr);
+  if (vsLcdPage) {
+    snprintf(row0, sizeof(row0), "H:%3d%% D:%3dcm  ", (int)(vsHumPct + 0.5f), (int)(vsDistCm + 0.5f));
+  } else {
+    snprintf(row0, sizeof(row0), "T:%sC AVR OK   ", tStr);
+  }
   snprintf(row1, sizeof(row1), "P0:%3d%% SRV:%03u ", (int)(vsP0Pct + 0.5f), (unsigned)vsServoDeg);
   char tx[176];
   snprintf(
@@ -690,39 +719,40 @@ static void processLine(const char* line) {
     return;
   }
   if (strstr(line, "\\"vs_in\\"")) {
-    const char* bp = strstr(line, "\\"btn\\"");
-    if (bp) {
-      const char* col = strchr(bp, ':');
-      if (col) {
-        int bIdx = atoi(col + 1);
-        if (bIdx == 0) vsLcdPage = (uint8_t)!vsLcdPage;
-        vsLedMask ^= (uint8_t)(1U << (bIdx & 0x03));
+    float fv = 0.0f;
+    float sv = 0.0f;
+    if (extractAvrNum(line, "\\"btn\\"", &fv)) {
+      int bIdx = (int)fv;
+      if (bIdx >= 0 && bIdx < 8) {
+        uint8_t prev = vsBtnPressed[bIdx];
+        uint8_t pressed = 1U;
+        if (extractAvrNum(line, "\\"state\\"", &sv)) {
+          pressed = strstr(line, "\\"low\\"") ? (sv < 0.5f ? 1U : 0U) : (sv >= 0.5f ? 1U : 0U);
+        }
+        vsBtnPressed[bIdx] = pressed;
         vsDirty = true;
+        if (!prev && pressed) {
+          if (bIdx == 0) vsLcdPage = (uint8_t)!vsLcdPage;
+          vsLedMask ^= (uint8_t)(1U << (bIdx & 0x07));
+        }
       }
     }
-    const char* tp = strstr(line, "\\"temp\\"");
-    if (tp) {
-      const char* col = strchr(tp, ':');
-      if (col) { vsTempC = (float)atof(col + 1); vsDirty = true; }
-    }
-    const char* pp = strstr(line, "\\"p0\\"");
-    if (pp) {
-      const char* col = strchr(pp, ':');
-      if (col) {
-        vsP0Pct = (float)atof(col + 1);
-        if (vsP0Pct < 0.0f) vsP0Pct = 0.0f;
-        if (vsP0Pct > 100.0f) vsP0Pct = 100.0f;
-        vsServoDeg = (uint8_t)((vsP0Pct * 180.0f) / 100.0f);
-        vsDirty = true;
-      }
-    }
+    bool adc12 = strstr(line, "\\"adc12\\"") != nullptr;
+    bool adc10 = strstr(line, "\\"adc10\\"") != nullptr;
+    bool rawAdc = adc12 || adc10;
+    float maxC = adc12 ? 4095.0f : 1023.0f;
+    float vref = adc12 ? 3.3f : 5.0f;
+    if (extractAvrNum(line, "\\"temp\\"", &fv)) { vsTempC = clampAvrF(rawAdc ? ((fv / maxC) * vref) / 0.01f : fv, -10.0f, 150.0f); vsDirty = true; }
+    if (extractAvrNum(line, "\\"hum\\"", &fv)) { vsHumPct = clampAvrF(fv, 0.0f, 100.0f); vsDirty = true; }
+    if (extractAvrNum(line, "\\"lux\\"", &fv)) { vsLux = clampAvrF(rawAdc ? (fv / maxC) * 1000.0f : fv, 0.0f, 1000.0f); vsDirty = true; }
+    if (extractAvrNum(line, "\\"dist\\"", &fv)) { vsDistCm = clampAvrF(fv, 2.0f, 400.0f); vsDirty = true; }
+    if (extractAvrNum(line, "\\"p0\\"", &fv)) { vsP0Pct = clampAvrF(rawAdc ? (fv / maxC) * 100.0f : fv, 0.0f, 100.0f); vsServoDeg = (uint8_t)((vsP0Pct * 180.0f) / 100.0f + 0.5f); vsDirty = true; }
+    if (extractAvrNum(line, "\\"p1\\"", &fv)) { vsP1Pct = clampAvrF(rawAdc ? (fv / maxC) * 100.0f : fv, 0.0f, 100.0f); vsDirty = true; }
     return;
   }
-  const char* fp = strstr(line, "\\"freq_hz\\"");
-  if (fp) {
-    const char* col = strchr(fp, ':');
-    if (col) teleFreqHz = (float)atof(col + 1);
-  }
+  float ctrlVal = 0.0f;
+  if (extractAvrNum(line, "\\"freq_hz\\"", &ctrlVal)) teleFreqHz = clampAvrF(ctrlVal, 0.5f, 40.0f);
+  if (extractAvrNum(line, "\\"amp\\"", &ctrlVal)) teleAmpV = clampAvrF(ctrlVal, 0.1f, 3.0f);
 }
 
 void setup() {
@@ -797,14 +827,39 @@ static uint32_t g_lastTeleTick = 0U;
 static uint32_t g_lastShieldTick = 0U;
 static uint32_t g_lastFbTick = 0U;
 static float g_teleFreqHz = 5.0f;
+static float g_teleAmpV = 1.40f;
 
 static float g_vsTempC = 24.8f;
+static float g_vsHumPct = 52.0f;
+static float g_vsLux = 320.0f;
+static float g_vsDistCm = 42.0f;
 static float g_vsP0Pct = 50.0f;
+static float g_vsP1Pct = 65.0f;
 static uint8_t g_vsServoDeg = 90U;
 static uint8_t g_vsLedMask = 0x03U;
+static uint8_t g_vsLcdPage = 0U;
+static uint8_t g_vsBtnPressed[8] = { 0 };
 static uint8_t g_vsDirty = 1U;
 static uint16_t g_fbIdx = 0U;
 static uint16_t g_fbTick = 0U;
+
+static float os_clamp_f(float v, float lo, float hi) {
+    return (v < lo) ? lo : ((v > hi) ? hi : v);
+}
+
+static uint8_t os_extract_f(const char *line, const char *key, float *outVal) {
+    const char *p = strstr(line, key);
+    if (!p) return 0U;
+    const char *col = strchr(p + strlen(key), ':');
+    if (!col) return 0U;
+    const char *vstart = col + 1;
+    while (*vstart == ' ' || *vstart == '\\t') vstart++;
+    char *endp = NULL;
+    float v = strtof(vstart, &endp);
+    if (endp == vstart) return 0U;
+    *outVal = v;
+    return 1U;
+}
 
 static void os_uart_write_str(const char *s, size_t len) {
     if (s && len > 0U) {
@@ -838,7 +893,7 @@ static void os_emit_telemetry(void) {
     char tx[OS_TX_BUF_SIZE];
     uint32_t ms = HAL_GetTick();
     float tSec = (float)ms * 0.001f;
-    float sig = 1.65f + 1.40f * sinf(6.2831853f * g_teleFreqHz * tSec);
+    float sig = 1.65f + g_teleAmpV * sinf(6.2831853f * g_teleFreqHz * tSec);
     int mv = (int)(sig * 1000.0f);
     int n = snprintf(
         tx, sizeof(tx),
@@ -853,7 +908,11 @@ static void os_emit_shield(void) {
     char tStr[12];
     char row0[17], row1[17];
     os_format_tenths(tStr, sizeof(tStr), g_vsTempC);
-    snprintf(row0, sizeof(row0), "T:%sC STM32    ", tStr);
+    if (g_vsLcdPage) {
+        snprintf(row0, sizeof(row0), "H:%3d%% D:%3dcm  ", (int)(g_vsHumPct + 0.5f), (int)(g_vsDistCm + 0.5f));
+    } else {
+        snprintf(row0, sizeof(row0), "T:%sC STM32    ", tStr);
+    }
     snprintf(row1, sizeof(row1), "P0:%3d%% SRV:%03u ", (int)(g_vsP0Pct + 0.5f), (unsigned)g_vsServoDeg);
     int n = snprintf(
         tx, sizeof(tx),
@@ -888,22 +947,41 @@ static void os_process_rx(const char *line) {
         return;
     }
     if (strstr(line, "\\"vs_in\\"")) {
-        const char *tp = strstr(line, "\\"temp\\"");
-        if (tp) {
-            const char *col = strchr(tp, ':');
-            if (col) { g_vsTempC = strtof(col + 1, NULL); g_vsDirty = 1U; }
-        }
-        const char *pp = strstr(line, "\\"p0\\"");
-        if (pp) {
-            const char *col = strchr(pp, ':');
-            if (col) {
-                g_vsP0Pct = strtof(col + 1, NULL);
-                if (g_vsP0Pct < 0.0f) g_vsP0Pct = 0.0f;
-                if (g_vsP0Pct > 100.0f) g_vsP0Pct = 100.0f;
-                g_vsServoDeg = (uint8_t)((g_vsP0Pct * 180.0f) / 100.0f);
+        float fv = 0.0f;
+        float sv = 0.0f;
+        if (os_extract_f(line, "\\"btn\\"", &fv)) {
+            int bIdx = (int)fv;
+            if (bIdx >= 0 && bIdx < 8) {
+                uint8_t prev = g_vsBtnPressed[bIdx];
+                uint8_t pressed = 1U;
+                if (os_extract_f(line, "\\"state\\"", &sv)) {
+                    pressed = strstr(line, "\\"low\\"") ? (sv < 0.5f ? 1U : 0U) : (sv >= 0.5f ? 1U : 0U);
+                }
+                g_vsBtnPressed[bIdx] = pressed;
                 g_vsDirty = 1U;
+                if (!prev && pressed) {
+                    if (bIdx == 0) g_vsLcdPage = (uint8_t)!g_vsLcdPage;
+                    g_vsLedMask ^= (uint8_t)(1U << (bIdx & 0x07));
+                }
             }
         }
+        uint8_t adc12 = strstr(line, "\\"adc12\\"") != NULL ? 1U : 0U;
+        uint8_t adc10 = strstr(line, "\\"adc10\\"") != NULL ? 1U : 0U;
+        uint8_t rawAdc = (uint8_t)(adc12 || adc10);
+        float maxC = adc12 ? 4095.0f : 1023.0f;
+        float vref = adc12 ? 3.3f : 5.0f;
+        if (os_extract_f(line, "\\"temp\\"", &fv)) { g_vsTempC = os_clamp_f(rawAdc ? ((fv / maxC) * vref) / 0.01f : fv, -10.0f, 150.0f); g_vsDirty = 1U; }
+        if (os_extract_f(line, "\\"hum\\"", &fv)) { g_vsHumPct = os_clamp_f(fv, 0.0f, 100.0f); g_vsDirty = 1U; }
+        if (os_extract_f(line, "\\"lux\\"", &fv)) { g_vsLux = os_clamp_f(rawAdc ? (fv / maxC) * 1000.0f : fv, 0.0f, 1000.0f); g_vsDirty = 1U; }
+        if (os_extract_f(line, "\\"dist\\"", &fv)) { g_vsDistCm = os_clamp_f(fv, 2.0f, 400.0f); g_vsDirty = 1U; }
+        if (os_extract_f(line, "\\"p0\\"", &fv)) { g_vsP0Pct = os_clamp_f(rawAdc ? (fv / maxC) * 100.0f : fv, 0.0f, 100.0f); g_vsServoDeg = (uint8_t)((g_vsP0Pct * 180.0f) / 100.0f + 0.5f); g_vsDirty = 1U; }
+        if (os_extract_f(line, "\\"p1\\"", &fv)) { g_vsP1Pct = os_clamp_f(rawAdc ? (fv / maxC) * 100.0f : fv, 0.0f, 100.0f); g_vsDirty = 1U; }
+        return;
+    }
+    {
+        float ctrlVal = 0.0f;
+        if (os_extract_f(line, "\\"freq_hz\\"", &ctrlVal)) g_teleFreqHz = os_clamp_f(ctrlVal, 0.5f, 40.0f);
+        if (os_extract_f(line, "\\"amp\\"", &ctrlVal)) g_teleAmpV = os_clamp_f(ctrlVal, 0.1f, 3.0f);
     }
 }
 
@@ -993,14 +1071,30 @@ if HAS_WIFI:
 BOARD_NAME = "MicroPython + Wi-Fi" if HAS_WIFI else "MicroPython MCU"
 current_mode = "telemetry"
 tele_freq_hz = 5.0
-vs_state = {"temp": 24.8, "hum": 52.0, "dist": 42.0, "p0": 50.0, "servo": 90, "led_mask": 3, "page": 0}
+tele_amp_v = 1.35
+rf_auto = True
+rf_mode = "wifi" if HAS_WIFI else "ble"
+vs_state = {"temp": 24.8, "hum": 52.0, "lux": 320.0, "dist": 42.0, "p0": 50.0, "p1": 65.0, "servo": 90, "led_mask": 3, "page": 0, "btn": [0] * 8}
 vs_dirty = True
 fb_idx = 0
 fb_tick = 0
+AUTH_MAP = {0: "OPEN", 1: "WEP", 2: "WPA", 3: "WPA2", 4: "WPA/WPA2", 5: "WPA2_EAP"}
 
 def emit_announcement():
     env = {"os_studio": {"proto": 1, "board": BOARD_NAME, "caps": CAPS, "mode": current_mode}}
     sys.stdout.write(json.dumps(env) + "\\n")
+
+def emit_rf_status():
+    sys.stdout.write(json.dumps({
+        "rf": "status",
+        "mode": rf_mode,
+        "auto": rf_auto,
+        "interval_ms": 4000,
+        "wifi_scanning": False,
+        "ble_scanning": False,
+        "wifi_capable": HAS_WIFI,
+        "ble_capable": False,
+    }) + "\\n")
 
 def send_pixel_512(x, y, r, g, b, core_id=0):
     packed = (int(core_id) & 0x3F) | (((int(x) >> 8) & 0x01) << 6) | (((int(y) >> 8) & 0x01) << 7)
@@ -1009,13 +1103,16 @@ def send_pixel_512(x, y, r, g, b, core_id=0):
 def emit_telemetry():
     now_us = time.ticks_us()
     t_sec = now_us * 1.0e-6
-    sig = 1.65 + 1.35 * math.sin(6.283185 * tele_freq_hz * t_sec)
+    sig = 1.65 + tele_amp_v * math.sin(6.283185 * tele_freq_hz * t_sec)
     sys.stdout.write(json.dumps({"t_us": now_us, "Signal_V": round(sig, 4)}) + "\\n")
 
 def emit_shield():
     global vs_dirty
     t_str = "%.1f" % vs_state["temp"]
-    r0 = ("T:%sC H:%d%%" % (t_str, int(vs_state["hum"]))).ljust(16)[:16]
+    if vs_state["page"]:
+        r0 = ("H:%d%% D:%dcm" % (int(vs_state["hum"]), int(vs_state["dist"]))).ljust(16)[:16]
+    else:
+        r0 = ("T:%sC H:%d%%" % (t_str, int(vs_state["hum"]))).ljust(16)[:16]
     r1 = ("P0:%d%% SRV:%03d" % (int(vs_state["p0"]), int(vs_state["servo"]))).ljust(16)[:16]
     pkt = {
         "vs": {
@@ -1043,9 +1140,11 @@ def scan_wifi_once():
     for item in nets:
         ssid = item[0].decode("utf-8", "replace") if isinstance(item[0], bytes) else str(item[0])
         bssid = ":".join("%02X" % b for b in item[1])
+        auth_code = int(item[4]) if len(item) > 4 else 3
+        auth_label = AUTH_MAP.get(auth_code, "WPA2")
         sys.stdout.write(json.dumps({
             "rf": "wifi_ap", "scan": seq, "ssid": ssid, "bssid": bssid,
-            "ch": int(item[2]), "sec": "none", "rssi": int(item[3]), "auth": "WPA2", "t_ms": time.ticks_ms()
+            "ch": int(item[2]), "sec": "none", "rssi": int(item[3]), "auth": auth_label, "t_ms": time.ticks_ms()
         }) + "\\n")
     sys.stdout.write(json.dumps({"rf": "wifi_scan_end", "scan": seq, "count": len(nets), "t_ms": time.ticks_ms()}) + "\\n")
 
@@ -1073,19 +1172,61 @@ while True:
                         current_mode = tab
                     if current_mode in ("shield", "all"):
                         vs_dirty = True
+                    if current_mode in ("wireless", "all") and HAS_WIFI:
+                        emit_rf_status()
+                        last_rf = 0
                     emit_announcement()
                 elif cname == "rf_scan_wifi":
                     scan_wifi_once()
+                elif cname == "rf_auto":
+                    rf_auto = bool(cmd.get("enabled", True))
+                    emit_rf_status()
+                elif cname == "rf_mode":
+                    rm = str(cmd.get("mode", rf_mode))
+                    if rm in ("wifi", "ble", "coex"):
+                        rf_mode = rm
+                    emit_rf_status()
                 elif "vs_in" in cmd:
                     vin = cmd["vs_in"]
+                    if "btn" in vin:
+                        b_idx = int(vin["btn"])
+                        if 0 <= b_idx < 8:
+                            prev = vs_state["btn"][b_idx]
+                            pol_low = str(vin.get("pol", "high")) == "low"
+                            st_val = int(vin.get("state", 0 if pol_low else 1))
+                            pressed = 1 if ((st_val == 0) if pol_low else (st_val == 1)) else 0
+                            vs_state["btn"][b_idx] = pressed
+                            if not prev and pressed:
+                                if b_idx == 0:
+                                    vs_state["page"] = 1 - vs_state["page"]
+                                vs_state["led_mask"] ^= (1 << (b_idx & 0x07))
+                    mode = str(vin.get("mode", "phys"))
+                    raw_adc = mode in ("adc12", "adc10")
+                    max_c = 4095.0 if mode == "adc12" else 1023.0
+                    vref = 3.3 if mode == "adc12" else 5.0
                     if "temp" in vin:
-                        vs_state["temp"] = float(vin["temp"])
+                        fv = float(vin["temp"])
+                        vs_state["temp"] = max(-10.0, min(150.0, ((fv / max_c) * vref) / 0.01 if raw_adc else fv))
                     if "hum" in vin:
-                        vs_state["hum"] = float(vin["hum"])
+                        vs_state["hum"] = max(0.0, min(100.0, float(vin["hum"])))
+                    if "lux" in vin:
+                        fv = float(vin["lux"])
+                        vs_state["lux"] = max(0.0, min(1000.0, (fv / max_c) * 1000.0 if raw_adc else fv))
+                    if "dist" in vin:
+                        vs_state["dist"] = max(2.0, min(400.0, float(vin["dist"])))
                     if "p0" in vin:
-                        vs_state["p0"] = max(0.0, min(100.0, float(vin["p0"])))
+                        fv = float(vin["p0"])
+                        vs_state["p0"] = max(0.0, min(100.0, (fv / max_c) * 100.0 if raw_adc else fv))
                         vs_state["servo"] = int((vs_state["p0"] * 180.0) / 100.0)
+                    if "p1" in vin:
+                        fv = float(vin["p1"])
+                        vs_state["p1"] = max(0.0, min(100.0, (fv / max_c) * 100.0 if raw_adc else fv))
                     vs_dirty = True
+                else:
+                    if "freq_hz" in cmd:
+                        tele_freq_hz = max(0.5, min(40.0, float(cmd["freq_hz"])))
+                    if "amp" in cmd:
+                        tele_amp_v = max(0.1, min(3.0, float(cmd["amp"])))
             except Exception:
                 pass
 
@@ -1099,7 +1240,7 @@ while True:
     if current_mode in ("shield", "all") and (vs_dirty or time.ticks_diff(now, last_shield) >= (250 if current_mode == "all" else 100)):
         last_shield = now
         emit_shield()
-    if current_mode == "wireless" and HAS_WIFI and time.ticks_diff(now, last_rf) >= 4000:
+    if current_mode in ("wireless", "all") and HAS_WIFI and rf_auto and rf_mode != "ble" and time.ticks_diff(now, last_rf) >= 4000:
         last_rf = now
         scan_wifi_once()
     if current_mode == "framebuffer" and time.ticks_diff(now, last_fb) >= 20:

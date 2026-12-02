@@ -146,6 +146,12 @@ describe('v3.8.0 Phase 2: Multi-Platform All-in-One Codegen Templates', () => {
     assert.equal(/while\s*\(\s*!Serial\s*\)/.test(stripCComments(code)), false, 'must not block Native USB CDC');
     assert.equal(/\bString\s+[A-Za-z_]\w*/.test(stripCComments(code)), false, 'must avoid Arduino String heap churn');
     assert.equal(/OpenSerial Studio v3\./i.test(code), false, 'must avoid hardcoded release tag');
+    assert.equal(/WiFi\.disconnect\s*\(\s*true\b/.test(stripCComments(code)), false, 'must not disable Wi-Fi PHY on clear/boot (E BOD fix)');
+    assert.ok(code.includes('WiFi.disconnect(false, false)'));
+    assert.ok(code.includes('WiFi.scanNetworks(true /* async */, true /* show_hidden */, false /* passive */, 120 /* max_ms_per_chan */)'));
+    assert.ok(code.includes('coexBlePending') && code.includes('maybeStartPendingCoexBle') && code.includes('triggerScheduledRfCycle'));
+    assert.ok(code.includes('ensureWifiStaReady') && code.includes('xQueueReset(bleQueue)'));
+    assert.ok(code.includes('if (studioIsWirelessActive())') && code.includes('if (studioIsWirelessActive() && !busyBench && autoEnabled'));
   });
 
   it('generates ESP8266, Arduino AVR, STM32 HAL, and MicroPython All-in-One templates cleanly', () => {
@@ -153,6 +159,9 @@ describe('v3.8.0 Phase 2: Multi-Platform All-in-One Codegen Templates', () => {
     assert.ok(esp8266.includes('<ESP8266WiFi.h>'));
     assert.ok(esp8266.includes('<EEPROM.h>'));
     assert.ok(esp8266.includes('tab_mode'));
+    assert.ok(esp8266.includes('studioMode == STUDIO_MODE_WIRELESS || studioMode == STUDIO_MODE_ALL'));
+    assert.ok(esp8266.includes('\\"adc12\\"') && esp8266.includes('\\"adc10\\"'));
+    assert.equal(/WiFi\.disconnect\s*\(\s*true\b/.test(stripCComments(esp8266)), false);
     assert.equal(/\bString\s+[A-Za-z_]\w*/.test(stripCComments(esp8266)), false);
     assert.equal(/OpenSerial Studio v3\./i.test(esp8266), false);
 
@@ -160,6 +169,7 @@ describe('v3.8.0 Phase 2: Multi-Platform All-in-One Codegen Templates', () => {
     assert.ok(avr.includes('Arduino AVR'));
     assert.ok(avr.includes('tab_mode'));
     assert.ok(avr.includes('0xAA') && avr.includes('0x55'));
+    assert.ok(avr.includes('extractAvrNum') && avr.includes('vsBtnPressed') && avr.includes('\\"adc12\\"') && avr.includes('\\"amp\\"'));
     assert.equal(/\bString\s+[A-Za-z_]\w*/.test(stripCComments(avr)), false);
     assert.equal(/OpenSerial Studio v3\./i.test(avr), false);
 
@@ -167,6 +177,7 @@ describe('v3.8.0 Phase 2: Multi-Platform All-in-One Codegen Templates', () => {
     assert.ok(stm32.includes('HAL_UARTEx_ReceiveToIdle_DMA'));
     assert.ok(stm32.includes('os_studio'));
     assert.ok(stm32.includes('tab_mode'));
+    assert.ok(stm32.includes('os_extract_f') && stm32.includes('g_vsBtnPressed') && stm32.includes('\\"adc12\\"') && stm32.includes('\\"amp\\"'));
     assert.equal(
       /\b(?:malloc|calloc|realloc|cJSON)\b/.test(stripCComments(stm32)),
       false,
@@ -180,7 +191,14 @@ describe('v3.8.0 Phase 2: Multi-Platform All-in-One Codegen Templates', () => {
     assert.ok(mpy.includes('os_studio'));
     assert.ok(mpy.includes('tab_mode'));
     assert.ok(mpy.includes('network.WLAN'));
+    assert.ok(mpy.includes('emit_rf_status') && mpy.includes('AUTH_MAP') && mpy.includes('"adc12"') && mpy.includes('("wireless", "all")'));
     assert.equal(/OpenSerial Studio v3\./i.test(mpy), false);
+
+    const flasherSrc = fs.readFileSync(
+      path.resolve(import.meta.dirname, '..', 'src', 'features', 'flasher', 'WebFlasherPanel.tsx'),
+      'utf8',
+    );
+    assert.ok(flasherSrc.includes('isBleOnlyH2Target') && flasherSrc.includes('ESP32-H2 Notice:'));
   });
 });
 

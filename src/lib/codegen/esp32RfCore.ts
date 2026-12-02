@@ -452,8 +452,10 @@ static uint32_t autoIntervalMs = 4000;
 static uint32_t lastAutoTriggerMs = 0;
 static uint32_t wifiScanSeq = 0;
 static bool wifiScanning = false;
+static bool wifiStaReady = false;
 static volatile uint32_t droppedBleCount = 0;
 static volatile bool bleScanning = false;
+static bool coexBlePending = false;
 
 // Runtime NVS Wi-Fi STA credentials (namespace "os_wifi", zero heap Strings)
 static char nvsWifiSsid[33] = { 0 };
@@ -1171,13 +1173,15 @@ static void onBleScanDone(BLEScanResults results) {
 #endif // !OS_BLE_V4
 
 static void stopBleScanNow() {
-  if (!bleScanning) return;
+  if (bleScanning) {
 #if OS_BLE_V4
-  if (bleScanReady) bleScanHandle.stop();
+    if (bleScanReady) bleScanHandle.stop();
 #else
-  if (pBleScan) pBleScan->stop();
+    if (pBleScan) pBleScan->stop();
 #endif
-  bleScanning = false;
+    bleScanning = false;
+  }
+  if (bleQueue != nullptr) xQueueReset(bleQueue);
 }
 
 static void startAsyncBleScan(uint32_t durationMs) {
@@ -1200,12 +1204,17 @@ static void startAsyncBleScan(uint32_t durationMs) {
 
 static void drainBleQueue() {
   if (bleQueue == nullptr) return;
-  BleAdvRecord rec;
+${studio ? `  if (!studioIsWirelessActive()) {
+    xQueueReset(bleQueue);
+    return;
+  }
+` : ''}  BleAdvRecord rec;
   char escapedName[260];
   char txPwrField[24];
   char svcField[64];
+  uint8_t budget = 8;
 
-  while (xQueueReceive(bleQueue, &rec, 0) == pdTRUE) {
+  while (budget-- > 0 && xQueueReceive(bleQueue, &rec, 0) == pdTRUE) {
     writeJsonEscaped(escapedName, sizeof(escapedName), (const uint8_t*)rec.name, strlen(rec.name));
     if (rec.hasTxPwr) snprintf(txPwrField, sizeof(txPwrField), ",\\"tx_pwr\\":%d", (int)rec.txPwr);
     else txPwrField[0] = '\\0';
@@ -1227,16 +1236,51 @@ static void startAsyncBleScan(uint32_t durationMs) { (void)durationMs; }
 static void drainBleQueue() {}
 #endif // OS_HAS_BLE
 
+static bool isRfBusyBench() {
+#if ENABLE_WIFI_BENCH && OS_HAS_WIFI
+  if (wbPhase != WB_IDLE) return true;
+#endif
+#if ENABLE_BLE_GATT && OS_HAS_BLE
+  if (bleGattConnected || bleRxStreamActive) return true;
+#endif
+  return false;
+}
+
+static void maybeStartPendingCoexBle() {
+  if (!coexBlePending) return;
+  coexBlePending = false;
+#if OS_HAS_BLE
+  if (${studio ? 'studioIsWirelessActive() && ' : ''}autoEnabled && rfMode == 2 && !isRfBusyBench() && !bleScanning) {
+    lastAutoTriggerMs = millis();
+    startAsyncBleScan(1800);
+  }
+#endif
+}
+
 #if OS_HAS_WIFI
+static void ensureWifiStaReady() {
+  if (wifiStaReady) return;
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect(false, false);
+  delay(80);
+  wifiStaReady = true;
+}
+
 static void startAsyncWifiScan() {
   if (wifiScanning) return;
 #if ENABLE_WIFI_BENCH
   if (wbPhase != WB_IDLE) return;
 #endif
-  int16_t rc = WiFi.scanNetworks(true /* async */, true /* show_hidden */);
+#if OS_HAS_BLE
+  if (bleScanning) stopBleScanNow();
+#endif
+  ensureWifiStaReady();
+  int16_t rc = WiFi.scanNetworks(true /* async */, true /* show_hidden */, false /* passive */, 120 /* max_ms_per_chan */);
   if (rc == WIFI_SCAN_RUNNING) {
     wifiScanning = true;
     emitRfStatus();
+  } else {
+    maybeStartPendingCoexBle();
   }
 }
 
@@ -1249,6 +1293,7 @@ static void pollWifiScan() {
   if (count < 0) {
     WiFi.scanDelete();
     emitRfStatus();
+    maybeStartPendingCoexBle();
     return;
   }
 
@@ -1281,11 +1326,37 @@ static void pollWifiScan() {
 
   WiFi.scanDelete();
   emitRfStatus();
+  maybeStartPendingCoexBle();
 }
 #else
 static void startAsyncWifiScan() {}
 static void pollWifiScan() {}
 #endif // OS_HAS_WIFI
+
+// TDM scheduler: finishes Wi-Fi scan cleanly before triggering BLE scan in coex mode
+static void triggerScheduledRfCycle() {
+#if OS_HAS_WIFI && OS_HAS_BLE
+  if (rfMode == 0) {
+    coexBlePending = false;
+    if (bleScanning) stopBleScanNow();
+    if (!wifiScanning) startAsyncWifiScan();
+  } else if (rfMode == 1) {
+    coexBlePending = false;
+    if (!bleScanning) startAsyncBleScan(2000);
+  } else {
+    if (!wifiScanning && !bleScanning) {
+      coexBlePending = true;
+      startAsyncWifiScan();
+    }
+  }
+#elif OS_HAS_WIFI
+  coexBlePending = false;
+  if (!wifiScanning) startAsyncWifiScan();
+#elif OS_HAS_BLE
+  coexBlePending = false;
+  if (!bleScanning) startAsyncBleScan(2000);
+#endif
+}
 
 #if ENABLE_WIFI_BENCH && OS_HAS_WIFI
 static void beginWifiBenchTransport() {
@@ -1404,6 +1475,7 @@ static void startWifiBenchRequest(uint8_t proto, const char* host, uint16_t port
   }
 
   emitWifiBenchStatus("connecting", "");
+  ensureWifiStaReady();
   if (WiFi.status() == WL_CONNECTED) {
     beginWifiBenchTransport();
   } else {
@@ -1678,18 +1750,17 @@ ${studio ? `  if (strstr(line, "\\"studio_hello\\"") != nullptr) {
       vsRecompute();
       vsDirty = true;
     }
-    if (studioMode == STUDIO_MODE_WIRELESS) {
+    if (studioIsWirelessActive()) {
       emitRfStatus();
-      lastAutoTriggerMs = 0;
-#if OS_HAS_WIFI
-      if (!wifiScanning) startAsyncWifiScan();
-#endif
-    } else if (studioMode != STUDIO_MODE_ALL) {
+      lastAutoTriggerMs = millis();
+      triggerScheduledRfCycle();
+    } else {
+      coexBlePending = false;
 #if OS_HAS_WIFI
       if (wifiScanning) { WiFi.scanDelete(); wifiScanning = false; }
 #endif
 #if OS_HAS_BLE
-      if (bleScanning) stopBleScanNow();
+      stopBleScanNow();
 #endif
     }
     emitStudioAnnouncement();
@@ -1740,15 +1811,26 @@ ${studio ? `  if (strstr(line, "\\"studio_hello\\"") != nullptr) {
   } else if (strstr(line, "\\"rf_scan_ble\\"") != nullptr) {
     int32_t dur = 3000;
     extractIntField(line, "\\"duration_ms\\"", &dur);
+    coexBlePending = false;
+#if OS_HAS_WIFI
+    if (wifiScanning) { WiFi.scanDelete(); wifiScanning = false; }
+#endif
     startAsyncBleScan((uint32_t)(dur < 500 ? 500 : dur));
   } else if (strstr(line, "\\"rf_mode\\"") != nullptr) {
     if (strstr(line, "\\"wifi\\"") != nullptr) rfMode = 0;
     else if (strstr(line, "\\"ble\\"") != nullptr) rfMode = 1;
     else if (strstr(line, "\\"coex\\"") != nullptr) rfMode = 2;
+    coexBlePending = false;
+#if OS_HAS_BLE
+    if (rfMode == 0 && bleScanning) stopBleScanNow();
+#endif
+#if OS_HAS_WIFI
+    if (rfMode == 1 && wifiScanning) { WiFi.scanDelete(); wifiScanning = false; }
+#endif
     emitRfStatus();
   } else if (strstr(line, "\\"rf_auto\\"") != nullptr) {
     if (strstr(line, "true") != nullptr) autoEnabled = true;
-    else if (strstr(line, "false") != nullptr) autoEnabled = false;
+    else if (strstr(line, "false") != nullptr) { autoEnabled = false; coexBlePending = false; }
     int32_t iv = (int32_t)autoIntervalMs;
     if (extractIntField(line, "\\"interval_ms\\"", &iv)) {
       if (iv < 2000) iv = 2000;
@@ -1804,6 +1886,7 @@ ${studio ? `  if (strstr(line, "\\"studio_hello\\"") != nullptr) {
           memcpy(nvsWifiPass, passBuf, passLen + 1);
           wifiCredsSaved = true;
 #if OS_HAS_WIFI
+          ensureWifiStaReady();
           WiFi.disconnect(false, false);
           WiFi.setAutoReconnect(true);
           WiFi.begin(nvsWifiSsid, (nvsWifiPass[0] != '\\0') ? nvsWifiPass : nullptr);
@@ -1824,7 +1907,7 @@ ${studio ? `  if (strstr(line, "\\"studio_hello\\"") != nullptr) {
     secureZeroMemory(nvsWifiPass, sizeof(nvsWifiPass));
     wifiCredsSaved = false;
 #if OS_HAS_WIFI
-    WiFi.disconnect(true, false);
+    if (wifiStaReady) WiFi.disconnect(false, false);
 #endif
     emitRfStatus();
   }
@@ -1851,25 +1934,25 @@ static void pollSerialCommands() {
 
 void setup() {
   Serial.begin(UART_BAUD);
-  delay(250);
+  delay(300);
 
   loadWifiCredentialsFromNvs();
 #if OS_HAS_WIFI
-  WiFi.mode(WIFI_STA);
   const char* effSsid = getEffectiveWifiSsid();
   const char* effPass = getEffectiveWifiPass();
 #if ENABLE_WIFI_BENCH
-  if (effSsid[0] != '\\0') {
-    WiFi.setAutoReconnect(true);
-    WiFi.begin(effSsid, (effPass != nullptr && effPass[0] != '\\0') ? effPass : nullptr);
-  } else {
-    WiFi.disconnect(true, false);
+  if (${studio ? 'effSsid[0] != \'\\0\'' : 'true'}) {
+    ensureWifiStaReady();
+    if (effSsid[0] != '\\0') {
+      WiFi.setAutoReconnect(true);
+      WiFi.begin(effSsid, (effPass != nullptr && effPass[0] != '\\0') ? effPass : nullptr);
+    }
+    delay(150);
   }
 #else
   (void)effSsid;
   (void)effPass;
-  WiFi.disconnect(true, false);
-#endif
+${studio ? '  // Wi-Fi STA initializes lazily on RF/Wi-Fi use to prevent dual-radio boot brownout\n' : '  ensureWifiStaReady();\n  delay(150);\n'}#endif
 #endif // OS_HAS_WIFI
 
 #if OS_HAS_BLE
@@ -1969,7 +2052,8 @@ void setup() {
 ${studio ? `  vsRecompute();
   emitStudioAnnouncement();
 ` : `  emitRfStatus();
-  startAsyncWifiScan();
+  lastAutoTriggerMs = millis();
+  triggerScheduledRfCycle();
 `}}
 
 void loop() {
@@ -2001,13 +2085,7 @@ void loop() {
   stepWifiBench();
 #endif
 
-  bool busyBench = false;
-#if ENABLE_WIFI_BENCH && OS_HAS_WIFI
-  if (wbPhase != WB_IDLE) busyBench = true;
-#endif
-#if ENABLE_BLE_GATT && OS_HAS_BLE
-  if (bleGattConnected || bleRxStreamActive) busyBench = true;
-#endif
+  bool busyBench = isRfBusyBench();
 
   uint32_t now = millis();
 ${studio ? `  if (studioMode != STUDIO_MODE_FRAMEBUFFER && (now - lastStudioAnnounceMs >= 3000U)) {
@@ -2033,15 +2111,17 @@ ${studio ? `  if (studioMode != STUDIO_MODE_FRAMEBUFFER && (now - lastStudioAnno
     stepFramebufferStream();
   }
 
-  if (studioMode == STUDIO_MODE_WIRELESS && !busyBench && autoEnabled && (now - lastAutoTriggerMs >= autoIntervalMs)) {
-    lastAutoTriggerMs = now;
-    if ((rfMode == 0 || rfMode == 2) && !wifiScanning) startAsyncWifiScan();
-    if ((rfMode == 1 || rfMode == 2) && !bleScanning) startAsyncBleScan(2000);
+  if (studioIsWirelessActive() && !busyBench && autoEnabled && (now - lastAutoTriggerMs >= autoIntervalMs)) {
+    if (!wifiScanning && !bleScanning) {
+      lastAutoTriggerMs = now;
+      triggerScheduledRfCycle();
+    }
   }
 ` : `  if (!busyBench && autoEnabled && (now - lastAutoTriggerMs >= autoIntervalMs)) {
-    lastAutoTriggerMs = now;
-    if ((rfMode == 0 || rfMode == 2) && !wifiScanning) startAsyncWifiScan();
-    if ((rfMode == 1 || rfMode == 2) && !bleScanning) startAsyncBleScan(2000);
+    if (!wifiScanning && !bleScanning) {
+      lastAutoTriggerMs = now;
+      triggerScheduledRfCycle();
+    }
   }
 `}
   if (busyBench${studio ? ' || studioMode == STUDIO_MODE_FRAMEBUFFER || studioMode == STUDIO_MODE_TELEMETRY' : ''}) {

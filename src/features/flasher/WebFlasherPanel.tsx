@@ -241,6 +241,9 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
     Boolean(manifest && familyTargets.length > 0) &&
     (selectedChip === 'AUTO' || Boolean(activeTarget));
 
+  const isBleOnlyH2Target =
+    selectedChip === 'ESP32-H2' || detectedChipBadge.toUpperCase().includes('ESP32-H2');
+
   const handleFlash = async () => {
     if (!flasherSession || !webSerialSupported || isFlashing) return;
     if (sourceTab === 'prebuilt' && !canFlashPrebuilt) return;
@@ -1163,6 +1166,13 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
             )}
           </div>
         </div>
+
+        {isBleOnlyH2Target && (
+          <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2.5 text-xs text-amber-200">
+            <strong>ESP32-H2 Notice:</strong> This SoC supports BLE + IEEE 802.15.4 only (no Wi-Fi
+            radio). Saving NVS Wi-Fi credentials is optional and unused by ESP32-H2 firmware.
+          </div>
+        )}
 
         {isBridgeMode ? (
           <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2.5 text-xs text-amber-200">
