@@ -9,7 +9,7 @@
     <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19.2-61DAFB.svg?logo=react" alt="React 19"></a>
     <a href="https://vitejs.dev/"><img src="https://img.shields.io/badge/Vite-8.1-646CFF.svg?logo=vite" alt="Vite 8"></a>
     <a href="https://tailwindcss.com/"><img src="https://img.shields.io/badge/TailwindCSS-v4.3-38B2AC.svg?logo=tailwind-css" alt="Tailwind CSS v4"></a>
-    <a href="https://github.com/ptai-eng/OpenSerial-Studio/releases"><img src="https://img.shields.io/badge/Release-v3.6.0-cyan.svg" alt="Release v3.6.0"></a>
+    <a href="https://github.com/ptai-eng/OpenSerial-Studio/releases"><img src="https://img.shields.io/badge/Release-v3.7.0-cyan.svg" alt="Release v3.7.0"></a>
     <a href="https://openserial-studio.pages.dev/"><img src="https://img.shields.io/badge/Live_App-pages.dev-0ea5e9.svg?logo=cloudflarepages" alt="Live App on Cloudflare Pages"></a>
     <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-Compatible-green.svg" alt="MCP Compatible"></a>
     <a href="https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps"><img src="https://img.shields.io/badge/PWA-Ready-5A0FC8.svg?logo=pwa" alt="PWA Ready"></a>
@@ -34,15 +34,16 @@
 5. **Unified Homelab Bridge, Adaptive Auto-FFT & UX Ergonomics (`v3.3+`):** Serves the compiled web app, `/api/health`, and WebSocket bridge (`/ws`) from a single port with CSWSH Origin/Token guards, automatic Linux `/dev/serial/by-id/*` resolution & `/dev/ttyS*` noise filtering, scalable `rem` typography (`15 / 17 / 18 px`), adaptive Auto FFT window sizing (`N`), and a non-intrusive Baud Suggestion banner.
 6. **Wireless & RF Lab (`v3.4–v3.5`):** Tab **`2 · Wireless & RF`** (hotkey `2`) featuring a High-DPI 2.4 GHz Wi-Fi Channel Spectrum & RSSI Analyzer (Ch 1–13, asymmetric `HT40+` / `HT40−` spectral masks, `1/6/11` & `1/5/9/13` recommendations), BLE Advertiser Scanner, Split Coexistence view, and **`RF Bench`** — combining zero-USB **Web Bluetooth NUS GATT** benchmarking (`ATT MTU` up to `247 B`, Echo RTT / TX Burst / RX Stream, RFC 3550 jitter) with an opt-in **LAN Wi-Fi `iperf`-mini** TCP/UDP server (`bridge/rfBenchServer.ts`), 2.4 GHz Coex Stress, guarded RSSI-vs-Throughput Pearson correlation, and unified Arduino-ESP32 `2.x / 3.x / 4.0.0` hardware-verified firmware.
 7. **Virtual Peripheral Shield & HIL Bench (`v3.6.0`):** Adds Tab **`3 · Virtual Shield`** (hotkey `3`) — a closed-loop Hardware-in-the-Loop (HIL) breadboard over standard UART NDJSON (`{"vs":...}` / `{"vs_in":...}`) with HD44780 16×2/20×4 Character LCD, 4-digit 7-Segment Display, 8-channel LED Bank, Servo Dial (`angle` / `pulse_us`), WebAudio Virtual Buzzer (muted by default), 4-key Push Button Pad (`Q/W/E/R`, Active-Low/Active-High pin-level mask, `0 ms` TX, `blur`/`visibilitychange` auto-release), multi-mode Sensor Injector (`phys` / `adc12` / `adc10` + digital `hum`/`dist`/`echo_us`, 10–20 Hz throttled TX & waveforms), 4 presets + `*.shield.json` import/export, closed-loop `sim://virtual_shield`, and 3-platform Virtual Shield HAL Shims (`STM32 HAL`, `Arduino/ESP32`, `MicroPython`).
+8. **Zero-Install ESP Web Flasher & Runtime NVS Wi-Fi (`v3.7.0`):** Dedicated top-level **Flasher** modal in the header powered by `esptool-js` over Web Serial — supports 1-click SHA-256-verified flashing of prebuilt ESP32-S3 demo images (`RF Lab` & `Virtual Shield`, UART & Native USB CDC) as well as board-agnostic local `.bin` flashing across **ESP32, ESP32-S3, ESP32-C3, ESP32-S2, ESP32-C6, ESP32-H2 & ESP8266** (`Auto-detect` or strict target chip guard, `0x10000` / `0x1000` / `0x0` offset presets with `0xE9` image inspection, Windows `usbser.sys` CH343 ClassicReset timing, automatic Bridge/USB port handover, and zero-recompile USB-only NVS Wi-Fi provisioning with Console/HEX passphrase redaction).
 
 ```mermaid
 flowchart TD
     subgraph Hardware ["Hardware Layer / Virtual MCU"]
-        MCU["Physical Microcontroller\n(Arduino / STM32 / ESP32-S3 / RISC-V / Pico)"]
+        MCU["Physical Microcontroller\n(Arduino / STM32 / ESP32 / ESP8266 / RISC-V / Pico)"]
         SIM["Virtual MCU Simulator\n(DSP / PID / IoT / Framebuffer / Wireless RF / Virtual Shield)"]
     end
 
-    subgraph BridgeDaemon ["OpenSerial Bridge Daemon (v3.6.0)"]
+    subgraph BridgeDaemon ["OpenSerial Bridge Daemon (v3.7.0)"]
         DEMUX["Stateful Binary/Text Stream Demuxer\n(8-Byte Pixel Stripper + UTF-8 Line Parser)"]
         MUX["Single-Owner Serial Multiplexer\n(Rate Limiter / Flasher Release Lock / Linux Port Filter)"]
         MCP["MCP Server (JSON-RPC stdio)\n6 Autonomous Tools"]
@@ -113,7 +114,7 @@ Instantly generates memory-safe, production-ready embedded firmware templates (m
 - **Zero-Library Arduino Serial Plotter:** Ultra-lightweight firmware without third-party dependencies.
 - **STM32 HAL C (Idle Line DMA):** `HAL_UARTEx_ReceiveToIdle_DMA` circular reception with atomic IRQ protection (`__disable_irq()` / `__enable_irq()`), half-transfer interrupt suppression, and `-u _printf_float` linker guidance.
 - **MicroPython (ESP32 & RP2040 Pico):** Non-blocking `select.poll` event loop with `duty_u16` PWM control and ADC1 pin routing (`GPIO 32..39`) to prevent driver panics when Wi-Fi is active.
-- **ESP32-S3 Wireless & RF (`v3.5.0` — Hardware Verified):** Unified zero-external-library sketch compatible with **Arduino-ESP32 `2.x`, `3.x`, and `4.0.0`** (`OS_BLE_V4`), combining `<WiFi.h>` + `<BLE.h>`/`<BLEDevice.h>`, FreeRTOS queues (`xQueueSend`/`xQueueReceive`), async `WiFi.scanNetworks(true, true)`, Nordic UART Service GATT benchmarking (`ATT MTU: 247 B`, `OSBM` negotiation, Echo RTT / TX Burst / RX Stream), and LAN `OSB2` TCP/UDP `iperf`-mini benchmarking with automatic scanner radio isolation and compile-time switches (`#define ENABLE_WIFI_BENCH`, `#define ENABLE_BLE_GATT`). Requires **Huge APP (3MB No OTA/1MB SPIFFS)** partition; tested end-to-end on real **ESP32-S3** hardware (`arduino-cli compile` + Web Bluetooth GATT).
+- **ESP32-S3 Wireless & RF (Hardware Verified):** Unified zero-external-library sketch compatible with **Arduino-ESP32 `2.x`, `3.x`, and `4.0.0`** (`OS_BLE_V4`), combining `<WiFi.h>` + `<BLE.h>`/`<BLEDevice.h>`, `<Preferences.h>` runtime NVS Wi-Fi provisioning (`wifi_set` / `wifi_clear`, namespace `"os_wifi"`), FreeRTOS queues (`xQueueSend`/`xQueueReceive`), async `WiFi.scanNetworks(true, true)`, Nordic UART Service GATT benchmarking (`ATT MTU: 247 B`, `OSBM` negotiation, Echo RTT / TX Burst / RX Stream), and LAN `OSB2` TCP/UDP `iperf`-mini benchmarking with automatic scanner radio isolation and compile-time switches (`#define ENABLE_WIFI_BENCH`, `#define ENABLE_BLE_GATT`). Requires **Huge APP (3MB No OTA/1MB SPIFFS)** partition; tested end-to-end on real **ESP32-S3** hardware (`arduino-cli compile`, Web Flasher & Web Bluetooth GATT).
 - **Virtual Shield HAL Shims (`v3.6.0` — STM32 HAL C, Arduino/ESP32, MicroPython):** Drop-in bidirectional `vs` / `vs_in` shims mirroring your active Shield preset and payload format (`phys` / `adc12` / `adc10`, Active-Low/High button polarity). The STM32 HAL C shim runs purely with `HAL_UARTEx_ReceiveToIdle_DMA`, `strstr`/`strtol`/`strtof`, and integer-tenths `snprintf` (zero `malloc`, zero `cJSON`, zero `-u _scanf_float`/`-u _printf_float`); the Arduino/ESP32 shim avoids dynamic `String` allocation; the MicroPython shim uses non-blocking `select.poll()` with bounded `1024`-byte line buffering.
 
 ### 6. Unified Bridge Daemon, Homelab Deployment & MCP Server Ecosystem
@@ -167,7 +168,10 @@ npm run build
 npm run bridge -- --no-mcp --static-dir ./dist --ws-host 127.0.0.1 --ws-port 8765
 # Optional env/flags: OPENSERIAL_BRIDGE_TOKEN=<secret> --allow-origin https://openserial-studio.pages.dev --show-all-ports
 
-# Deploy static frontend to Cloudflare Pages (https://openserial-studio.pages.dev/)
+# Build prebuilt ESP32-S3 firmware targets into public/firmware/ (requires arduino-cli + esp32:esp32)
+npm run firmware:build
+
+# Deploy static frontend (including prebuilt firmware binaries) to Cloudflare Pages (https://openserial-studio.pages.dev/)
 npm run build && npx wrangler pages deploy dist
 
 # Configure in Claude Desktop or Cursor (claude_desktop_config.json):
@@ -275,7 +279,7 @@ $$
 - **Node.js** (`v20+` or `v24+`) — required only if running the local Bridge daemon, MCP server, virtual simulators, or building from source.
 - **Firmware Toolchain (for ESP32-S3 Wireless & RF Lab):** Recommended **[`arduino-cli`](https://arduino.github.io/arduino-cli/)** (`winget install ArduinoSA.CLI` on Windows, `brew install arduino-cli` on macOS/Linux) with Espressif's `esp32:esp32` board package (`2.x / 3.x / 4.0.0`), or Arduino IDE configured with **Partition Scheme: Huge APP (3MB No OTA/1MB SPIFFS)**.
 
-> **Coming in `v3.7.0` (Zero-Install Web Flasher):** We plan to ship a **1-Click Web Flasher (`esptool-js`)** directly inside OpenSerial Studio for prebuilt ESP32-S3 RF & Virtual Shield firmware binaries (with runtime NVS Wi-Fi setup) so users can flash boards right from Chrome/Edge without needing to install `arduino-cli` or Arduino IDE.
+> **Zero-Install Web Flasher (`v3.7.0`):** Click **`⚡ Flasher`** in the top header to flash prebuilt ESP32-S3 RF Lab / Virtual Shield binaries (with SHA-256 verification and USB-only NVS Wi-Fi provisioning) or any custom local `.bin` image for **ESP32, ESP32-S3, ESP32-C3, ESP32-S2, ESP32-C6, ESP32-H2 & ESP8266** directly from Chrome/Edge — no `arduino-cli` or IDE installation required.
 
 ### Installation & Local Run
 
@@ -403,9 +407,10 @@ $ npm test
 ▶ OpenSerial Studio v3.4 — Wireless & RF Lab (Parser, Spectrum, Store, Simulator & Codegen) (21/21 PASS)
 ▶ OpenSerial Studio v3.5 — RF Bench Domain, Opt-in LAN iperf-mini & ESP32-S3 Codegen (14/14 PASS)
 ▶ OpenSerial Studio v3.6 — Virtual Peripheral Shield, 6-Tab Layout, sim://virtual_shield & 3-Platform HAL Shims (17/17 PASS)
+▶ OpenSerial Studio v3.7 — ESP Web Flasher, Manifest SHA-256, NVS Wi-Fi Redaction & Multi-Chip Guards (25/25 PASS)
 ▶ OpenSerial Studio — Workspace Persistence & Profile Serialization (5/5 PASS)
 
-✔ All 157 tests passing across 48 suites (0 warnings, 0 errors; 0 skipped)
+✔ All 182 tests passing across 54 suites (0 warnings, 0 errors; 0 skipped)
 ```
 
 ---

@@ -41,6 +41,7 @@ import {
   type SignalMetrics,
 } from '../src/lib/dsp.ts';
 import { StatefulBinaryDemuxer } from '../src/lib/framebuffer.ts';
+import { redactSensitiveSerialText } from '../src/lib/firmwareManifest.ts';
 
 export interface SerialPortInfo {
   path: string;
@@ -781,10 +782,11 @@ export class SerialMultiplexer {
       this.physicalPort.write(`${cleanCommand}\n`);
     }
 
+    const redactedCommand = redactSensitiveSerialText(cleanCommand);
     const echoText =
-      cleanCommand.length > SerialMultiplexer.MAX_TX_ECHO_CHARS
-        ? `${cleanCommand.slice(0, SerialMultiplexer.MAX_TX_ECHO_CHARS)}…`
-        : cleanCommand;
+      redactedCommand.length > SerialMultiplexer.MAX_TX_ECHO_CHARS
+        ? `${redactedCommand.slice(0, SerialMultiplexer.MAX_TX_ECHO_CHARS)}…`
+        : redactedCommand;
 
     // Broadcast TX notification to all Web UI clients
     this.broadcast({

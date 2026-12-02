@@ -91,6 +91,8 @@ export type RfEvent =
       auto?: boolean;
       ch?: number;
       dropped?: number;
+      wifiSaved?: boolean;
+      ssid?: string;
       tMs?: number;
     };
 
@@ -139,6 +141,8 @@ export interface RfDataState {
   mode: RfMode;
   scanning: boolean;
   autoScan: boolean;
+  wifiSaved: boolean | null;
+  savedSsid: string;
   lastScanId: number;
   completedScans: number;
   activeScanSeenBssids: Record<string, true>;
@@ -420,6 +424,8 @@ export function parseRfEvent(rawLine: string): RfEvent | null {
   if (ch !== null) ev.ch = ch;
   const dropped = parseOptionalNonNegInt(obj.dropped);
   if (dropped !== undefined) ev.dropped = dropped;
+  if (typeof obj.wifi_saved === 'boolean') ev.wifiSaved = obj.wifi_saved;
+  if (typeof obj.ssid === 'string') ev.ssid = sanitizeRfString(obj.ssid, RF_MAX_SSID_LEN);
   const tMs = parseOptionalNonNegInt(obj.t_ms);
   if (tMs !== undefined) ev.tMs = tMs;
   return ev;
@@ -574,6 +580,8 @@ export function createInitialRfDataState(): RfDataState {
     mode: 'wifi',
     scanning: false,
     autoScan: true,
+    wifiSaved: null,
+    savedSsid: '',
     lastScanId: 0,
     completedScans: 0,
     activeScanSeenBssids: {},
@@ -801,6 +809,8 @@ export function applyRfBatch(
   let mode = state.mode;
   let scanning = state.scanning;
   let autoScan = state.autoScan;
+  let wifiSaved = state.wifiSaved;
+  let savedSsid = state.savedSsid;
   let lastScanId = state.lastScanId;
   let completedScans = state.completedScans;
   let droppedDeviceEvents = state.droppedDeviceEvents;
@@ -849,6 +859,13 @@ export function applyRfBatch(
         scanning = ev.scanning;
         if (ev.auto !== undefined) autoScan = ev.auto;
         if (ev.dropped !== undefined) droppedDeviceEvents = ev.dropped;
+        if (ev.wifiSaved !== undefined) {
+          wifiSaved = ev.wifiSaved;
+          if (!ev.wifiSaved && ev.ssid === undefined) {
+            savedSsid = '';
+          }
+        }
+        if (ev.ssid !== undefined) savedSsid = ev.ssid;
         break;
       }
     }
@@ -860,6 +877,8 @@ export function applyRfBatch(
     mode,
     scanning,
     autoScan,
+    wifiSaved,
+    savedSsid,
     lastScanId,
     completedScans,
     activeScanSeenBssids,

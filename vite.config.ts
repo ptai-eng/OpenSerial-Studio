@@ -36,7 +36,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'logo.svg'],
       workbox: {
-        navigateFallbackDenylist: [/^\/api\//, /^\/ws(?:\/|$|\?)/],
+        globIgnores: ['**/firmware/**'],
+        navigateFallbackDenylist: [/^\/api\//, /^\/ws(?:\/|$|\?)/, /^\/firmware\//],
       },
       manifest: {
         name: 'OpenSerial Studio',

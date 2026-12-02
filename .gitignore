@@ -30,3 +30,7 @@ dist-ssr
 !.dev.vars.example
 .env*
 !.env.example
+
+# Compiled ESP32-S3 firmware binaries & manifest (generated locally via npm run firmware:build)
+public/firmware/*.bin
+public/firmware/manifest.json

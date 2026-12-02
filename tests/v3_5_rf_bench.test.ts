@@ -698,7 +698,7 @@ import {
 } from '../src/lib/codegen/index.ts';
 
 describe('v3.5.0 Task 5 — Unified ESP32-S3 Wireless & RF Lab Firmware Codegen', () => {
-  it('updates all 5 firmware template headers to OpenSerial Studio v3.5', () => {
+  it('uses version-agnostic OpenSerial Studio headers across all 5 firmware templates', () => {
     const templates = [
       generateArduinoCode(['Temp'], []),
       generateArduinoPlotterCode(['Temp'], []),
@@ -707,7 +707,8 @@ describe('v3.5.0 Task 5 — Unified ESP32-S3 Wireless & RF Lab Firmware Codegen'
       generateEsp32WirelessRfCode(),
     ];
     for (const tpl of templates) {
-      assert.ok(tpl.includes('OpenSerial Studio v3.5'), 'Expected v3.5 header banner');
+      assert.ok(tpl.includes('OpenSerial Studio —'), 'Expected version-agnostic header banner');
+      assert.ok(!/OpenSerial Studio v\d/i.test(tpl), 'Generated firmware must not hardcode OpenSerial Studio version');
     }
   });
 

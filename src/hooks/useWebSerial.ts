@@ -15,6 +15,14 @@ import {
   resolveEffectiveBridgeWsUrl,
 } from '../lib/bridgeUrl';
 import { isDeviceLostError, isExpectedReaderReleaseError } from '../lib/serialErrors';
+import {
+  resolveFlashAcquirePlan,
+  resolveFlashReleasePlan,
+  type FlashPortReleaseOptions,
+  type FlashPortReleaseResult,
+} from '../lib/espFlasher';
+
+export type { FlashPortReleaseOptions, FlashPortReleaseResult };
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'released_for_flash' | 'error';
 export type TransportMode = 'usb' | 'bridge';
@@ -22,6 +30,11 @@ export type TransportMode = 'usb' | 'bridge';
 export interface UsbPortInfo {
   usbVendorId?: number;
   usbProductId?: number;
+}
+
+export interface AcquiredFlashPort {
+  port: any;
+  portInfo: UsbPortInfo | null;
 }
 
 export interface AutoScanProgress {
@@ -83,6 +96,9 @@ export function useWebSerial() {
   const writerRef = useRef<WritableStreamDefaultWriter<Uint8Array> | null>(null);
   const keepReadingRef = useRef<boolean>(false);
   const isReadingRef = useRef<boolean>(false);
+  const isFlashingRef = useRef<boolean>(false);
+  const usbReenumeratedDuringFlashRef = useRef<boolean>(false);
+  const flashPortRef = useRef<any | null>(null);
   const readLoopPromiseRef = useRef<Promise<void> | null>(null);
   const encoderRef = useRef<TextEncoder>(new TextEncoder());
 
@@ -282,7 +298,7 @@ export function useWebSerial() {
   }, []);
 
   const connectUsb = useCallback(
-    async (baudRate = 115200, options?: Omit<SerialConnectionOptions, 'baudRate'>) => {
+    async (baudRate = 115200, options?: Omit<SerialConnectionOptions, 'baudRate'>): Promise<boolean> => {
       try {
         if (!('serial' in navigator)) {
           throw new Error('Web Serial API is not supported in this browser. Please use Chrome, Edge, or Opera.');
@@ -294,6 +310,7 @@ export function useWebSerial() {
           portRef.current = null;
         }
 
+        statusRef.current = 'connecting';
         setStatus('connecting');
         setError(null);
 
@@ -316,35 +333,41 @@ export function useWebSerial() {
         );
 
         portRef.current = port;
+        usbReenumeratedDuringFlashRef.current = false;
         keepReadingRef.current = true;
+        statusRef.current = 'connected';
         setStatus('connected');
         setSessionId((n) => n + 1);
+        return true;
       } catch (err: any) {
         if (err?.name === 'NotFoundError') {
           // User cancelled the browser port picker — return cleanly to idle
+          statusRef.current = 'disconnected';
           setStatus('disconnected');
           setError(null);
           portRef.current = null;
           setUsbPortInfo(null);
-          return;
+          return false;
         }
         console.error('Serial Connection Error:', err);
+        statusRef.current = 'error';
         setStatus('error');
         setError(err?.message || 'Failed to connect');
         portRef.current = null;
         setUsbPortInfo(null);
+        return false;
       }
     },
     [stopUsbReaderAndClose]
   );
 
   const connect = useCallback(
-    async (baudRate = 115200, options?: SerialConnectionOptions) => {
+    async (baudRate = 115200, options?: SerialConnectionOptions): Promise<boolean> => {
       if (transportModeRef.current === 'bridge') {
         connectBridge(options?.wsUrl, options?.wsToken);
-      } else {
-        await connectUsb(baudRate, options);
+        return true;
       }
+      return await connectUsb(baudRate, options);
     },
     [connectBridge, connectUsb]
   );
@@ -394,15 +417,19 @@ export function useWebSerial() {
         wsRef.current.close();
         wsRef.current = null;
       }
+      isFlashingRef.current = false;
+      statusRef.current = 'disconnected';
       setStatus('disconnected');
       setError(null);
       return;
     }
 
     try {
+      isFlashingRef.current = false;
       await stopUsbReaderAndClose(portRef.current);
       portRef.current = null;
       setUsbPortInfo(null);
+      statusRef.current = 'disconnected';
       setStatus('disconnected');
       setError(null);
     } catch (err: any) {
@@ -410,6 +437,196 @@ export function useWebSerial() {
       setError(err?.message || 'Failed to disconnect');
     }
   }, [cancelAutoDetectBaud, stopUsbReaderAndClose]);
+
+  const acquirePortForFlash = useCallback(async (): Promise<AcquiredFlashPort | null> => {
+    if (!('serial' in navigator)) {
+      throw new Error('Web Serial API is not supported in this browser. Please use Chrome, Edge, or Opera.');
+    }
+
+    scanTokenRef.current += 1;
+    if (isAutoScanningRef.current) {
+      cancelAutoDetectBaud();
+      isAutoScanningRef.current = false;
+      setIsAutoScanning(false);
+      setAutoScanProgress(null);
+    }
+
+    const previousStatus = statusRef.current;
+    const existingPort = portRef.current;
+    const acquirePlan = resolveFlashAcquirePlan({
+      transportMode: transportModeRef.current,
+      status: previousStatus,
+      hasExistingPort: Boolean(existingPort),
+      hasActiveBridgePort: Boolean(bridgeStatusRef.current?.activePort),
+    });
+
+    isFlashingRef.current = true;
+    usbReenumeratedDuringFlashRef.current = false;
+    setError(null);
+
+    if (acquirePlan.reuseExistingUsbPort && existingPort) {
+      flashPortRef.current = existingPort;
+      statusRef.current = 'released_for_flash';
+      setStatus('released_for_flash');
+      await stopUsbReaderAndClose(existingPort);
+      const rawInfo = typeof existingPort.getInfo === 'function' ? existingPort.getInfo() : null;
+      const portInfo: UsbPortInfo | null = rawInfo
+        ? {
+            usbVendorId: typeof rawInfo.usbVendorId === 'number' ? rawInfo.usbVendorId : undefined,
+            usbProductId: typeof rawInfo.usbProductId === 'number' ? rawInfo.usbProductId : undefined,
+          }
+        : null;
+      setUsbPortInfo(portInfo);
+      return { port: existingPort, portInfo };
+    }
+
+    // Drop any closed/stale USB port reference before prompting the user for a new port
+    if (existingPort && transportModeRef.current === 'usb') {
+      await stopUsbReaderAndClose(existingPort).catch(() => {});
+      portRef.current = null;
+      setUsbPortInfo(null);
+    }
+
+    // Bridge active -> release bridge host lock once before requesting browser USB port
+    if (
+      acquirePlan.shouldSendBridgeRelease &&
+      wsRef.current &&
+      wsRef.current.readyState === WebSocket.OPEN
+    ) {
+      wsRef.current.send(JSON.stringify({ type: 'release_port' }));
+    }
+    if (transportModeRef.current === 'usb') {
+      statusRef.current = 'released_for_flash';
+      setStatus('released_for_flash');
+    }
+
+    try {
+      const selectedPort = await (navigator as any).serial.requestPort();
+      await stopUsbReaderAndClose(selectedPort);
+      const rawInfo = typeof selectedPort.getInfo === 'function' ? selectedPort.getInfo() : null;
+      const portInfo: UsbPortInfo | null = rawInfo
+        ? {
+            usbVendorId: typeof rawInfo.usbVendorId === 'number' ? rawInfo.usbVendorId : undefined,
+            usbProductId: typeof rawInfo.usbProductId === 'number' ? rawInfo.usbProductId : undefined,
+          }
+        : null;
+      flashPortRef.current = selectedPort;
+      if (transportModeRef.current === 'usb') {
+        portRef.current = selectedPort;
+        setUsbPortInfo(portInfo);
+      }
+      return { port: selectedPort, portInfo };
+    } catch (err: any) {
+      isFlashingRef.current = false;
+      flashPortRef.current = null;
+      if (transportModeRef.current === 'usb') {
+        statusRef.current = previousStatus === 'connected' ? 'disconnected' : previousStatus;
+        setStatus(statusRef.current);
+      }
+      if (err?.name === 'NotFoundError') {
+        return null;
+      }
+      throw err;
+    }
+  }, [cancelAutoDetectBaud, stopUsbReaderAndClose]);
+
+  const releasePortFromFlash = useCallback(
+    async (options?: FlashPortReleaseOptions): Promise<FlashPortReleaseResult> => {
+      const targetPort = portRef.current;
+      const activeFlashPort = flashPortRef.current;
+      const didReenumerate = usbReenumeratedDuringFlashRef.current;
+      const releasePlan = resolveFlashReleasePlan({
+        transportMode: transportModeRef.current,
+        hasTargetPort: Boolean(targetPort),
+        didReenumerate,
+        reopenRequested: Boolean(options?.reopen),
+      });
+
+      flashPortRef.current = null;
+      usbReenumeratedDuringFlashRef.current = false;
+
+      if (releasePlan.action === 'bridge_cleanup') {
+        if (activeFlashPort) {
+          await stopUsbReaderAndClose(activeFlashPort).catch(() => {});
+        }
+        isFlashingRef.current = false;
+        return { reconnected: false, needsUserReconnect: false };
+      }
+
+      if (releasePlan.action === 'close_and_clear') {
+        const portToClose = targetPort ?? activeFlashPort;
+        if (portToClose) {
+          await stopUsbReaderAndClose(portToClose).catch(() => {});
+        }
+        isFlashingRef.current = false;
+        portRef.current = null;
+        setUsbPortInfo(null);
+        statusRef.current = 'disconnected';
+        setStatus('disconnected');
+        setError(null);
+        return { reconnected: false, needsUserReconnect: releasePlan.needsUserReconnect };
+      }
+
+      if (!targetPort) {
+        isFlashingRef.current = false;
+        statusRef.current = 'disconnected';
+        setStatus('disconnected');
+        return { reconnected: false, needsUserReconnect: true };
+      }
+
+      const targetBaud = options?.reconnectBaud ?? 115200;
+      try {
+        await stopUsbReaderAndClose(targetPort).catch(() => {});
+        await new Promise((r) => setTimeout(r, 120));
+
+        try {
+          await targetPort.open({ baudRate: targetBaud, dataBits: 8, stopBits: 1, parity: 'none' });
+        } catch (openErr: any) {
+          if (openErr?.name === 'InvalidStateError') {
+            await targetPort.close().catch(() => {});
+            await new Promise((r) => setTimeout(r, 250));
+            await targetPort.open({ baudRate: targetBaud, dataBits: 8, stopBits: 1, parity: 'none' });
+          } else {
+            throw openErr;
+          }
+        }
+
+        if (typeof targetPort.setSignals === 'function') {
+          await targetPort.setSignals({ requestToSend: false }).catch(() => {});
+          await new Promise((r) => setTimeout(r, 15));
+          await targetPort.setSignals({ dataTerminalReady: false }).catch(() => {});
+        }
+
+        const rawInfo = typeof targetPort.getInfo === 'function' ? targetPort.getInfo() : null;
+        setUsbPortInfo(
+          rawInfo
+            ? {
+                usbVendorId: typeof rawInfo.usbVendorId === 'number' ? rawInfo.usbVendorId : undefined,
+                usbProductId: typeof rawInfo.usbProductId === 'number' ? rawInfo.usbProductId : undefined,
+              }
+            : null
+        );
+
+        keepReadingRef.current = true;
+        isFlashingRef.current = false;
+        statusRef.current = 'connected';
+        setStatus('connected');
+        setError(null);
+        setSessionId((n) => n + 1);
+        return { reconnected: true, needsUserReconnect: false };
+      } catch {
+        await targetPort.close().catch(() => {});
+        portRef.current = null;
+        setUsbPortInfo(null);
+        isFlashingRef.current = false;
+        statusRef.current = 'disconnected';
+        setStatus('disconnected');
+        setError(null);
+        return { reconnected: false, needsUserReconnect: true };
+      }
+    },
+    [stopUsbReaderAndClose]
+  );
 
   const autoDetectBaud = useCallback(
     async (
@@ -740,7 +957,22 @@ export function useWebSerial() {
 
   useEffect(() => {
     const handlePhysicalDisconnect = (e: any) => {
-      if (portRef.current && e.target === portRef.current) {
+      const matchedActivePort = portRef.current && e.target === portRef.current;
+      const matchedFlashPort = flashPortRef.current && e.target === flashPortRef.current;
+      if (matchedActivePort || matchedFlashPort) {
+        if (isFlashingRef.current) {
+          console.info('[WebSerial] USB port re-enumerated during firmware flash/reset');
+          usbReenumeratedDuringFlashRef.current = true;
+          flashPortRef.current = null;
+          keepReadingRef.current = false;
+          isReadingRef.current = false;
+          readerRef.current = null;
+          writerRef.current = null;
+          portRef.current = null;
+          setUsbPortInfo(null);
+          return;
+        }
+        if (!matchedActivePort) return;
         console.warn('Device physically disconnected');
         scanTokenRef.current += 1;
         autoScanAbortRef.current.cancelled = true;
@@ -754,6 +986,7 @@ export function useWebSerial() {
         writerRef.current = null;
         portRef.current = null;
         setUsbPortInfo(null);
+        statusRef.current = 'disconnected';
         setStatus('disconnected');
         setError('Device was physically unplugged');
       }
@@ -767,29 +1000,32 @@ export function useWebSerial() {
     }
   }, []);
 
-  const writeBytes = useCallback(async (bytes: Uint8Array) => {
+  const writeBytes = useCallback(async (bytes: Uint8Array): Promise<boolean> => {
     if (statusRef.current !== 'connected') {
       console.warn('Cannot write: Port not connected');
-      return;
+      return false;
     }
 
     if (transportModeRef.current === 'bridge') {
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: 'tx_raw_hex', hex: toHexString(bytes) }));
+        return true;
       }
-      return;
+      return false;
     }
 
-    if (!portRef.current) return;
+    if (!portRef.current) return false;
 
     try {
       if (!writerRef.current) {
         writerRef.current = portRef.current.writable!.getWriter();
       }
       await writerRef.current!.write(bytes);
+      return true;
     } catch (err: any) {
       console.error('Serial Write Error:', err);
       setError(err?.message || 'Failed to write data');
+      return false;
     }
   }, []);
 
@@ -813,16 +1049,17 @@ export function useWebSerial() {
   }, []);
 
   const write = useCallback(
-    async (data: string) => {
+    async (data: string): Promise<boolean> => {
       if (transportModeRef.current === 'bridge') {
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
           wsRef.current.send(JSON.stringify({ type: 'tx_command', payload: data }));
+          return true;
         }
-        return;
+        return false;
       }
 
       const encoded = encoderRef.current.encode(data);
-      await writeBytes(encoded);
+      return await writeBytes(encoded);
     },
     [writeBytes]
   );
@@ -841,7 +1078,12 @@ export function useWebSerial() {
       }
 
       const activePort = portRef.current;
-      if (!activePort || !activePort.readable || statusRef.current !== 'connected') {
+      if (
+        !activePort ||
+        !activePort.readable ||
+        statusRef.current !== 'connected' ||
+        isFlashingRef.current
+      ) {
         return;
       }
 
@@ -984,7 +1226,7 @@ export function useWebSerial() {
           }
           readLoopPromiseRef.current = null;
 
-          if (deviceLost && portRef.current === activePort) {
+          if (deviceLost && portRef.current === activePort && !isFlashingRef.current) {
             if (writerRef.current) {
               try {
                 writerRef.current.releaseLock();
@@ -996,6 +1238,7 @@ export function useWebSerial() {
             await activePort.close().catch(() => {});
             portRef.current = null;
             setUsbPortInfo(null);
+            statusRef.current = 'disconnected';
             setStatus('disconnected');
             setError('Device was physically unplugged');
           }
@@ -1024,6 +1267,9 @@ export function useWebSerial() {
     clearError,
     connect,
     disconnect,
+    acquirePortForFlash,
+    releasePortFromFlash,
+    isFlashingRef,
     reconnectWithBaud,
     autoDetectBaud,
     cancelAutoDetectBaud,

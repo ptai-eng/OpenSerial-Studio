@@ -501,5 +501,13 @@ describe('v3.6.0 Task 7: Modular codegen/ split & 3-platform Virtual Shield HAL 
       generateVirtualShieldCode('shield_micropython', baseLayout),
       generateVirtualShieldMicroPythonCode(baseLayout),
     );
+    for (const halCode of [stmCodeCheck(baseLayout), generateVirtualShieldArduinoCode(baseLayout), pyCode]) {
+      assert.ok(halCode.includes('OpenSerial Studio — Virtual Shield HAL Shim'));
+      assert.ok(!/OpenSerial Studio v\d/i.test(halCode));
+    }
   });
 });
+
+function stmCodeCheck(layout: ReturnType<typeof useVirtualShieldStore.getState>['layout']): string {
+  return generateVirtualShieldSTM32Code(layout);
+}

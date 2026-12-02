@@ -20,7 +20,7 @@ export function generateArduinoCode(widgets: string[], controls: ControlSpec[]):
   const txWidgets = hasTx ? widgets : ['Temperature', 'Humidity'];
 
   let code = `/*
- * OpenSerial Studio v3.5 — Auto-Generated Firmware
+ * OpenSerial Studio — Auto-Generated Firmware
  * Target: Arduino (Uno, Mega, Nano) / ESP32 / WCH CH32V208 (RISC-V)
  * Protocol: JSON + 8-Byte Bit-Packed Framebuffer over UART (115200 bps)
  * Dependency: ArduinoJson v7+ (install via Library Manager)
@@ -34,7 +34,7 @@ unsigned long lastSendTime = 0;
 const unsigned long SEND_INTERVAL_MS = 100; // 10 Hz telemetry rate
 
 /**
- * 64-Core GPU Framebuffer Helper (v3.2 Bit-Packed 9-Bit Coordinates 0..511)
+ * 64-Core GPU Framebuffer Helper (Bit-Packed 9-Bit Coordinates 0..511)
  * Emits 8-byte binary pixel packet: [0xAA, 0x55, X_low, Y_low, R, G, B, CORE_AND_XY_HIGH]
  */
 static inline void sendPixel512(uint16_t x, uint16_t y, uint8_t r, uint8_t g, uint8_t b, uint8_t coreId) {
@@ -169,7 +169,7 @@ export function generateArduinoPlotterCode(widgets: string[], controls: ControlS
   const txWidgets = hasTx ? widgets : ['Temp', 'Humid'];
 
   let code = `/*
- * OpenSerial Studio v3.5 — Zero-Library Lightweight Firmware
+ * OpenSerial Studio — Zero-Library Lightweight Firmware
  * Target: Any 8-bit/32-bit MCU (ATmega328P, ATtiny, STM32duino, ESP32)
  * Protocol: Key:Value Serial Plotter Stream (Zero external libraries required!)
  */
@@ -283,7 +283,7 @@ export function generateSTM32Code(widgets: string[], controls: ControlSpec[]): s
   const txWidgets = hasTx ? widgets : ['Temperature', 'Voltage_V'];
 
   let code = `/*
- * OpenSerial Studio v3.5 — STM32 HAL Firmware Template
+ * OpenSerial Studio — STM32 HAL Firmware Template
  * Target: STM32F1 / STM32F4 / STM32G4 / STM32H7 (STM32CubeIDE)
  * UART Peripheral: huart2 (115200-8-N-1, DMA / Interrupt RX enabled)
  *
@@ -303,7 +303,7 @@ extern UART_HandleTypeDef huart2;
 #define UART_TX_BUF_SIZE 256
 
 /**
- * 64-Core GPU Framebuffer Helper (v3.2 Bit-Packed 9-Bit Coordinates 0..511)
+ * 64-Core GPU Framebuffer Helper (Bit-Packed 9-Bit Coordinates 0..511)
  * Emits 8-byte binary pixel packet: [0xAA, 0x55, X_low, Y_low, R, G, B, CORE_AND_XY_HIGH]
  */
 static inline void OpenSerial_SendPixel512(uint16_t x, uint16_t y, uint8_t r, uint8_t g, uint8_t b, uint8_t coreId) {
@@ -426,7 +426,7 @@ export function generateMicroPythonCode(widgets: string[], controls: ControlSpec
   const txWidgets = hasTx ? widgets : ['Temperature', 'Humidity'];
 
   let code = `"""
-OpenSerial Studio v3.5 — Auto-Generated MicroPython Firmware
+OpenSerial Studio — Auto-Generated MicroPython Firmware
 Target: ESP32 / Raspberry Pi Pico (RP2040 / RP2350)
 Protocol: JSON over USB CDC / UART (115200 bps)
 """

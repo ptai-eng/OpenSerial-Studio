@@ -53,7 +53,7 @@ export function generateVirtualShieldSTM32Code(layout?: ShieldLayoutConfig): str
   const extraLcdArgs = p.lcdRows === 4 ? ', s->lcd[2], s->lcd[3]' : '';
 
   return `/*
- * OpenSerial Studio v3.6 — Virtual Shield HAL Shim (STM32 HAL Pure C)
+ * OpenSerial Studio — Virtual Shield HAL Shim (STM32 HAL Pure C)
  * Target: STM32F1 / STM32F4 / STM32G4 / STM32H7 (STM32CubeIDE)
  * Board Preset: ${p.presetId} | LCD: ${p.lcdSize} | 7-Seg: ${p.seg7Digits}D | LEDs: ${p.ledCount} | Buttons: ${p.buttonCount} (Active-${p.buttonPolarity === 'low' ? 'Low' : 'High'})
  * UART Peripheral: huart2 @ 115200-8-N-1 (match OpenSerial Studio UART baudrate)
@@ -396,7 +396,7 @@ export function generateVirtualShieldArduinoCode(layout?: ShieldLayoutConfig): s
   const extraLcdArgs = p.lcdRows === 4 ? ', gShield.lcd[2], gShield.lcd[3]' : '';
 
   return `/*
- * OpenSerial Studio v3.6 — Virtual Shield HAL Shim (Arduino / ESP32)
+ * OpenSerial Studio — Virtual Shield HAL Shim (Arduino / ESP32)
  * Target: Arduino Uno / Mega / Nano / ESP32 / STM32duino
  * Board Preset: ${p.presetId} | LCD: ${p.lcdSize} | 7-Seg: ${p.seg7Digits}D | LEDs: ${p.ledCount} | Buttons: ${p.buttonCount} (Active-${p.buttonPolarity === 'low' ? 'Low' : 'High'})
  * Baudrate: 115200 bps (match OpenSerial Studio UART baudrate)
@@ -683,7 +683,8 @@ void setup() {
   Serial.begin(115200);
   pinMode(VS_SERVO_PIN, OUTPUT);
   pinMode(VS_BUZZER_PIN, OUTPUT);
-  while (!Serial) { ; }
+  unsigned long serialWaitStart = millis();
+  while (!Serial && (millis() - serialWaitStart < 1500UL)) { delay(10); }
   vsRecomputeOutputs();
 }
 
@@ -722,7 +723,7 @@ export function generateVirtualShieldMicroPythonCode(layout?: ShieldLayoutConfig
   const txIntervalMs = Math.max(50, Math.round(1000 / p.sensorRateHz));
 
   return `"""
-OpenSerial Studio v3.6 — Virtual Shield HAL Shim (MicroPython)
+OpenSerial Studio — Virtual Shield HAL Shim (MicroPython)
 Target: Raspberry Pi Pico (RP2040 / RP2350) / ESP32
 Board Preset: ${p.presetId} | LCD: ${p.lcdSize} | 7-Seg: ${p.seg7Digits}D | LEDs: ${p.ledCount} | Buttons: ${p.buttonCount} (Active-${p.buttonPolarity === 'low' ? 'Low' : 'High'})
 Protocol: USB CDC / UART 115200 bps (match OpenSerial Studio UART baudrate)

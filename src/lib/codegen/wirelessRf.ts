@@ -21,14 +21,14 @@ export function escapeEsp32JsonBytes(bytes: Uint8Array): string {
 }
 
 /**
- * Platform 5: ESP32-S3 Unified Wireless & RF Lab Firmware (v3.5)
+ * Platform 5: ESP32-S3 Unified Wireless & RF Lab Firmware
  * Combines Slice 1 (async Wi-Fi 2.4 GHz + FreeRTOS-queued BLE adv scanner)
  * with Slice 2 (BLE NUS GATT benchmark server + LAN Wi-Fi OSB2 iperf-mini client).
  * Zero external libraries; compatible with Arduino-ESP32 Core 2.x and 3.x.
  */
 export function generateEsp32WirelessRfCode(): string {
   return `/*
- * OpenSerial Studio v3.5 — Unified ESP32-S3 Wireless & RF Lab Firmware
+ * OpenSerial Studio — Unified ESP32-S3 Wireless & RF Lab Firmware
  * Target: ESP32-S3 / ESP32 (Arduino-ESP32 Core 2.x, 3.x & 4.x)
  * Baudrate: 115200 bps (match OpenSerial Studio UART baudrate)
  * Dependencies: None (uses built-in <WiFi.h> + <WiFiUdp.h> + <BLE.h>/<BLEDevice.h> + FreeRTOS)
@@ -52,13 +52,14 @@ export function generateEsp32WirelessRfCode(): string {
  *   - Never calls notify() inside onWrite() callbacks (uses FreeRTOS bleTxQueue drained in loop()).
  *   - Zero Arduino String variable declarations in hot scan/bench paths.
  *   - Leave WIFI_STA_SSID empty ("") to run Scanner + Web Bluetooth GATT with zero Wi-Fi credentials.
+ *   - Runtime NVS Wi-Fi Provisioning: sends {"cmd":"wifi_set","ssid":"...","pass":"..."} or {"cmd":"wifi_clear"} over USB.
  */
 
 #define ENABLE_WIFI_BENCH 1  // Set 0 to exclude LAN Wi-Fi iperf-mini client
 #define ENABLE_BLE_GATT   1  // Set 0 to exclude BLE NUS GATT benchmark server
 
-// Optional Wi-Fi STA credentials (only required for LAN Wi-Fi iperf-mini benchmarks).
-// Keep blank ("") if using RF Scanner + zero-USB Web Bluetooth GATT only.
+// Optional compile-time Wi-Fi STA credentials (prioritized if non-empty; otherwise loaded from NVS "os_wifi").
+// Keep blank ("") when using zero-install Web Flasher + runtime USB NVS provisioning.
 static const char* WIFI_STA_SSID = "";
 static const char* WIFI_STA_PASS = "";
 
@@ -68,6 +69,7 @@ static const char* WIFI_STA_PASS = "";
     #include <esp_arduino_version.h>
   #endif
 #endif
+#include <Preferences.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
 #if ENABLE_WIFI_BENCH
@@ -138,6 +140,14 @@ static inline void writeU32LE(uint8_t* p, uint32_t v) {
   p[1] = (uint8_t)((v >> 8) & 0xFF);
   p[2] = (uint8_t)((v >> 16) & 0xFF);
   p[3] = (uint8_t)((v >> 24) & 0xFF);
+}
+
+static void secureZeroMemory(void* ptr, size_t len) {
+  if (!ptr || len == 0) return;
+  volatile uint8_t* p = reinterpret_cast<volatile uint8_t*>(ptr);
+  while (len--) {
+    *p++ = 0;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -212,6 +222,36 @@ static uint32_t autoIntervalMs = 4000;
 static uint32_t lastAutoTriggerMs = 0;
 static uint32_t wifiScanSeq = 0;
 static bool wifiScanning = false;
+
+// Runtime NVS Wi-Fi STA credentials (namespace "os_wifi", zero heap Strings)
+static char nvsWifiSsid[33] = { 0 };
+static char nvsWifiPass[64] = { 0 };
+static bool wifiCredsSaved = false;
+
+static void loadWifiCredentialsFromNvs() {
+  secureZeroMemory(nvsWifiSsid, sizeof(nvsWifiSsid));
+  secureZeroMemory(nvsWifiPass, sizeof(nvsWifiPass));
+  wifiCredsSaved = false;
+  Preferences prefs;
+  if (prefs.begin("os_wifi", true)) {
+    size_t sLen = prefs.getString("ssid", nvsWifiSsid, sizeof(nvsWifiSsid));
+    prefs.getString("pass", nvsWifiPass, sizeof(nvsWifiPass));
+    prefs.end();
+    nvsWifiSsid[sizeof(nvsWifiSsid) - 1] = '\\0';
+    nvsWifiPass[sizeof(nvsWifiPass) - 1] = '\\0';
+    if (sLen > 0 && nvsWifiSsid[0] != '\\0') {
+      wifiCredsSaved = true;
+    }
+  }
+}
+
+static const char* getEffectiveWifiSsid() {
+  return (WIFI_STA_SSID[0] != '\\0') ? WIFI_STA_SSID : nvsWifiSsid;
+}
+
+static const char* getEffectiveWifiPass() {
+  return (WIFI_STA_SSID[0] != '\\0') ? WIFI_STA_PASS : nvsWifiPass;
+}
 
 // ---------------------------------------------------------------------------
 // Slice 2A: BLE NUS GATT Benchmark State (OSBQ/OSBM/OSBG/OSBT/OSBE/OSBR/OSBS/OSBN/OSBX)
@@ -673,14 +713,23 @@ static size_t writeJsonEscaped(char* dst, size_t dstCap, const uint8_t* src, siz
 }
 
 static void emitRfStatus() {
+  const char* effSsid = getEffectiveWifiSsid();
+  bool hasSaved = (WIFI_STA_SSID[0] != '\\0') || wifiCredsSaved;
+  char escapedSsid[200];
+  escapedSsid[0] = '\\0';
+  if (effSsid != nullptr && effSsid[0] != '\\0') {
+    writeJsonEscaped(escapedSsid, sizeof(escapedSsid), (const uint8_t*)effSsid, strlen(effSsid));
+  }
   int n = snprintf(
     txLineBuf,
     sizeof(txLineBuf),
-    "{\\"rf\\":\\"rf_status\\",\\"mode\\":\\"%s\\",\\"scanning\\":%s,\\"auto\\":%s,\\"dropped\\":%lu,\\"t_ms\\":%lu}\\n",
+    "{\\"rf\\":\\"rf_status\\",\\"mode\\":\\"%s\\",\\"scanning\\":%s,\\"auto\\":%s,\\"dropped\\":%lu,\\"wifi_saved\\":%s,\\"ssid\\":\\"%s\\",\\"t_ms\\":%lu}\\n",
     modeToStr(rfMode),
     (wifiScanning || bleScanning) ? "true" : "false",
     autoEnabled ? "true" : "false",
     (unsigned long)droppedBleCount,
+    hasSaved ? "true" : "false",
+    escapedSsid,
     (unsigned long)millis()
   );
   if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
@@ -1187,8 +1236,10 @@ static void startWifiBenchRequest(uint8_t proto, const char* host, uint16_t port
   wbPps = pps < 1 ? 1 : (pps > 4000 ? 4000 : pps);
   wbCoex = coex;
 
-  if (WIFI_STA_SSID[0] == '\\0' && WiFi.status() != WL_CONNECTED) {
-    finishWifiBench(false, "error", "Set WIFI_STA_SSID in ESP32-S3 sketch and re-flash", 0, 1);
+  const char* effSsid = getEffectiveWifiSsid();
+  const char* effPass = getEffectiveWifiPass();
+  if (effSsid[0] == '\\0' && WiFi.status() != WL_CONNECTED) {
+    finishWifiBench(false, "error", "No Wi-Fi SSID configured — use Web Flasher NVS Provisioning or set WIFI_STA_SSID", 0, 1);
     return;
   }
 
@@ -1196,7 +1247,7 @@ static void startWifiBenchRequest(uint8_t proto, const char* host, uint16_t port
   if (WiFi.status() == WL_CONNECTED) {
     beginWifiBenchTransport();
   } else {
-    WiFi.begin(WIFI_STA_SSID, WIFI_STA_PASS);
+    WiFi.begin(effSsid, (effPass != nullptr && effPass[0] != '\\0') ? effPass : nullptr);
     wbPhaseStartMs = millis();
     wbPhase = WB_CONNECT_STA;
   }
@@ -1379,9 +1430,28 @@ static bool extractIntField(const char* line, const char* key, int32_t* outVal) 
   return true;
 }
 
-static bool extractStringField(const char* line, const char* key, char* dst, size_t dstCap) {
+static const char* findUnescapedJsonKey(const char* line, const char* key) {
+  const char* scan = line;
+  size_t keyLen = strlen(key);
+  while ((scan = strstr(scan, key)) != nullptr) {
+    size_t backslashes = 0;
+    const char* cur = scan;
+    while (cur > line && cur[-1] == '\\\\') {
+      backslashes++;
+      cur--;
+    }
+    if ((backslashes & 1U) == 0U) {
+      return scan;
+    }
+    scan += keyLen;
+  }
+  return nullptr;
+}
+
+static bool extractStringField(const char* line, const char* key, char* dst, size_t dstCap, bool allowEmpty = false) {
   if (!dst || dstCap == 0) return false;
-  const char* p = strstr(line, key);
+  dst[0] = '\\0';
+  const char* p = findUnescapedJsonKey(line, key);
   if (!p) return false;
   p = strchr(p + strlen(key), ':');
   if (!p) return false;
@@ -1391,11 +1461,30 @@ static bool extractStringField(const char* line, const char* key, char* dst, siz
   p++;
   size_t out = 0;
   while (*p && *p != '"' && out + 1 < dstCap) {
-    if (*p == '\\\\' && p[1] != '\\0') p++;
-    dst[out++] = *p++;
+    if (*p == '\\\\') {
+      p++;
+      if (*p == '\\0') {
+        dst[0] = '\\0';
+        return false;
+      }
+      char esc = *p++;
+      if (esc == '"' || esc == '\\\\' || esc == '/') dst[out++] = esc;
+      else if (esc == 'n') dst[out++] = '\\n';
+      else if (esc == 'r') dst[out++] = '\\r';
+      else if (esc == 't') dst[out++] = '\\t';
+      else if (esc == 'b') dst[out++] = '\\b';
+      else if (esc == 'f') dst[out++] = '\\f';
+      else dst[out++] = esc;
+    } else {
+      dst[out++] = *p++;
+    }
+  }
+  if (*p != '"') {
+    dst[0] = '\\0';
+    return false;
   }
   dst[out] = '\\0';
-  return out > 0;
+  return allowEmpty ? true : (out > 0);
 }
 
 static bool extractBoolField(const char* line, const char* key, bool* outVal) {
@@ -1470,6 +1559,44 @@ static void handleCommandLine(const char* line) {
       emitWifiBenchStatus("idle", "");
     }
 #endif
+  } else if (strstr(line, "\\"wifi_set\\"") != nullptr) {
+    char ssidBuf[36] = { 0 };
+    char passBuf[68] = { 0 };
+    bool okSsid = extractStringField(line, "\\"ssid\\"", ssidBuf, sizeof(ssidBuf), false);
+    bool okPass = extractStringField(line, "\\"pass\\"", passBuf, sizeof(passBuf), true);
+    size_t ssidLen = strlen(ssidBuf);
+    size_t passLen = strlen(passBuf);
+    bool validPass = okPass && (passLen == 0 || (passLen >= 8 && passLen <= 63));
+    if (okSsid && ssidLen >= 1 && ssidLen <= 32 && validPass) {
+      Preferences prefs;
+      if (prefs.begin("os_wifi", false)) {
+        size_t wSsid = prefs.putString("ssid", ssidBuf);
+        size_t wPass = prefs.putString("pass", passBuf);
+        prefs.end();
+        if (wSsid == ssidLen && (passLen == 0 || wPass == passLen)) {
+          memcpy(nvsWifiSsid, ssidBuf, ssidLen + 1);
+          memcpy(nvsWifiPass, passBuf, passLen + 1);
+          wifiCredsSaved = true;
+          WiFi.disconnect(false, false);
+          WiFi.setAutoReconnect(true);
+          WiFi.begin(nvsWifiSsid, (nvsWifiPass[0] != '\\0') ? nvsWifiPass : nullptr);
+        }
+      }
+    }
+    secureZeroMemory(ssidBuf, sizeof(ssidBuf));
+    secureZeroMemory(passBuf, sizeof(passBuf));
+    emitRfStatus();
+  } else if (strstr(line, "\\"wifi_clear\\"") != nullptr) {
+    Preferences prefs;
+    if (prefs.begin("os_wifi", false)) {
+      prefs.clear();
+      prefs.end();
+    }
+    secureZeroMemory(nvsWifiSsid, sizeof(nvsWifiSsid));
+    secureZeroMemory(nvsWifiPass, sizeof(nvsWifiPass));
+    wifiCredsSaved = false;
+    WiFi.disconnect(true, false);
+    emitRfStatus();
   }
 }
 
@@ -1480,11 +1607,13 @@ static void pollSerialCommands() {
       if (rxLineLen > 0) {
         rxLineBuf[rxLineLen] = '\\0';
         handleCommandLine(rxLineBuf);
+        secureZeroMemory(rxLineBuf, sizeof(rxLineBuf));
         rxLineLen = 0;
       }
     } else if (rxLineLen + 1 < sizeof(rxLineBuf)) {
       rxLineBuf[rxLineLen++] = c;
     } else {
+      secureZeroMemory(rxLineBuf, sizeof(rxLineBuf));
       rxLineLen = 0; // Drop oversized malformed line
     }
   }
@@ -1495,14 +1624,19 @@ void setup() {
   delay(200);
 
   WiFi.mode(WIFI_STA);
+  loadWifiCredentialsFromNvs();
+  const char* effSsid = getEffectiveWifiSsid();
+  const char* effPass = getEffectiveWifiPass();
 #if ENABLE_WIFI_BENCH
-  if (WIFI_STA_SSID[0] != '\\0') {
+  if (effSsid[0] != '\\0') {
     WiFi.setAutoReconnect(true);
-    WiFi.begin(WIFI_STA_SSID, WIFI_STA_PASS);
+    WiFi.begin(effSsid, (effPass != nullptr && effPass[0] != '\\0') ? effPass : nullptr);
   } else {
     WiFi.disconnect(true, false);
   }
 #else
+  (void)effSsid;
+  (void)effPass;
   WiFi.disconnect(true, false);
 #endif
 

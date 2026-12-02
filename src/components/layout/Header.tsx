@@ -11,6 +11,7 @@ import {
   Unlock,
   Lock,
   RefreshCw,
+  Zap,
 } from 'lucide-react';
 import type { ConnectionStatus, TransportMode } from '../../hooks/useWebSerial';
 import { useStudioStore, type SourceMode } from '../../store/useStudioStore';
@@ -28,6 +29,7 @@ interface HeaderProps {
   onConnect: () => void;
   onDisconnect: () => void;
   onOpenCodeGen: () => void;
+  onOpenWebFlasher?: () => void;
   onOpenSettings: () => void;
   isRecording?: boolean;
   onStartRecording?: () => void;
@@ -47,6 +49,7 @@ export const Header: React.FC<HeaderProps> = ({
   onConnect,
   onDisconnect,
   onOpenCodeGen,
+  onOpenWebFlasher,
   onOpenSettings,
   isRecording,
   onStartRecording,
@@ -288,12 +291,26 @@ export const Header: React.FC<HeaderProps> = ({
 
         <div className="w-px h-4 bg-white/10" />
 
-        {/* Code Generator & Settings */}
+        {/* ESP Web Flasher, Code Generator & Settings */}
+        {onOpenWebFlasher && (
+          <button
+            type="button"
+            onClick={onOpenWebFlasher}
+            aria-label="Open ESP Web Flasher"
+            className="h-8 px-2.5 rounded-lg border border-white/[0.08] bg-[#111113] hover:bg-zinc-900 hover:border-cyan-400/40 text-zinc-200 hover:text-cyan-300 text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0"
+            title="ESP Web Flasher & NVS Wi-Fi Provisioning"
+          >
+            <Zap className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="hidden md:inline">Flasher</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onOpenCodeGen}
+          aria-label="Open Auto Firmware Code Generator"
           className="p-1.5 text-zinc-400 hover:text-cyan-400 hover:bg-zinc-900 rounded-lg transition-colors"
-          title="Firmware Code Generator (C++, STM32, MicroPython)"
+          title="Auto Firmware Code Generator"
         >
           <Code2 className="w-4 h-4" />
         </button>
@@ -301,6 +318,7 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           onClick={onOpenSettings}
+          aria-label="Open Settings"
           className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 rounded-lg transition-colors"
           title="Settings & Workspace Profile"
         >

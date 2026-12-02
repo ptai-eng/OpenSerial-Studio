@@ -12,6 +12,7 @@ import { VirtualShieldTab } from './features/shield/VirtualShieldTab';
 import { Inspector } from './features/inspector/Inspector';
 import type { CodegenPlatform } from './lib/codegen';
 import { CodeGeneratorModal } from './components/widgets/CodeGeneratorModal';
+import { WebFlasherModal } from './features/flasher/WebFlasherModal';
 import { SettingsModal } from './components/widgets/SettingsModal';
 import {
   BaudSuggestionBanner,
@@ -71,6 +72,7 @@ import {
 } from './lib/framebuffer';
 import type { TerminalLogEntry } from './components/widgets/TerminalLog';
 import { getBrowserContextWarnings } from './lib/bridgeUrl';
+import { executeRedactedUsbWrite } from './lib/firmwareManifest';
 import { cn } from './lib/utils';
 
 function App() {
@@ -86,6 +88,8 @@ function App() {
     refreshBridgePorts,
     connect,
     disconnect,
+    acquirePortForFlash,
+    releasePortFromFlash,
     reconnectWithBaud,
     autoDetectBaud,
     cancelAutoDetectBaud,
@@ -138,14 +142,21 @@ function App() {
   const markNewShield = useStudioStore((s) => s.markNewShield);
   const isCodeGenOpen = useStudioStore((s) => s.isCodeGenOpen);
   const openCodeGen = useStudioStore((s) => s.openCodeGen);
+  const [isFlasherOpen, setIsFlasherOpen] = useState(false);
   const [codeGenPlatform, setCodeGenPlatform] = useState<CodegenPlatform | undefined>(undefined);
   const openCodeGenWithPlatform = useCallback(
     (platform?: CodegenPlatform) => {
+      setIsFlasherOpen(false);
       setCodeGenPlatform(platform);
       openCodeGen(true);
     },
     [openCodeGen],
   );
+  const openWebFlasherModal = useCallback(() => {
+    openCodeGen(false);
+    setCodeGenPlatform(undefined);
+    setIsFlasherOpen(true);
+  }, [openCodeGen]);
   const isSettingsOpen = useStudioStore((s) => s.isSettingsOpen);
   const openSettings = useStudioStore((s) => s.openSettings);
 
@@ -218,6 +229,10 @@ function App() {
 
   const statusRef = useRef(status);
   statusRef.current = status;
+  const sourceModeRef = useRef(sourceMode);
+  sourceModeRef.current = sourceMode;
+  const transportModeRef = useRef(transportMode);
+  transportModeRef.current = transportMode;
   const baudRateRef = useRef(baudRate);
   baudRateRef.current = baudRate;
   const activeDeviceInputRef = useRef<UsbDeviceInput | null>(activeDeviceInput);
@@ -707,6 +722,63 @@ function App() {
     writeBytes(bytes);
   };
 
+  const writeRedactedUsb = useCallback(
+    async (wireLine: string, redactedDisplay: string): Promise<{ ok: boolean; error?: string }> => {
+      const outcome = await executeRedactedUsbWrite({
+        transportMode: transportModeRef.current,
+        sourceMode: sourceModeRef.current,
+        isConnected: statusRef.current === 'connected',
+        wireLine,
+        redactedDisplay,
+        sendRaw: (line) => write(line),
+      });
+      if (!outcome.ok) {
+        return { ok: false, error: outcome.error };
+      }
+      logsBuffer.current.push(outcome.entry);
+      pushLog(outcome.entry);
+      return { ok: true };
+    },
+    [pushLog, write],
+  );
+
+  const reconnectUsbForFlash = useCallback(
+    async (targetBaud = baudRateRef.current): Promise<boolean> => {
+      if (sourceModeRef.current !== 'usb') return false;
+      setTransportMode('usb');
+      return await connect(targetBaud);
+    },
+    [connect, setTransportMode],
+  );
+
+  const flasherSession = useMemo(
+    () => ({
+      status,
+      sourceMode,
+      baudRate,
+      usbPortInfo,
+      bridgeActivePort:
+        typeof bridgeStatus?.activePort === 'string' ? bridgeStatus.activePort : null,
+      acquirePortForFlash,
+      releasePortFromFlash,
+      releaseBridgePort,
+      reconnectUsb: reconnectUsbForFlash,
+      writeRedactedUsb,
+    }),
+    [
+      status,
+      sourceMode,
+      baudRate,
+      usbPortInfo,
+      bridgeStatus?.activePort,
+      acquirePortForFlash,
+      releasePortFromFlash,
+      releaseBridgePort,
+      reconnectUsbForFlash,
+      writeRedactedUsb,
+    ],
+  );
+
   const handleSendShieldButton = useCallback((line: string) => {
     shieldTxSchedulerRef.current.sendButton(line);
   }, []);
@@ -777,7 +849,8 @@ function App() {
         onRefreshBridgePorts={refreshBridgePorts}
         onConnect={() => connect(baudRate, { wsUrl: bridgeWsUrl, wsToken: bridgeToken })}
         onDisconnect={disconnect}
-        onOpenCodeGen={() => openCodeGen(true)}
+        onOpenCodeGen={() => openCodeGenWithPlatform(undefined)}
+        onOpenWebFlasher={openWebFlasherModal}
         onOpenSettings={() => openSettings(true)}
         isRecording={isRecording}
         onStartRecording={startRecording}
@@ -984,6 +1057,14 @@ function App() {
         widgetKeys={Array.from(useStudioStore.getState().widgets.keys())}
         controls={controls}
         initialPlatform={codeGenPlatform}
+        onOpenWebFlasher={openWebFlasherModal}
+      />
+
+      <WebFlasherModal
+        isOpen={isFlasherOpen}
+        onClose={() => setIsFlasherOpen(false)}
+        flasherSession={flasherSession}
+        onOpenCodeTab={openCodeGenWithPlatform}
       />
       <SettingsModal
         isOpen={isSettingsOpen}

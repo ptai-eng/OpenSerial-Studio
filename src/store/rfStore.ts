@@ -6,7 +6,7 @@ import {
   applyRfBatch,
   createInitialRfDataState,
   pruneStaleRfState,
-} from '../lib/rf';
+} from '../lib/rf.ts';
 
 export type RfViewMode = 'wifi' | 'ble' | 'coex' | 'bench';
 
@@ -34,6 +34,8 @@ function extractRfData(s: RfStoreState): RfDataState {
     mode: s.mode,
     scanning: s.scanning,
     autoScan: s.autoScan,
+    wifiSaved: s.wifiSaved,
+    savedSsid: s.savedSsid,
     lastScanId: s.lastScanId,
     completedScans: s.completedScans,
     activeScanSeenBssids: s.activeScanSeenBssids,

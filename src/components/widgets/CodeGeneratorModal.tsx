@@ -1,5 +1,5 @@
 ﻿import React, { useEffect, useState } from 'react';
-import { X, Code2, Copy, Check, Download } from 'lucide-react';
+import { X, Code2, Copy, Check, Download, Zap } from 'lucide-react';
 import {
   generateArduinoCode,
   generateArduinoPlotterCode,
@@ -21,6 +21,7 @@ interface CodeGeneratorModalProps {
   widgetKeys: string[];
   controls: ControlSpec[];
   initialPlatform?: CodegenPlatform;
+  onOpenWebFlasher?: () => void;
 }
 
 const PLATFORM_TABS: Array<{ id: CodegenPlatform; label: string; ext: string; subtitle: string; filenamePrefix?: string }> = [
@@ -83,6 +84,7 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
   widgetKeys,
   controls,
   initialPlatform,
+  onOpenWebFlasher,
 }) => {
   const [activeTab, setActiveTab] = useState<CodegenPlatform>(initialPlatform ?? 'arduino');
   const [copied, setCopied] = useState(false);
@@ -93,6 +95,17 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
       setActiveTab(initialPlatform);
     }
   }, [isOpen, initialPlatform]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -111,7 +124,9 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
                 ? generateVirtualShieldSTM32Code(shieldLayout)
                 : activeTab === 'shield_arduino'
                   ? generateVirtualShieldArduinoCode(shieldLayout)
-                  : generateVirtualShieldMicroPythonCode(shieldLayout);
+                  : activeTab === 'shield_micropython'
+                    ? generateVirtualShieldMicroPythonCode(shieldLayout)
+                    : '';
 
   const currentPlatform = PLATFORM_TABS.find((t) => t.id === activeTab)!;
 
@@ -136,8 +151,14 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="bg-zinc-950 border border-white/10 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-zinc-950 border border-white/10 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/5 bg-zinc-900/50">
           <div className="flex items-center gap-2.5">
@@ -151,6 +172,7 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
           </div>
           <button
             type="button"
+            aria-label="Close modal"
             onClick={onClose}
             className="text-zinc-500 hover:text-zinc-100 transition-colors p-1"
           >
@@ -165,7 +187,7 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-3 text-xs sm:text-sm font-semibold transition-colors border-b-2 ${
+              className={`px-4 py-3 text-xs sm:text-sm font-semibold transition-colors border-b-2 inline-flex items-center gap-1.5 ${
                 activeTab === tab.id
                   ? 'border-accent-blue text-accent-blue bg-accent-blue/5'
                   : 'border-transparent text-zinc-500 hover:text-zinc-300 hover:bg-white/5'
@@ -176,8 +198,23 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
           ))}
         </div>
 
-        {/* Code Content */}
+        {/* Body Content */}
         <div className="flex-1 overflow-auto p-6 relative group bg-[#0d0d0f]">
+          {(activeTab === 'esp32_rf' || activeTab === 'shield_arduino') && onOpenWebFlasher && (
+            <div className="mb-4 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-cyan-100">
+                Skip Arduino IDE? Flash compiled ESP32 / ESP8266 binaries &amp; configure NVS Wi-Fi directly in Chrome/Edge.
+              </span>
+              <button
+                type="button"
+                onClick={onOpenWebFlasher}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 px-3 py-1.5 text-xs font-semibold"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                Open Web Flasher
+              </button>
+            </div>
+          )}
           <div className="sticky top-0 float-right flex items-center gap-2 z-10">
             <button
               type="button"

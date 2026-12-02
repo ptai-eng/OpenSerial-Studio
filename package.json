@@ -1,7 +1,7 @@
 {
   "name": "openserial-studio",
   "private": true,
-  "version": "3.6.0",
+  "version": "3.7.0",
   "type": "module",
   "bin": {
     "openserial-bridge": "./bridge/cli.ts"
@@ -9,9 +9,10 @@
   "scripts": {
     "dev": "vite",
     "bridge": "node bridge/cli.ts",
+    "firmware:build": "node scripts/build-firmware.mjs",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node --test tests/v2_0_telemetry_codegen.test.ts tests/v2_1_dsp_fft.test.ts tests/v2_1_1_bugfixes.test.ts tests/workspace_persistence.test.ts tests/v2_3_hardware_timebase_dsp.test.ts tests/v3_0_bridge_mcp.test.ts tests/v3_1_canvas_gpu.test.ts tests/v3_2_ui_logic.test.ts tests/v3_3_homelab_bridge.test.ts tests/v3_3_auto_serial.test.ts tests/v3_3_security_hardening.test.ts tests/v3_4_wireless_rf.test.ts tests/v3_5_rf_bench.test.ts tests/v3_6_virtual_shield.test.ts",
+    "test": "node --test tests/v2_0_telemetry_codegen.test.ts tests/v2_1_dsp_fft.test.ts tests/v2_1_1_bugfixes.test.ts tests/workspace_persistence.test.ts tests/v2_3_hardware_timebase_dsp.test.ts tests/v3_0_bridge_mcp.test.ts tests/v3_1_canvas_gpu.test.ts tests/v3_2_ui_logic.test.ts tests/v3_3_homelab_bridge.test.ts tests/v3_3_auto_serial.test.ts tests/v3_3_security_hardening.test.ts tests/v3_4_wireless_rf.test.ts tests/v3_5_rf_bench.test.ts tests/v3_6_virtual_shield.test.ts tests/v3_7_web_flasher.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -22,6 +23,7 @@
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@tanstack/react-virtual": "^3.14.24",
     "clsx": "^2.1.1",
+    "esptool-js": "^0.7.1",
     "framer-motion": "^12.42.2",
     "lucide-react": "^1.23.0",
     "react": "^19.2.7",
