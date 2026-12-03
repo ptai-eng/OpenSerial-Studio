@@ -150,7 +150,8 @@ describe('v3.8.0 Phase 2: Multi-Platform All-in-One Codegen Templates', () => {
     assert.ok(code.includes('WiFi.disconnect(false, false)'));
     assert.ok(code.includes('WiFi.scanNetworks(true /* async */, true /* show_hidden */, false /* passive */, 120 /* max_ms_per_chan */)'));
     assert.ok(code.includes('coexBlePending') && code.includes('maybeStartPendingCoexBle') && code.includes('triggerScheduledRfCycle'));
-    assert.ok(code.includes('ensureWifiStaReady') && code.includes('xQueueReset(bleQueue)'));
+    assert.ok(code.includes('ensureWifiStaReady') && code.includes('ensureBleReady') && code.includes('xQueueReset(bleQueue)'));
+    assert.ok(code.includes('beginLowInrushRfWindow') && code.includes('WIFI_POWER_11dBm') && code.includes('BLE.setPower(3)'));
     assert.ok(code.includes('if (studioIsWirelessActive())') && code.includes('if (studioIsWirelessActive() && !busyBench && autoEnabled'));
   });
 
@@ -158,6 +159,7 @@ describe('v3.8.0 Phase 2: Multi-Platform All-in-One Codegen Templates', () => {
     const esp8266 = generateEsp8266AllInOneCode();
     assert.ok(esp8266.includes('<ESP8266WiFi.h>'));
     assert.ok(esp8266.includes('<EEPROM.h>'));
+    assert.ok(esp8266.includes('ensureEsp8266WifiReady') && esp8266.includes('WiFi.mode(WIFI_OFF)'));
     assert.ok(esp8266.includes('tab_mode'));
     assert.ok(esp8266.includes('studioMode == STUDIO_MODE_WIRELESS || studioMode == STUDIO_MODE_ALL'));
     assert.ok(esp8266.includes('\\"adc12\\"') && esp8266.includes('\\"adc10\\"'));

@@ -721,3 +721,28 @@ export function stepAutoBufferTracker(
     pendingSinceMs: nowMs,
   };
 }
+
+const ANSI_CSI_SEQUENCE_REGEX = new RegExp(
+  `${String.fromCharCode(0x1b)}\\[[0-9;?]*[A-Za-z]`,
+  'g',
+);
+const BROWNOUT_CONSOLE_PATTERNS = [
+  /\bbrownout detector was triggered\b/i,
+  /(?:^|[\s\]])e\s+bod:(?:\s|$)/i,
+  /\brtc_wdt\b.*\bbrownout\b/i,
+  /\b(?:BROWNOUT_RST|RTCWDT_BROWN_OUT_RESET)\b/,
+  /\brst:0x[0-9a-f]+\s*\([^)]*brown_?out[^)]*\)/i,
+];
+
+/**
+ * Detects ESP32/ESP-IDF hardware brownout reset diagnostics on the UART console
+ * (e.g., `E BOD: Brownout detector was triggered`, ANSI-colored IDF logs, or
+ * ROM `rst:0xf (BROWNOUT_RST)`) while ignoring JSON frames such as RF SSIDs.
+ */
+export function isBrownoutLogLine(line: string): boolean {
+  if (!line) return false;
+  const trimmed = line.trim();
+  if (trimmed.length < 5 || trimmed.startsWith('{')) return false;
+  const clean = trimmed.replace(ANSI_CSI_SEQUENCE_REGEX, '').trim();
+  return BROWNOUT_CONSOLE_PATTERNS.some((pattern) => pattern.test(clean));
+}

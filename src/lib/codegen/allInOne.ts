@@ -64,6 +64,7 @@ static bool wifiCredsSaved = false;
 static char savedSsid[33] = { 0 };
 static char savedPass[64] = { 0 };
 static bool wifiScanning = false;
+static bool wifiReady = false;
 static bool autoRfEnabled = true;
 static uint32_t autoRfIntervalMs = 4000;
 static uint32_t lastRfScanMs = 0;
@@ -195,7 +196,7 @@ static void emitTelemetrySample() {
   float phase = 6.2831853f * teleFreqHz * tSec;
   float sig = 1.65f + teleAmpV * (0.65f * sinf(phase) + 0.25f * sinf(3.0f * phase) + 0.10f * sinf(5.0f * phase));
   float heapKb = (float)ESP.getFreeHeap() / 1024.0f;
-  int rssi = (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
+  int rssi = (wifiReady && WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
   int n = snprintf(
     txLineBuf,
     sizeof(txLineBuf),
@@ -306,10 +307,27 @@ static const char* authStr8266(uint8_t enc) {
   }
 }
 
+static void ensureEsp8266WifiReady() {
+  if (wifiReady) return;
+  WiFi.forceSleepWake();
+  delay(1);
+  WiFi.mode(WIFI_STA);
+  WiFi.setOutputPower(14.0f);
+  delay(80);
+  WiFi.disconnect(false);
+  wifiReady = true;
+}
+
 static void startWifiScan() {
   if (wifiScanning) return;
-  WiFi.scanNetworks(true, true);
-  wifiScanning = true;
+  ensureEsp8266WifiReady();
+  int8_t rc = WiFi.scanNetworks(true, true);
+  if (rc == WIFI_SCAN_RUNNING) {
+    wifiScanning = true;
+  } else {
+    WiFi.scanDelete();
+    wifiScanning = false;
+  }
   emitRfStatus();
 }
 
@@ -491,6 +509,11 @@ static void handleCommandLine(const char* line) {
       memcpy(savedSsid, rec.ssid, sizeof(savedSsid));
       memcpy(savedPass, rec.pass, sizeof(savedPass));
       wifiCredsSaved = true;
+      if (wifiScanning) {
+        WiFi.scanDelete();
+        wifiScanning = false;
+      }
+      ensureEsp8266WifiReady();
       WiFi.begin(savedSsid, savedPass[0] ? savedPass : nullptr);
     }
     secureZeroMemory(&rec, sizeof(rec));
@@ -506,7 +529,11 @@ static void handleCommandLine(const char* line) {
     secureZeroMemory(savedSsid, sizeof(savedSsid));
     secureZeroMemory(savedPass, sizeof(savedPass));
     wifiCredsSaved = false;
-    WiFi.disconnect(false);
+    if (wifiScanning) {
+      WiFi.scanDelete();
+      wifiScanning = false;
+    }
+    if (wifiReady) WiFi.disconnect(false);
     emitRfStatus();
     return;
   }
@@ -517,14 +544,15 @@ static void handleCommandLine(const char* line) {
 
 void setup() {
   Serial.begin(UART_BAUD);
-  delay(200);
-  WiFi.mode(WIFI_STA);
+  delay(150);
+  Serial.write('\\n');
+  // Zero-RF Cold Boot: disable SDK flash writes/auto-connect and keep Wi-Fi asleep until Wireless/RF is used.
+  WiFi.persistent(false);
+  WiFi.setAutoConnect(false);
+  WiFi.mode(WIFI_OFF);
+  WiFi.forceSleepBegin();
+  delay(1);
   loadWifiCreds();
-  if (wifiCredsSaved && savedSsid[0] != '\\0') {
-    WiFi.begin(savedSsid, savedPass[0] ? savedPass : nullptr);
-  } else {
-    WiFi.disconnect(false);
-  }
   vsRecompute();
   emitStudioAnnouncement();
 }
@@ -758,6 +786,7 @@ static void processLine(const char* line) {
 void setup() {
   Serial.begin(115200);
   delay(200);
+  Serial.write('\\n');
   emitStudioAnnouncement();
 }
 

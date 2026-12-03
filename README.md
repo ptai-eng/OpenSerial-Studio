@@ -265,7 +265,7 @@ npm run bridge -- --no-mcp --static-dir ./dist --ws-host 127.0.0.1 --ws-port 876
 # Optional flags/env: OPENSERIAL_BRIDGE_TOKEN=<secret> --allow-origin https://openserial-studio.pages.dev --show-all-ports
 
 # Rebuild all 16 prebuilt firmware targets across 7 ESP chip families into public/firmware/
-npm run firmware:build -- --version 3.8.1
+npm run firmware:build -- --version 3.8.2
 
 # Deploy static frontend (including prebuilt firmware binaries) to Cloudflare Pages
 npm run build && npx wrangler pages deploy dist --branch main

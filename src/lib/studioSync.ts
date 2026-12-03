@@ -218,6 +218,50 @@ export function resolveDesiredStudioMode(
   return mapWorkspaceTabToMode(activeTab);
 }
 
+/**
+ * True when switching into this Studio mode activates MCU Wi-Fi/BLE radios.
+ */
+export function isRadioStudioMode(mode: StudioTabMode): boolean {
+  return mode === 'wireless' || mode === 'all';
+}
+
+/**
+ * Circuit breaker predicate preventing infinite `E BOD -> reboot -> Auto-Sync`
+ * boot loops when a weak USB cable/port cannot sustain radio startup.
+ */
+export function shouldBlockRadioAutoSync(
+  desiredMode: StudioTabMode | null,
+  radioBrownoutTripped: boolean,
+): boolean {
+  return Boolean(radioBrownoutTripped && desiredMode !== null && isRadioStudioMode(desiredMode));
+}
+
+export interface RadioBreakerViewInput {
+  radioBrownoutTripped: boolean;
+  studioDevice: StudioDeviceState | null;
+  activeTab: WorkspaceTab;
+  studioModeOverride: StudioModeOverride;
+}
+
+/**
+ * Canonical view predicate for whether the Radio Auto-Sync circuit breaker
+ * is currently blocking the active tab/override configuration.
+ */
+export function isRadioBreakerActiveForView({
+  radioBrownoutTripped,
+  studioDevice,
+  activeTab,
+  studioModeOverride,
+}: RadioBreakerViewInput): boolean {
+  if (!radioBrownoutTripped || !studioDevice) return false;
+  const desiredMode = resolveDesiredStudioMode(activeTab, studioModeOverride);
+  if (!shouldBlockRadioAutoSync(desiredMode, radioBrownoutTripped)) return false;
+  if (studioModeOverride === 'auto' && !isTabSupportedByCaps(activeTab, studioDevice.caps).supported) {
+    return false;
+  }
+  return true;
+}
+
 export function resolveStudioDeviceOnStatus(
   status: string,
   current: StudioDeviceState | null,

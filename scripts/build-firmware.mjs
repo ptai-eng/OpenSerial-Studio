@@ -216,7 +216,7 @@ function compileAndPackageTarget({ targetDef, sketchSource, version, tmpRoot, co
 function main() {
   const { versionOverride } = parseCliArgs(process.argv.slice(2));
   const pkg = JSON.parse(fs.readFileSync(PKG_JSON_PATH, 'utf8'));
-  const version = versionOverride || pkg.version || '3.8.1';
+  const version = versionOverride || pkg.version || '3.8.2';
 
   verifyPrerequisites();
   const { hasEsp8266, coreBootApp0Path } = inspectInstalledCores();

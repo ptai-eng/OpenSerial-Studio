@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
-import { AlertTriangle, Cpu, Radio, X } from 'lucide-react';
+import { AlertTriangle, Cpu, Radio, RefreshCw, X, Zap } from 'lucide-react';
 import { Header } from './components/layout/Header';
 import { TabRail } from './components/shell/TabRail';
 import { StatusBar } from './components/shell/StatusBar';
@@ -57,6 +57,7 @@ import {
   describeUsbDevice,
   estimateBaudDirection,
   getSuggestedBaudCandidates,
+  isBrownoutLogLine,
   loadRememberedUsbBaud,
   saveRememberedUsbBaud,
   scoreBaudSample,
@@ -72,12 +73,15 @@ import {
 } from './lib/framebuffer';
 import type { TerminalLogEntry } from './components/widgets/TerminalLog';
 import { getBrowserContextWarnings } from './lib/bridgeUrl';
+import { isHardwareSessionBusy, type PwaUpdateController } from './lib/pwaUpdate';
+import { registerStudioPwaUpdater } from './lib/registerStudioPwa';
 import { executeRedactedUsbWrite } from './lib/firmwareManifest';
 import {
   parseStudioAnnouncement,
   buildTabModeCommand,
   buildStudioHelloCommand,
   resolveDesiredStudioMode,
+  isRadioBreakerActiveForView,
   isTabSupportedByCaps,
   describePartialCapabilities,
 } from './lib/studioSync';
@@ -150,6 +154,7 @@ function App() {
   const markNewShield = useStudioStore((s) => s.markNewShield);
   const studioDevice = useStudioStore((s) => s.studioDevice);
   const studioModeOverride = useStudioStore((s) => s.studioModeOverride);
+  const setStudioModeOverride = useStudioStore((s) => s.setStudioModeOverride);
   const setStudioDevice = useStudioStore((s) => s.setStudioDevice);
   const isCodeGenOpen = useStudioStore((s) => s.isCodeGenOpen);
   const openCodeGen = useStudioStore((s) => s.openCodeGen);
@@ -238,6 +243,19 @@ function App() {
   const [scanNotice, setScanNotice] = useState<BaudScanNotice | null>(null);
   const scanNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Prompt-only PWA update state (never calls window.location.reload() mid-session)
+  const pwaUpdaterRef = useRef<PwaUpdateController | null>(null);
+  const [pwaUpdateAvailable, setPwaUpdateAvailable] = useState(false);
+  const [isApplyingPwaUpdate, setIsApplyingPwaUpdate] = useState(false);
+
+  // Passive MCU brownout detector + Auto-Sync radio circuit breaker (ESP32 E BOD)
+  const [brownoutCount, setBrownoutCount] = useState(0);
+  const [brownoutDismissed, setBrownoutDismissed] = useState(false);
+  const [radioBrownoutTripped, setRadioBrownoutTripped] = useState(false);
+  const brownoutCountRef = useRef(0);
+
+  const isRecordingRef = useRef(isRecording);
+  isRecordingRef.current = isRecording;
   const statusRef = useRef(status);
   statusRef.current = status;
   const sourceModeRef = useRef(sourceMode);
@@ -271,6 +289,17 @@ function App() {
   }, []);
 
   useEffect(() => {
+    const subscription = registerStudioPwaUpdater({
+      onUpdateReady: () => setPwaUpdateAvailable(true),
+    });
+    if (!subscription) return;
+    pwaUpdaterRef.current = subscription.controller;
+    return () => {
+      subscription.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
     const scheduler = shieldTxSchedulerRef.current;
     return () => {
       if (scanNoticeTimerRef.current) {
@@ -286,6 +315,10 @@ function App() {
     consecutiveGarbageRef.current = 0;
     baudDismissedRef.current = false;
     savedBaudForSessionRef.current = null;
+    brownoutCountRef.current = 0;
+    setBrownoutCount(0);
+    setBrownoutDismissed(false);
+    setRadioBrownoutTripped(false);
     setBaudDirection('unknown');
     setShowBaudSuggestion(false);
     if (status === 'connected') {
@@ -304,10 +337,52 @@ function App() {
     }
   }, [status, sessionId, setStudioDevice]);
 
+  // Reset per-device brownout & studio state when switching Bridge ports (e.g., COM7 -> COM8 or sim://)
+  const bridgeActivePort = sourceMode === 'bridge' ? (bridgeStatus?.activePort ?? null) : null;
+  const lastNonNullBridgePortRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (bridgeActivePort && bridgeActivePort !== lastNonNullBridgePortRef.current) {
+      const hadPreviousPort = lastNonNullBridgePortRef.current !== null;
+      lastNonNullBridgePortRef.current = bridgeActivePort;
+      if (hadPreviousPort) {
+        brownoutCountRef.current = 0;
+        setBrownoutCount(0);
+        setBrownoutDismissed(false);
+        setRadioBrownoutTripped(false);
+        setStudioDevice(null);
+        lastSyncedStudioRef.current = null;
+        shieldTxSchedulerRef.current.cancelPending();
+        useVirtualShieldStore.getState().setSensorAutoStream(false);
+        useVirtualShieldStore.getState().silenceBuzzer();
+      }
+    } else if (status === 'disconnected') {
+      lastNonNullBridgePortRef.current = null;
+    }
+  }, [bridgeActivePort, status, setStudioDevice]);
+
   // Debounced All-in-One Auto-Sync Tab dispatcher (zero unsolicited TX before os_studio handshake)
   const lastSyncedStudioRef = useRef<{ key: string; atMs: number } | null>(null);
+  const prevBlockedByBreakerRef = useRef(false);
   useEffect(() => {
-    if (status !== 'connected' || !studioDevice) return;
+    if (status !== 'connected' || !studioDevice) {
+      prevBlockedByBreakerRef.current = false;
+      return;
+    }
+    const blockedNow = isRadioBreakerActiveForView({
+      radioBrownoutTripped,
+      studioDevice,
+      activeTab,
+      studioModeOverride,
+    });
+    if (blockedNow) {
+      if (!prevBlockedByBreakerRef.current) {
+        setBrownoutDismissed(false);
+      }
+      prevBlockedByBreakerRef.current = true;
+      return;
+    }
+    prevBlockedByBreakerRef.current = false;
+
     const desiredMode = resolveDesiredStudioMode(activeTab, studioModeOverride);
     if (!desiredMode) return;
     if (
@@ -334,7 +409,7 @@ function App() {
     }, 150);
 
     return () => clearTimeout(timer);
-  }, [activeTab, status, sessionId, studioDevice, studioModeOverride]);
+  }, [activeTab, status, sessionId, studioDevice, studioModeOverride, radioBrownoutTripped]);
 
   const activeStudioSupport = useMemo(() => {
     if (status !== 'connected' || !studioDevice) return null;
@@ -455,6 +530,13 @@ function App() {
       pushLog(entry);
 
       if (!isMcpTx) {
+        if (isBrownoutLogLine(data)) {
+          brownoutCountRef.current += 1;
+          setBrownoutCount(brownoutCountRef.current);
+          setBrownoutDismissed(false);
+          setRadioBrownoutTripped(true);
+          return;
+        }
         // Check RF envelopes first so RF lines avoid double JSON.parse and never pollute Tab 1
         const rfEvent = parseRfEvent(data);
         if (rfEvent) {
@@ -937,6 +1019,169 @@ function App() {
 
       {/* 2. Sub-Header Tab Rail (44px) */}
       <TabRail onProbeStudio={() => handleWrite(buildStudioHelloCommand())} />
+
+      {/* Prompt-only PWA update banner (never interrupts active serial/flash sessions) */}
+      {pwaUpdateAvailable && (
+        <div
+          data-testid="pwa-update-banner"
+          className="bg-cyan-950/40 border-b border-cyan-500/25 px-4 py-2 flex items-center justify-between gap-3 text-xs text-cyan-100 z-20 shrink-0"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <RefreshCw className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+            <span className="font-semibold shrink-0">Update Ready:</span>
+            <span className="text-cyan-100/85 truncate">
+              {isRecording && logCount > 0
+                ? `Recording in progress (${logCount.toLocaleString()} rows in memory — export CSV first if needed). Reloading stays paused until you click below.`
+                : isHardwareSessionBusy({ status, isRecording, isFlasherOpen })
+                  ? 'A newer version of OpenSerial Studio was cached. Your active hardware session stays untouched until you reload.'
+                  : 'A newer version of OpenSerial Studio is ready to activate.'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={isApplyingPwaUpdate}
+              onClick={() => {
+                const controller = pwaUpdaterRef.current;
+                if (!controller) return;
+                setIsApplyingPwaUpdate(true);
+                void controller
+                  .applyUpdate(async () => {
+                    if (isRecordingRef.current) {
+                      stopRecording();
+                    }
+                    if (
+                      statusRef.current === 'connected' ||
+                      statusRef.current === 'connecting' ||
+                      statusRef.current === 'released_for_flash'
+                    ) {
+                      await disconnect();
+                    }
+                  })
+                  .then((applied) => {
+                    if (!applied) {
+                      setIsApplyingPwaUpdate(false);
+                    }
+                  });
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-50 text-cyan-200 border border-cyan-400/35 font-medium whitespace-nowrap transition-colors"
+            >
+              <RefreshCw className={cn('w-3 h-3', isApplyingPwaUpdate && 'animate-spin')} />
+              {isHardwareSessionBusy({ status, isRecording, isFlasherOpen })
+                ? 'Disconnect & Reload'
+                : 'Reload to Update'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                pwaUpdaterRef.current?.dismiss();
+                setPwaUpdateAvailable(false);
+              }}
+              aria-label="Dismiss update notice"
+              className="text-cyan-300/70 hover:text-cyan-100 p-0.5"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Passive MCU Brownout Warning + Auto-Sync Radio Circuit Breaker (ESP32 E BOD) */}
+      {status === 'connected' && brownoutCount > 0 && !brownoutDismissed && (() => {
+        const isRadioBreakerActive = isRadioBreakerActiveForView({
+          radioBrownoutTripped,
+          studioDevice,
+          activeTab,
+          studioModeOverride,
+        });
+        return (
+          <div
+            data-testid="brownout-warning-banner"
+            className="bg-amber-950/50 border-b border-amber-500/35 px-4 py-2 flex items-center justify-between gap-3 text-xs text-amber-100 z-20 shrink-0"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="font-semibold shrink-0">
+                MCU Brownout Detected (E BOD ×{brownoutCount}):
+              </span>
+              <span className="text-amber-200/85 truncate">
+                {isRadioBreakerActive
+                  ? 'Radio Auto-Sync paused after USB 5V brownout so Telemetry stays alive. Use a shorter data USB cable, plug directly into a PC port, or unplug extra boards.'
+                  : sourceMode === 'usb'
+                    ? 'Board is resetting due to USB 5V power sag. Try a shorter USB cable, direct PC port, unplug extra boards, or flash the latest low-inrush firmware.'
+                    : 'Board is resetting due to USB 5V power sag. Try a shorter USB cable, direct PC port, unplug extra boards, or update firmware via USB Web Flasher.'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {isRadioBreakerActive && (
+                <button
+                  type="button"
+                  data-testid="brownout-retry-radio-btn"
+                  onClick={() => {
+                    const targetMode = resolveDesiredStudioMode(activeTab, studioModeOverride);
+                    brownoutCountRef.current = 0;
+                    setBrownoutCount(0);
+                    setBrownoutDismissed(false);
+                    setRadioBrownoutTripped(false);
+                    if (studioDevice && targetMode) {
+                      lastSyncedStudioRef.current = {
+                        key: `${sessionId}:${studioDevice.board}:${targetMode}`,
+                        atMs: Date.now(),
+                      };
+                      handleWriteRef.current(buildTabModeCommand(targetMode));
+                    } else {
+                      lastSyncedStudioRef.current = null;
+                    }
+                  }}
+                  className="px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-400/30 font-medium whitespace-nowrap transition-colors"
+                >
+                  Retry Radio
+                </button>
+              )}
+              {isRadioBreakerActive && (activeTab === 'wireless' || studioModeOverride === 'all') && (
+                <button
+                  type="button"
+                  data-testid="brownout-telemetry-btn"
+                  onClick={() => {
+                    if (studioModeOverride === 'all') {
+                      setStudioModeOverride('auto');
+                    }
+                    setActiveTab('telemetry');
+                  }}
+                  className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/30 font-medium whitespace-nowrap transition-colors"
+                >
+                  Telemetry
+                </button>
+              )}
+              {!isRadioBreakerActive && sourceMode === 'usb' && (
+                <button
+                  type="button"
+                  data-testid="brownout-flasher-btn"
+                  onClick={openWebFlasherModal}
+                  className="px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-400/30 font-medium whitespace-nowrap transition-colors"
+                >
+                  Open Flasher
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveTab('console')}
+                className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/30 font-medium whitespace-nowrap transition-colors"
+              >
+                Inspect Console
+              </button>
+              <button
+                type="button"
+                onClick={() => setBrownoutDismissed(true)}
+                aria-label="Dismiss brownout notice"
+                className="text-amber-300/70 hover:text-amber-100 p-0.5"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Non-intrusive browser context notice for USB mode (HTTP / non-Chromium) */}
       {activeContextWarning && (

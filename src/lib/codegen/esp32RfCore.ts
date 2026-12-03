@@ -191,7 +191,7 @@ static void emitTelemetrySample() {
 #endif
   int rssi = 0;
 #if OS_HAS_WIFI
-  if (WiFi.status() == WL_CONNECTED) rssi = WiFi.RSSI();
+  if (wifiStaReady && WiFi.status() == WL_CONNECTED) rssi = WiFi.RSSI();
 #endif
   int n = snprintf(
     txLineBuf,
@@ -442,6 +442,9 @@ static void secureZeroMemory(void* ptr, size_t len) {
 static char rxLineBuf[384];
 static size_t rxLineLen = 0;
 static char txLineBuf[512];
+#if OS_HAS_WIFI
+static bool wifiStaReady = false;
+#endif
 
 ${studioStateSection}// ---------------------------------------------------------------------------
 // Slice 1: RF Scanner State & Queues
@@ -452,7 +455,6 @@ static uint32_t autoIntervalMs = 4000;
 static uint32_t lastAutoTriggerMs = 0;
 static uint32_t wifiScanSeq = 0;
 static bool wifiScanning = false;
-static bool wifiStaReady = false;
 static volatile uint32_t droppedBleCount = 0;
 static volatile bool bleScanning = false;
 static bool coexBlePending = false;
@@ -538,6 +540,7 @@ struct BleAdvRecord {
 };
 
 static QueueHandle_t bleQueue = nullptr;
+static bool bleSubsystemReady = false;
 #if OS_BLE_V4
 static BLEScan bleScanHandle;
 static bool bleScanReady = false;
@@ -887,7 +890,7 @@ static const char* wbProtoToStr(uint8_t p) {
 }
 
 static void formatLocalIp(char* dst, size_t cap) {
-  if (WiFi.status() == WL_CONNECTED) {
+  if (wifiStaReady && WiFi.status() == WL_CONNECTED) {
     IPAddress ip = WiFi.localIP();
     snprintf(dst, cap, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
   } else {
@@ -1004,7 +1007,7 @@ static void emitWifiBenchStatus(const char* stateStr, const char* errMsg) {
   writeJsonEscaped(escapedHost, sizeof(escapedHost), (const uint8_t*)wbHost, strlen(wbHost));
   writeJsonEscaped(escapedErr, sizeof(escapedErr), (const uint8_t*)(errMsg ? errMsg : ""), errMsg ? strlen(errMsg) : 0);
   formatLocalIp(ipBuf, sizeof(ipBuf));
-  int rssi = (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
+  int rssi = (wifiStaReady && WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
 
   int n = snprintf(
     txLineBuf,
@@ -1080,7 +1083,7 @@ static void finishWifiBench(bool emitSummary, const char* finalState, const char
     uint32_t dur = summaryDurMs > 0 ? summaryDurMs : 1;
     float avgMbps = ((float)summaryBytes * 8.0f) / ((float)dur * 1000.0f);
     if (avgMbps > wbPeakMbps) wbPeakMbps = avgMbps;
-    int avgRssi = wbRssiCount > 0 ? (int)(wbRssiSum / (int32_t)wbRssiCount) : ((WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0);
+    int avgRssi = wbRssiCount > 0 ? (int)(wbRssiSum / (int32_t)wbRssiCount) : ((wifiStaReady && WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0);
 
     int n = 0;
     if (wbProto == 2 && wbHasRtt) {
@@ -1118,6 +1121,27 @@ static void finishWifiBench(bool emitSummary, const char* finalState, const char
   emitRfStatus();
 }
 #endif // ENABLE_WIFI_BENCH && OS_HAS_WIFI
+
+// Low-inrush RF initialization window: steps 160/240 MHz SoCs down to 80 MHz
+// (preserving 96 MHz ESP32-H2) so digital core current drops while RF PHY PA
+// calibration runs, then lets supply rails settle before restoring CPU clock.
+static uint32_t beginLowInrushRfWindow() {
+  uint32_t savedMhz = getCpuFrequencyMhz();
+  Serial.flush();
+  if (savedMhz >= 160U) {
+    setCpuFrequencyMhz(80);
+  }
+  delay(20);
+  return savedMhz;
+}
+
+static void endLowInrushRfWindow(uint32_t savedMhz) {
+  delay(80);
+  if (savedMhz >= 160U && getCpuFrequencyMhz() != savedMhz) {
+    Serial.flush();
+    setCpuFrequencyMhz(savedMhz);
+  }
+}
 
 #if OS_HAS_BLE
 struct OsBleUtil {
@@ -1184,7 +1208,116 @@ static void stopBleScanNow() {
   if (bleQueue != nullptr) xQueueReset(bleQueue);
 }
 
+static void ensureBleReady() {
+  if (bleSubsystemReady) return;
+  uint32_t savedMhz = beginLowInrushRfWindow();
+  if (bleQueue == nullptr) {
+    bleQueue = xQueueCreate(BLE_ADV_QUEUE_DEPTH, sizeof(BleAdvRecord));
+  }
+#if ENABLE_BLE_GATT
+#if OS_BLE_V4
+  BLE.begin(BLE_DEVICE_NAME);
+  BLE.setPower(3); // +3 dBm safe lab TX power (must be called after BLE.begin)
+  BLE.setMTU(247);
+
+  if (bleTxQueue == nullptr) {
+    bleTxQueue = xQueueCreate(BLE_TX_QUEUE_DEPTH, sizeof(BleTxPacket));
+  }
+  bleServerHandle = BLE.createServer();
+  bleServerHandle.advertiseOnDisconnect(false);
+  bleServerHandle.onConnect([](BLEServer &srv, const BLEConnInfo &conn) {
+    (void)srv;
+    onBleGattConnect(conn.getHandle(), conn.getMTU());
+  });
+  bleServerHandle.onDisconnect([](BLEServer &srv, const BLEConnInfo &conn, uint8_t reason) {
+    (void)srv; (void)conn; (void)reason;
+    onBleGattDisconnect();
+  });
+  bleServerHandle.onMtuChanged([](BLEServer &srv, const BLEConnInfo &conn, uint16_t mtu) {
+    (void)srv; (void)conn;
+    onBleGattMtuChanged(mtu);
+  });
+
+  BLEService nusSvc = bleServerHandle.createService(BLEUUID(BLE_NUS_SERVICE_UUID));
+  nusTxChar = nusSvc.createCharacteristic(BLEUUID(BLE_NUS_TX_CHAR_UUID), BLEProperty::Notify, BLEPermission::None);
+  BLECharacteristic nusRxChar = nusSvc.createCharacteristic(BLEUUID(BLE_NUS_RX_CHAR_UUID), BLEProperty::Write | BLEProperty::WriteNR, BLEPermission::WriteOpen);
+  nusRxChar.onWrite([](BLECharacteristic &chr, const BLEConnInfo &conn) {
+    (void)conn;
+    size_t len = 0;
+    const uint8_t* data = chr.getValue(&len);
+    handleNusRxWrite(data, len);
+  });
+  bleServerHandle.start();
+  bleGattReady = true;
+
+  BLEAdvertising adv = BLE.getAdvertising();
+  adv.addServiceUUID(BLEUUID(BLE_NUS_SERVICE_UUID));
+  adv.setScanResponse(true);
+  adv.setMinPreferred(0x06);
+  BLE.startAdvertising();
+#else
+  BLEDevice::init(BLE_DEVICE_NAME);
+  BLEDevice::setPower(ESP_PWR_LVL_P3);
+  BLEDevice::setMTU(247);
+
+  if (bleTxQueue == nullptr) {
+    bleTxQueue = xQueueCreate(BLE_TX_QUEUE_DEPTH, sizeof(BleTxPacket));
+  }
+  pBleServer = BLEDevice::createServer();
+  pBleServer->setCallbacks(&gattServerCallbacks);
+
+  BLEService* pNusService = pBleServer->createService(BLE_NUS_SERVICE_UUID);
+  pNusTxChar = pNusService->createCharacteristic(BLE_NUS_TX_CHAR_UUID, BLECharacteristic::PROPERTY_NOTIFY);
+  pNusTxChar->addDescriptor(new BLE2902());
+
+  BLECharacteristic* pNusRxChar = pNusService->createCharacteristic(BLE_NUS_RX_CHAR_UUID, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
+  pNusRxChar->setCallbacks(&nusRxCallbacks);
+  pNusService->start();
+
+  BLEAdvertising* pAdv = BLEDevice::getAdvertising();
+  pAdv->addServiceUUID(BLE_NUS_SERVICE_UUID);
+  pAdv->setScanResponse(true);
+  pAdv->setMinPreferred(0x06);
+  BLEDevice::startAdvertising();
+#endif
+#else
+#if OS_BLE_V4
+  BLE.begin("");
+  BLE.setPower(3);
+#else
+  BLEDevice::init("");
+  BLEDevice::setPower(ESP_PWR_LVL_P3);
+#endif
+#endif // ENABLE_BLE_GATT
+
+#if OS_BLE_V4
+  bleScanHandle = BLE.getScan();
+  bleScanHandle.setActiveScan(true);
+  bleScanHandle.setInterval(62);
+  bleScanHandle.setWindow(50);
+  bleScanHandle.setFilterDuplicates(false);
+  bleScanHandle.onResult([](const BLEAdvertisedDevice &dev) {
+    OsBleUtil::enqueue(dev);
+  });
+  bleScanHandle.onComplete([](BLEScan::Results &results) {
+    (void)results;
+    bleScanning = false;
+    bleScanHandle.clearResults();
+  });
+  bleScanReady = true;
+#else
+  pBleScan = BLEDevice::getScan();
+  pBleScan->setAdvertisedDeviceCallbacks(&bleCallbacks, true);
+  pBleScan->setActiveScan(true);
+  pBleScan->setInterval(100);
+  pBleScan->setWindow(80);
+#endif
+  bleSubsystemReady = true;
+  endLowInrushRfWindow(savedMhz);
+}
+
 static void startAsyncBleScan(uint32_t durationMs) {
+  ensureBleReady();
 #if OS_BLE_V4
   if (!bleScanReady || bleScanning) return;
   uint32_t clampedMs = durationMs < 500 ? 500 : (durationMs > 10000 ? 10000 : durationMs);
@@ -1231,6 +1364,7 @@ ${studio ? `  if (!studioIsWirelessActive()) {
   }
 }
 #else
+static void ensureBleReady() {}
 static void stopBleScanNow() {}
 static void startAsyncBleScan(uint32_t durationMs) { (void)durationMs; }
 static void drainBleQueue() {}
@@ -1260,10 +1394,12 @@ static void maybeStartPendingCoexBle() {
 #if OS_HAS_WIFI
 static void ensureWifiStaReady() {
   if (wifiStaReady) return;
+  uint32_t savedMhz = beginLowInrushRfWindow();
   WiFi.mode(WIFI_STA);
+  WiFi.setTxPower(WIFI_POWER_11dBm);
   WiFi.disconnect(false, false);
-  delay(80);
   wifiStaReady = true;
+  endLowInrushRfWindow(savedMhz);
 }
 
 static void startAsyncWifiScan() {
@@ -1332,6 +1468,22 @@ static void pollWifiScan() {
 static void startAsyncWifiScan() {}
 static void pollWifiScan() {}
 #endif // OS_HAS_WIFI
+
+static void ensureActiveRadiosReady() {
+#if OS_HAS_WIFI
+  bool wifiWasCold = !wifiStaReady;
+  if (rfMode == 0 || rfMode == 2) ensureWifiStaReady();
+#else
+  bool wifiWasCold = false;
+#endif
+#if OS_HAS_BLE
+  if (rfMode == 1 || rfMode == 2) {
+    if (rfMode == 2 && wifiWasCold && !bleSubsystemReady) delay(150);
+    ensureBleReady();
+  }
+#endif
+  (void)wifiWasCold;
+}
 
 // TDM scheduler: finishes Wi-Fi scan cleanly before triggering BLE scan in coex mode
 static void triggerScheduledRfCycle() {
@@ -1469,7 +1621,7 @@ static void startWifiBenchRequest(uint8_t proto, const char* host, uint16_t port
 
   const char* effSsid = getEffectiveWifiSsid();
   const char* effPass = getEffectiveWifiPass();
-  if (effSsid[0] == '\\0' && WiFi.status() != WL_CONNECTED) {
+  if (effSsid[0] == '\\0' && (!wifiStaReady || WiFi.status() != WL_CONNECTED)) {
     finishWifiBench(false, "error", "No Wi-Fi SSID configured — use Web Flasher NVS Provisioning or set WIFI_STA_SSID", 0, 1);
     return;
   }
@@ -1753,7 +1905,11 @@ ${studio ? `  if (strstr(line, "\\"studio_hello\\"") != nullptr) {
     if (studioIsWirelessActive()) {
       emitRfStatus();
       lastAutoTriggerMs = millis();
-      triggerScheduledRfCycle();
+      if (autoEnabled) {
+        triggerScheduledRfCycle();
+      } else {
+        ensureActiveRadiosReady();
+      }
     } else {
       coexBlePending = false;
 #if OS_HAS_WIFI
@@ -1827,6 +1983,7 @@ ${studio ? `  if (strstr(line, "\\"studio_hello\\"") != nullptr) {
 #if OS_HAS_WIFI
     if (rfMode == 1 && wifiScanning) { WiFi.scanDelete(); wifiScanning = false; }
 #endif
+    if (${studio ? 'studioIsWirelessActive()' : 'true'}) ensureActiveRadiosReady();
     emitRfStatus();
   } else if (strstr(line, "\\"rf_auto\\"") != nullptr) {
     if (strstr(line, "true") != nullptr) autoEnabled = true;
@@ -1886,6 +2043,7 @@ ${studio ? `  if (strstr(line, "\\"studio_hello\\"") != nullptr) {
           memcpy(nvsWifiPass, passBuf, passLen + 1);
           wifiCredsSaved = true;
 #if OS_HAS_WIFI
+          if (wifiScanning) { WiFi.scanDelete(); wifiScanning = false; }
           ensureWifiStaReady();
           WiFi.disconnect(false, false);
           WiFi.setAutoReconnect(true);
@@ -1907,6 +2065,7 @@ ${studio ? `  if (strstr(line, "\\"studio_hello\\"") != nullptr) {
     secureZeroMemory(nvsWifiPass, sizeof(nvsWifiPass));
     wifiCredsSaved = false;
 #if OS_HAS_WIFI
+    if (wifiScanning) { WiFi.scanDelete(); wifiScanning = false; }
     if (wifiStaReady) WiFi.disconnect(false, false);
 #endif
     emitRfStatus();
@@ -1934,126 +2093,36 @@ static void pollSerialCommands() {
 
 void setup() {
   Serial.begin(UART_BAUD);
-  delay(300);
+  delay(${studio ? '150' : '300'});
+  Serial.write('\\n');
 
   loadWifiCredentialsFromNvs();
-#if OS_HAS_WIFI
+${studio ? `  // Zero-RF Cold Boot: Wi-Fi and BLE initialize lazily when Wireless/RF is used
+  // inside a low-inrush 80 MHz window to eliminate setup() E BOD boot loops.
+  vsRecompute();
+  emitStudioAnnouncement();
+` : `#if OS_HAS_WIFI
+  ensureWifiStaReady();
+  delay(150);
+#endif // OS_HAS_WIFI
+#if OS_HAS_BLE
+  ensureBleReady();
+#endif // OS_HAS_BLE
+  bool deferInitialScan = false;
+#if OS_HAS_WIFI && ENABLE_WIFI_BENCH
   const char* effSsid = getEffectiveWifiSsid();
   const char* effPass = getEffectiveWifiPass();
-#if ENABLE_WIFI_BENCH
-  if (${studio ? 'effSsid[0] != \'\\0\'' : 'true'}) {
-    ensureWifiStaReady();
-    if (effSsid[0] != '\\0') {
-      WiFi.setAutoReconnect(true);
-      WiFi.begin(effSsid, (effPass != nullptr && effPass[0] != '\\0') ? effPass : nullptr);
-    }
-    delay(150);
+  if (effSsid[0] != '\\0') {
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(effSsid, (effPass != nullptr && effPass[0] != '\\0') ? effPass : nullptr);
+    deferInitialScan = true;
   }
-#else
-  (void)effSsid;
-  (void)effPass;
-${studio ? '  // Wi-Fi STA initializes lazily on RF/Wi-Fi use to prevent dual-radio boot brownout\n' : '  ensureWifiStaReady();\n  delay(150);\n'}#endif
-#endif // OS_HAS_WIFI
-
-#if OS_HAS_BLE
-  bleQueue = xQueueCreate(BLE_ADV_QUEUE_DEPTH, sizeof(BleAdvRecord));
-#if ENABLE_BLE_GATT
-#if OS_BLE_V4
-  BLE.begin(BLE_DEVICE_NAME);
-  BLE.setMTU(247);
-
-  bleTxQueue = xQueueCreate(BLE_TX_QUEUE_DEPTH, sizeof(BleTxPacket));
-  bleServerHandle = BLE.createServer();
-  bleServerHandle.advertiseOnDisconnect(false);
-  bleServerHandle.onConnect([](BLEServer &srv, const BLEConnInfo &conn) {
-    (void)srv;
-    onBleGattConnect(conn.getHandle(), conn.getMTU());
-  });
-  bleServerHandle.onDisconnect([](BLEServer &srv, const BLEConnInfo &conn, uint8_t reason) {
-    (void)srv; (void)conn; (void)reason;
-    onBleGattDisconnect();
-  });
-  bleServerHandle.onMtuChanged([](BLEServer &srv, const BLEConnInfo &conn, uint16_t mtu) {
-    (void)srv; (void)conn;
-    onBleGattMtuChanged(mtu);
-  });
-
-  BLEService nusSvc = bleServerHandle.createService(BLEUUID(BLE_NUS_SERVICE_UUID));
-  nusTxChar = nusSvc.createCharacteristic(BLEUUID(BLE_NUS_TX_CHAR_UUID), BLEProperty::Notify, BLEPermission::None);
-  BLECharacteristic nusRxChar = nusSvc.createCharacteristic(BLEUUID(BLE_NUS_RX_CHAR_UUID), BLEProperty::Write | BLEProperty::WriteNR, BLEPermission::WriteOpen);
-  nusRxChar.onWrite([](BLECharacteristic &chr, const BLEConnInfo &conn) {
-    (void)conn;
-    size_t len = 0;
-    const uint8_t* data = chr.getValue(&len);
-    handleNusRxWrite(data, len);
-  });
-  bleServerHandle.start();
-  bleGattReady = true;
-
-  BLEAdvertising adv = BLE.getAdvertising();
-  adv.addServiceUUID(BLEUUID(BLE_NUS_SERVICE_UUID));
-  adv.setScanResponse(true);
-  adv.setMinPreferred(0x06);
-  BLE.startAdvertising();
-#else
-  BLEDevice::init(BLE_DEVICE_NAME);
-  BLEDevice::setMTU(247);
-
-  bleTxQueue = xQueueCreate(BLE_TX_QUEUE_DEPTH, sizeof(BleTxPacket));
-  pBleServer = BLEDevice::createServer();
-  pBleServer->setCallbacks(&gattServerCallbacks);
-
-  BLEService* pNusService = pBleServer->createService(BLE_NUS_SERVICE_UUID);
-  pNusTxChar = pNusService->createCharacteristic(BLE_NUS_TX_CHAR_UUID, BLECharacteristic::PROPERTY_NOTIFY);
-  pNusTxChar->addDescriptor(new BLE2902());
-
-  BLECharacteristic* pNusRxChar = pNusService->createCharacteristic(BLE_NUS_RX_CHAR_UUID, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
-  pNusRxChar->setCallbacks(&nusRxCallbacks);
-  pNusService->start();
-
-  BLEAdvertising* pAdv = BLEDevice::getAdvertising();
-  pAdv->addServiceUUID(BLE_NUS_SERVICE_UUID);
-  pAdv->setScanResponse(true);
-  pAdv->setMinPreferred(0x06);
-  BLEDevice::startAdvertising();
 #endif
-#else
-#if OS_BLE_V4
-  BLE.begin("");
-#else
-  BLEDevice::init("");
-#endif
-#endif // ENABLE_BLE_GATT
-
-#if OS_BLE_V4
-  bleScanHandle = BLE.getScan();
-  bleScanHandle.setActiveScan(true);
-  bleScanHandle.setInterval(62);
-  bleScanHandle.setWindow(50);
-  bleScanHandle.setFilterDuplicates(false);
-  bleScanHandle.onResult([](const BLEAdvertisedDevice &dev) {
-    OsBleUtil::enqueue(dev);
-  });
-  bleScanHandle.onComplete([](BLEScan::Results &results) {
-    (void)results;
-    bleScanning = false;
-    bleScanHandle.clearResults();
-  });
-  bleScanReady = true;
-#else
-  pBleScan = BLEDevice::getScan();
-  pBleScan->setAdvertisedDeviceCallbacks(&bleCallbacks, true);
-  pBleScan->setActiveScan(true);
-  pBleScan->setInterval(100);
-  pBleScan->setWindow(80);
-#endif
-#endif // OS_HAS_BLE
-
-${studio ? `  vsRecompute();
-  emitStudioAnnouncement();
-` : `  emitRfStatus();
+  emitRfStatus();
   lastAutoTriggerMs = millis();
-  triggerScheduledRfCycle();
+  if (!deferInitialScan) {
+    triggerScheduledRfCycle();
+  }
 `}}
 
 void loop() {
@@ -2071,7 +2140,7 @@ void loop() {
   }
   drainBleTxQueue();
   stepBleRxStream();
-  if (bleRestartAdvPending && (int32_t)(millis() - bleRestartAdvAtMs) >= 0) {
+  if (bleSubsystemReady && bleRestartAdvPending && (int32_t)(millis() - bleRestartAdvAtMs) >= 0) {
     bleRestartAdvPending = false;
 #if OS_BLE_V4
     BLE.startAdvertising();
