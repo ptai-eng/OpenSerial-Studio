@@ -26,6 +26,7 @@ export function generateEsp8266AllInOneCode(): string {
 #include <Arduino.h>
 #include <EEPROM.h>
 #include <ESP8266WiFi.h>
+#include <WiFiUdp.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -80,6 +81,110 @@ static uint32_t autoRfIntervalMs = 2400;
 static uint32_t lastRfScanMs = 0;
 static uint32_t lastScanEndMs = 0;
 static uint32_t wifiScanSeq = 0;
+
+// LAN Wi-Fi OSB2 iperf-mini client state (compact static buffers for ESP8266 DRAM)
+enum WifiBenchPhase : uint8_t {
+  WB_IDLE = 0,
+  WB_CONNECT_STA,
+  WB_TCP_TX,
+  WB_TCP_TX_ACK,
+  WB_TCP_RX,
+  WB_UDP_ECHO,
+  WB_UDP_DRAIN
+};
+
+static WifiBenchPhase wbPhase = WB_IDLE;
+static uint8_t wbProto = 0;
+static char wbHost[64] = { 0 };
+static uint16_t wbPort = 8766;
+static uint32_t wbDurationMs = 10000;
+static uint16_t wbChunkBytes = 1460;
+static uint16_t wbPps = 50;
+static bool wbSavedAutoEnabled = true;
+
+static WiFiClient wbTcpClient;
+static WiFiUDP wbUdp;
+static uint8_t wbIoBuf[1472];
+
+static uint32_t wbPhaseStartMs = 0;
+static uint32_t wbRunStartMs = 0;
+static uint32_t wbLastSampleMs = 0;
+static uint32_t wbSampleSeq = 0;
+static uint32_t wbWindowBytes = 0;
+static uint32_t wbTotalBytes = 0;
+static float wbPeakMbps = 0.0f;
+static int32_t wbRssiSum = 0;
+static uint32_t wbRssiCount = 0;
+
+static uint8_t wbAckBuf[16];
+static size_t wbAckLen = 0;
+
+static uint32_t wbUdpNextSendUs = 0;
+static uint32_t wbUdpIntervalUs = 20000;
+static uint32_t wbUdpTxSeq = 0;
+static uint32_t wbUdpRxPkts = 0;
+static uint32_t wbUdpWinTxPkts = 0;
+static uint32_t wbUdpWinRxPkts = 0;
+static float wbRttMinMs = 0.0f;
+static double wbRttSumMs = 0.0;
+static float wbLastRttMs = 0.0f;
+static bool wbHasRtt = false;
+static float wbJitterMs = 0.0f;
+static float wbPrevTransitMs = 0.0f;
+static float wbRttRing[64];
+static size_t wbRttRingCount = 0;
+static size_t wbRttRingPos = 0;
+
+static inline uint32_t readU32LE(const uint8_t* p) {
+  return (uint32_t)p[0]
+    | ((uint32_t)p[1] << 8)
+    | ((uint32_t)p[2] << 16)
+    | ((uint32_t)p[3] << 24);
+}
+
+static inline void writeU32LE(uint8_t* p, uint32_t v) {
+  p[0] = (uint8_t)(v & 0xFFU);
+  p[1] = (uint8_t)((v >> 8) & 0xFFU);
+  p[2] = (uint8_t)((v >> 16) & 0xFFU);
+  p[3] = (uint8_t)((v >> 24) & 0xFFU);
+}
+
+static const char* wbProtoToStr(uint8_t p) {
+  if (p == 1) return "tcp_rx";
+  if (p == 2) return "udp_echo";
+  return "tcp_tx";
+}
+
+static void formatLocalIp(char* dst, size_t cap) {
+  if (wifiReady && WiFi.status() == WL_CONNECTED) {
+    IPAddress ip = WiFi.localIP();
+    snprintf(dst, cap, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+  } else {
+    dst[0] = '\\0';
+  }
+}
+
+static float computeRttP95(const float* samples, size_t count) {
+  if (count == 0) return 0.0f;
+  float sorted[64];
+  size_t n = count > 64 ? 64 : count;
+  for (size_t i = 0; i < n; i++) sorted[i] = samples[i];
+  for (size_t i = 1; i < n; i++) {
+    float key = sorted[i];
+    size_t j = i;
+    while (j > 0 && sorted[j - 1] > key) {
+      sorted[j] = sorted[j - 1];
+      j--;
+    }
+    sorted[j] = key;
+  }
+  if (n == 1) return sorted[0];
+  float idx = (float)(n - 1) * 0.95f;
+  size_t lo = (size_t)idx;
+  size_t hi = (lo + 1 < n) ? (lo + 1) : lo;
+  float frac = idx - (float)lo;
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * frac;
+}
 
 // Virtual Shield state
 static float vsTempC = 24.8f;
@@ -340,7 +445,7 @@ static void ensureEsp8266WifiReady() {
 }
 
 static void startWifiScan() {
-  if (wifiScanning) return;
+  if (wifiScanning || wbPhase != WB_IDLE) return;
   ensureEsp8266WifiReady();
   int8_t rc = WiFi.scanNetworks(true, true);
   if (rc == WIFI_SCAN_RUNNING) {
@@ -393,6 +498,388 @@ static void pollWifiScan() {
   writeTxLine(n);
   WiFi.scanDelete();
   emitRfStatus();
+}
+
+static void emitWifiBenchStatus(const char* stateStr, const char* errMsg) {
+  char escapedHost[128];
+  char escapedErr[192];
+  char ipBuf[20];
+  writeJsonEscaped(escapedHost, sizeof(escapedHost), (const uint8_t*)wbHost, strlen(wbHost));
+  writeJsonEscaped(escapedErr, sizeof(escapedErr), (const uint8_t*)(errMsg ? errMsg : ""), errMsg ? strlen(errMsg) : 0);
+  formatLocalIp(ipBuf, sizeof(ipBuf));
+  int rssi = (wifiReady && WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
+
+  int n = snprintf(
+    txLineBuf,
+    sizeof(txLineBuf),
+    "{\\"rf\\":\\"rf_bench_status\\",\\"state\\":\\"%s\\",\\"proto\\":\\"%s\\",\\"host\\":\\"%s\\",\\"port\\":%u,\\"wifi_ip\\":\\"%s\\",\\"rssi\\":%d,\\"coex\\":false,\\"err\\":\\"%s\\",\\"t_ms\\":%lu}\\n",
+    stateStr,
+    wbProtoToStr(wbProto),
+    escapedHost,
+    (unsigned)wbPort,
+    ipBuf,
+    rssi,
+    escapedErr,
+    (unsigned long)millis()
+  );
+  writeTxLine(n);
+}
+
+static void emitWifiBenchSample(float mbps, int rssi, uint32_t bytesInWindow) {
+  wbSampleSeq++;
+  if (mbps > wbPeakMbps) wbPeakMbps = mbps;
+  if (rssi < 0 && rssi >= -120) {
+    wbRssiSum += rssi;
+    wbRssiCount++;
+  }
+
+  int n = 0;
+  if (wbProto == 2) {
+    float lossPct = 0.0f;
+    if (wbUdpWinTxPkts > 0) {
+      int32_t lost = (int32_t)wbUdpWinTxPkts - (int32_t)wbUdpWinRxPkts;
+      if (lost < 0) lost = 0;
+      lossPct = (100.0f * (float)lost) / (float)wbUdpWinTxPkts;
+    }
+    if (wbHasRtt) {
+      float p95 = computeRttP95(wbRttRing, wbRttRingCount);
+      n = snprintf(
+        txLineBuf,
+        sizeof(txLineBuf),
+        "{\\"rf\\":\\"rf_bench_sample\\",\\"proto\\":\\"udp_echo\\",\\"seq\\":%lu,\\"mbps\\":%.3f,\\"rssi\\":%d,\\"rtt_ms\\":%.2f,\\"rtt_min_ms\\":%.2f,\\"rtt_p95_ms\\":%.2f,\\"jitter_ms\\":%.2f,\\"loss_pct\\":%.2f,\\"bytes\\":%lu,\\"coex\\":false,\\"t_ms\\":%lu}\\n",
+        (unsigned long)wbSampleSeq, mbps, rssi, wbLastRttMs, wbRttMinMs, p95, wbJitterMs, lossPct,
+        (unsigned long)bytesInWindow, (unsigned long)millis()
+      );
+    } else {
+      n = snprintf(
+        txLineBuf,
+        sizeof(txLineBuf),
+        "{\\"rf\\":\\"rf_bench_sample\\",\\"proto\\":\\"udp_echo\\",\\"seq\\":%lu,\\"mbps\\":%.3f,\\"rssi\\":%d,\\"rtt_ms\\":null,\\"rtt_min_ms\\":null,\\"rtt_p95_ms\\":null,\\"jitter_ms\\":null,\\"loss_pct\\":%.2f,\\"bytes\\":%lu,\\"coex\\":false,\\"t_ms\\":%lu}\\n",
+        (unsigned long)wbSampleSeq, mbps, rssi, lossPct, (unsigned long)bytesInWindow, (unsigned long)millis()
+      );
+    }
+    wbUdpWinTxPkts = 0;
+    wbUdpWinRxPkts = 0;
+  } else {
+    n = snprintf(
+      txLineBuf,
+      sizeof(txLineBuf),
+      "{\\"rf\\":\\"rf_bench_sample\\",\\"proto\\":\\"%s\\",\\"seq\\":%lu,\\"mbps\\":%.3f,\\"rssi\\":%d,\\"rtt_ms\\":null,\\"rtt_min_ms\\":null,\\"rtt_p95_ms\\":null,\\"jitter_ms\\":null,\\"loss_pct\\":0.00,\\"bytes\\":%lu,\\"coex\\":false,\\"t_ms\\":%lu}\\n",
+      wbProtoToStr(wbProto), (unsigned long)wbSampleSeq, mbps, rssi,
+      (unsigned long)bytesInWindow, (unsigned long)millis()
+    );
+  }
+  writeTxLine(n);
+}
+
+static void finishWifiBench(bool emitSummary, const char* finalState, const char* errMsg, uint32_t summaryBytes, uint32_t summaryDurMs) {
+  wbTcpClient.stop();
+  wbUdp.stop();
+  wbPhase = WB_IDLE;
+
+  if (emitSummary) {
+    uint32_t dur = summaryDurMs > 0 ? summaryDurMs : 1;
+    float avgMbps = ((float)summaryBytes * 8.0f) / ((float)dur * 1000.0f);
+    if (avgMbps > wbPeakMbps) wbPeakMbps = avgMbps;
+    int avgRssi = wbRssiCount > 0 ? (int)(wbRssiSum / (int32_t)wbRssiCount) : ((wifiReady && WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0);
+
+    int n = 0;
+    if (wbProto == 2 && wbHasRtt) {
+      float avgRtt = wbUdpRxPkts > 0 ? (float)(wbRttSumMs / (double)wbUdpRxPkts) : wbLastRttMs;
+      float p95 = computeRttP95(wbRttRing, wbRttRingCount);
+      float lossPct = 0.0f;
+      if (wbUdpTxSeq > 0) {
+        int32_t lost = (int32_t)wbUdpTxSeq - (int32_t)wbUdpRxPkts;
+        if (lost < 0) lost = 0;
+        lossPct = (100.0f * (float)lost) / (float)wbUdpTxSeq;
+      }
+      n = snprintf(
+        txLineBuf,
+        sizeof(txLineBuf),
+        "{\\"rf\\":\\"rf_bench_summary\\",\\"proto\\":\\"udp_echo\\",\\"duration_ms\\":%lu,\\"avg_mbps\\":%.3f,\\"peak_mbps\\":%.3f,\\"avg_rssi\\":%d,\\"rtt_min_ms\\":%.2f,\\"rtt_avg_ms\\":%.2f,\\"rtt_p95_ms\\":%.2f,\\"jitter_ms\\":%.2f,\\"loss_pct\\":%.2f,\\"total_bytes\\":%lu,\\"coex\\":false,\\"t_ms\\":%lu}\\n",
+        (unsigned long)dur, avgMbps, wbPeakMbps, avgRssi, wbRttMinMs, avgRtt, p95, wbJitterMs, lossPct,
+        (unsigned long)summaryBytes, (unsigned long)millis()
+      );
+    } else {
+      float lossPct = (wbProto == 2 && wbUdpTxSeq > 0) ? 100.0f : 0.0f;
+      n = snprintf(
+        txLineBuf,
+        sizeof(txLineBuf),
+        "{\\"rf\\":\\"rf_bench_summary\\",\\"proto\\":\\"%s\\",\\"duration_ms\\":%lu,\\"avg_mbps\\":%.3f,\\"peak_mbps\\":%.3f,\\"avg_rssi\\":%d,\\"rtt_min_ms\\":null,\\"rtt_avg_ms\\":null,\\"rtt_p95_ms\\":null,\\"jitter_ms\\":null,\\"loss_pct\\":%.2f,\\"total_bytes\\":%lu,\\"coex\\":false,\\"t_ms\\":%lu}\\n",
+        wbProtoToStr(wbProto), (unsigned long)dur, avgMbps, wbPeakMbps, avgRssi, lossPct,
+        (unsigned long)summaryBytes, (unsigned long)millis()
+      );
+    }
+    writeTxLine(n);
+  }
+
+  autoRfEnabled = wbSavedAutoEnabled;
+  lastRfScanMs = millis();
+  emitWifiBenchStatus(finalState, errMsg);
+  emitRfStatus();
+}
+
+static bool isValidBenchHost(const char* host) {
+  if (!host || host[0] == '\\0' || host[0] == '-' || host[0] == '.') return false;
+  size_t len = strlen(host);
+  if (len == 0 || len > 63 || host[len - 1] == '.') return false;
+  for (size_t i = 0; i < len; i++) {
+    char c = host[i];
+    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-';
+    if (!ok) return false;
+    if (c == '.' && i + 1 < len && host[i + 1] == '.') return false;
+  }
+  return true;
+}
+
+static void beginWifiBenchTransport() {
+  wbRunStartMs = millis();
+  wbLastSampleMs = wbRunStartMs;
+  wbSampleSeq = 0;
+  wbWindowBytes = 0;
+  wbTotalBytes = 0;
+  wbPeakMbps = 0.0f;
+  wbRssiSum = 0;
+  wbRssiCount = 0;
+  wbAckLen = 0;
+
+  for (size_t i = 0; i < sizeof(wbIoBuf); i++) wbIoBuf[i] = (uint8_t)(0xA5 ^ (i & 0xFF));
+
+  if (wbProto == 2) {
+    wbUdp.stop();
+    if (!wbUdp.begin(0)) {
+      finishWifiBench(false, "error", "UDP local socket bind failed", 0, 1);
+      return;
+    }
+    wbUdpIntervalUs = wbPps > 0 ? (1000000UL / (uint32_t)wbPps) : 20000UL;
+    wbUdpNextSendUs = micros();
+    wbUdpTxSeq = 0;
+    wbUdpRxPkts = 0;
+    wbUdpWinTxPkts = 0;
+    wbUdpWinRxPkts = 0;
+    wbRttMinMs = 0.0f;
+    wbRttSumMs = 0.0;
+    wbLastRttMs = 0.0f;
+    wbHasRtt = false;
+    wbJitterMs = 0.0f;
+    wbPrevTransitMs = 0.0f;
+    wbRttRingCount = 0;
+    wbRttRingPos = 0;
+    wbPhase = WB_UDP_ECHO;
+    emitWifiBenchStatus("running", "");
+    return;
+  }
+
+  wbTcpClient.stop();
+  wbTcpClient.setTimeout(3000);
+  if (!wbTcpClient.connect(wbHost, wbPort)) {
+    finishWifiBench(false, "error", "TCP connect failed - verify Bridge --rf-bench & LAN firewall", 0, 1);
+    return;
+  }
+  wbTcpClient.setNoDelay(true);
+
+  uint8_t hdr[16];
+  hdr[0] = 'O'; hdr[1] = 'S'; hdr[2] = 'B'; hdr[3] = '2';
+  hdr[4] = (wbProto == 1) ? 'R' : 'T';
+  hdr[5] = 'X';
+  hdr[6] = 0; hdr[7] = 0;
+  writeU32LE(hdr + 8, wbDurationMs);
+  writeU32LE(hdr + 12, (uint32_t)wbChunkBytes);
+  if (wbTcpClient.write(hdr, sizeof(hdr)) != sizeof(hdr)) {
+    finishWifiBench(false, "error", "TCP OSB2 header write failed", 0, 1);
+    return;
+  }
+
+  wbPhase = (wbProto == 1) ? WB_TCP_RX : WB_TCP_TX;
+  emitWifiBenchStatus("running", "");
+}
+
+static void startWifiBenchRequest(uint8_t proto, const char* host, uint16_t port, uint32_t durMs, uint16_t chunk, uint16_t pps) {
+  if (!isValidBenchHost(host)) {
+    emitWifiBenchStatus("error", "Invalid benchmark host");
+    return;
+  }
+  if (wbPhase != WB_IDLE) {
+    finishWifiBench(false, "idle", "Replaced by new request", wbTotalBytes, millis() - wbRunStartMs);
+  }
+
+  wbSavedAutoEnabled = autoRfEnabled;
+  autoRfEnabled = false;
+  if (wifiScanning) {
+    WiFi.scanDelete();
+    wifiScanning = false;
+  }
+
+  wbProto = proto;
+  strncpy(wbHost, host, sizeof(wbHost) - 1);
+  wbHost[sizeof(wbHost) - 1] = '\\0';
+  wbPort = port;
+  wbDurationMs = durMs < 1000 ? 1000 : (durMs > 30000 ? 30000 : durMs);
+  if (proto == 2) wbChunkBytes = chunk < 12 ? 12 : (chunk > sizeof(wbIoBuf) ? (uint16_t)sizeof(wbIoBuf) : chunk);
+  else wbChunkBytes = chunk < 256 ? 256 : (chunk > sizeof(wbIoBuf) ? (uint16_t)sizeof(wbIoBuf) : chunk);
+  wbPps = pps < 1 ? 1 : (pps > 2000 ? 2000 : pps);
+
+  if (savedSsid[0] == '\\0' && (!wifiReady || WiFi.status() != WL_CONNECTED)) {
+    finishWifiBench(false, "error", "No Wi-Fi SSID configured - configure Wi-Fi in RF Bench or Web Flasher", 0, 1);
+    return;
+  }
+
+  emitWifiBenchStatus("connecting", "");
+  ensureEsp8266WifiReady();
+  if (WiFi.status() == WL_CONNECTED) {
+    beginWifiBenchTransport();
+  } else {
+    WiFi.begin(savedSsid, savedPass[0] ? savedPass : nullptr);
+    wbPhaseStartMs = millis();
+    wbPhase = WB_CONNECT_STA;
+  }
+}
+
+static void stepWifiBench() {
+  if (wbPhase == WB_IDLE) return;
+  uint32_t now = millis();
+
+  if (wbPhase == WB_CONNECT_STA) {
+    if (WiFi.status() == WL_CONNECTED) beginWifiBenchTransport();
+    else if (now - wbPhaseStartMs >= 10000) finishWifiBench(false, "error", "Wi-Fi STA connect timeout (check SSID/password)", 0, 1);
+    return;
+  }
+
+  if (wbPhase == WB_TCP_TX) {
+    if (now - wbRunStartMs >= wbDurationMs) {
+      wbPhaseStartMs = now;
+      wbAckLen = 0;
+      wbPhase = WB_TCP_TX_ACK;
+      return;
+    }
+    if (!wbTcpClient.connected()) {
+      finishWifiBench(true, "done", "", wbTotalBytes, now - wbRunStartMs);
+      return;
+    }
+    for (int i = 0; i < 2; i++) {
+      if (millis() - wbRunStartMs >= wbDurationMs) break;
+      size_t wrote = wbTcpClient.write(wbIoBuf, wbChunkBytes);
+      if (wrote == 0) break;
+      wbWindowBytes += (uint32_t)wrote;
+      wbTotalBytes += (uint32_t)wrote;
+      yield();
+    }
+    if (now - wbLastSampleMs >= 500) {
+      uint32_t winMs = now - wbLastSampleMs;
+      float mbps = ((float)wbWindowBytes * 8.0f) / ((float)winMs * 1000.0f);
+      emitWifiBenchSample(mbps, WiFi.RSSI(), wbWindowBytes);
+      wbWindowBytes = 0;
+      wbLastSampleMs = now;
+    }
+    return;
+  }
+
+  if (wbPhase == WB_TCP_TX_ACK) {
+    while (wbTcpClient.available() > 0 && wbAckLen < sizeof(wbAckBuf)) {
+      int b = wbTcpClient.read();
+      if (b < 0) break;
+      wbAckBuf[wbAckLen++] = (uint8_t)b;
+    }
+    if (wbAckLen >= 16) {
+      if (memcmp(wbAckBuf, "OSB2OK", 6) == 0) {
+        uint32_t srvBytes = readU32LE(wbAckBuf + 8);
+        uint32_t srvMs = readU32LE(wbAckBuf + 12);
+        finishWifiBench(true, "done", "", srvBytes > 0 ? srvBytes : wbTotalBytes, srvMs > 0 ? srvMs : (now - wbRunStartMs));
+      } else {
+        finishWifiBench(true, "done", "", wbTotalBytes, now - wbRunStartMs);
+      }
+      return;
+    }
+    if (!wbTcpClient.connected() || (now - wbPhaseStartMs >= 1600)) {
+      finishWifiBench(true, "done", "", wbTotalBytes, now - wbRunStartMs);
+    }
+    return;
+  }
+
+  if (wbPhase == WB_TCP_RX) {
+    for (int i = 0; i < 4; i++) {
+      int avail = wbTcpClient.available();
+      if (avail <= 0) break;
+      size_t toRead = (size_t)avail > sizeof(wbIoBuf) ? sizeof(wbIoBuf) : (size_t)avail;
+      int got = wbTcpClient.read(wbIoBuf, toRead);
+      if (got <= 0) break;
+      wbWindowBytes += (uint32_t)got;
+      wbTotalBytes += (uint32_t)got;
+      yield();
+    }
+    if (now - wbLastSampleMs >= 500) {
+      uint32_t winMs = now - wbLastSampleMs;
+      float mbps = ((float)wbWindowBytes * 8.0f) / ((float)winMs * 1000.0f);
+      emitWifiBenchSample(mbps, WiFi.RSSI(), wbWindowBytes);
+      wbWindowBytes = 0;
+      wbLastSampleMs = now;
+    }
+    if ((!wbTcpClient.connected() && wbTcpClient.available() <= 0) || (now - wbRunStartMs >= wbDurationMs + 1500)) {
+      finishWifiBench(true, "done", "", wbTotalBytes, now - wbRunStartMs);
+    }
+    return;
+  }
+
+  if (wbPhase == WB_UDP_ECHO || wbPhase == WB_UDP_DRAIN) {
+    for (int i = 0; i < 4; i++) {
+      int pktLen = wbUdp.parsePacket();
+      if (pktLen <= 0) break;
+      int readLen = wbUdp.read(wbIoBuf, pktLen > (int)sizeof(wbIoBuf) ? (int)sizeof(wbIoBuf) : pktLen);
+      if (readLen >= 12 && memcmp(wbIoBuf, "OSB2", 4) == 0) {
+        uint32_t sentUs = readU32LE(wbIoBuf + 8);
+        uint32_t rttUs = (uint32_t)(micros() - sentUs);
+        float rttMs = (float)rttUs / 1000.0f;
+        wbUdpRxPkts++;
+        wbUdpWinRxPkts++;
+        wbWindowBytes += (uint32_t)readLen;
+        wbTotalBytes += (uint32_t)readLen;
+        wbLastRttMs = rttMs;
+        wbRttSumMs += (double)rttMs;
+        if (!wbHasRtt || rttMs < wbRttMinMs) wbRttMinMs = rttMs;
+        if (wbHasRtt) {
+          float delta = fabsf(rttMs - wbPrevTransitMs);
+          wbJitterMs += (delta - wbJitterMs) / 16.0f;
+        }
+        wbPrevTransitMs = rttMs;
+        wbHasRtt = true;
+        wbRttRing[wbRttRingPos] = rttMs;
+        wbRttRingPos = (wbRttRingPos + 1) % 64;
+        if (wbRttRingCount < 64) wbRttRingCount++;
+      }
+      yield();
+    }
+
+    if (wbPhase == WB_UDP_ECHO) {
+      if (now - wbRunStartMs >= wbDurationMs) {
+        wbPhaseStartMs = now;
+        wbPhase = WB_UDP_DRAIN;
+        return;
+      }
+      uint32_t nowUs = micros();
+      if ((int32_t)(nowUs - wbUdpNextSendUs) >= 0) {
+        uint16_t pktSize = wbChunkBytes;
+        wbIoBuf[0] = 'O'; wbIoBuf[1] = 'S'; wbIoBuf[2] = 'B'; wbIoBuf[3] = '2';
+        writeU32LE(wbIoBuf + 4, wbUdpTxSeq++);
+        writeU32LE(wbIoBuf + 8, nowUs);
+        for (uint16_t k = 12; k < pktSize; k++) wbIoBuf[k] = (uint8_t)(0x55 ^ k);
+        if (wbUdp.beginPacket(wbHost, wbPort)) {
+          wbUdp.write(wbIoBuf, pktSize);
+          wbUdp.endPacket();
+          wbUdpWinTxPkts++;
+        }
+        wbUdpNextSendUs = nowUs + wbUdpIntervalUs;
+      }
+      if (now - wbLastSampleMs >= 500) {
+        uint32_t winMs = now - wbLastSampleMs;
+        float mbps = ((float)wbWindowBytes * 8.0f) / ((float)winMs * 1000.0f);
+        emitWifiBenchSample(mbps, WiFi.RSSI(), wbWindowBytes);
+        wbWindowBytes = 0;
+        wbLastSampleMs = now;
+      }
+    } else if (now - wbPhaseStartMs >= 150) {
+      finishWifiBench(true, "done", "", wbTotalBytes, wbDurationMs);
+    }
+  }
 }
 
 static bool extractIntField(const char* line, const char* key, int32_t* outVal) {
@@ -511,6 +998,42 @@ static void handleCommandLine(const char* line) {
     return;
   }
   if (strstr(line, "\\"rf_scan_wifi\\"")) { startWifiScan(); return; }
+  if (strstr(line, "\\"rf_mode\\"")) {
+    if ((studioMode == STUDIO_MODE_WIRELESS || studioMode == STUDIO_MODE_ALL) && wbPhase == WB_IDLE && !wifiScanning) {
+      startWifiScan();
+    }
+    emitRfStatus();
+    return;
+  }
+  if (strstr(line, "\\"rf_bench_wifi\\"")) {
+    char hostBuf[64] = { 0 };
+    char protoBuf[16] = { 0 };
+    if (!extractStringField(line, "\\"host\\"", hostBuf, sizeof(hostBuf))) {
+      emitWifiBenchStatus("error", "Missing host field");
+      return;
+    }
+    uint8_t proto = 0;
+    if (extractStringField(line, "\\"proto\\"", protoBuf, sizeof(protoBuf))) {
+      if (strcmp(protoBuf, "tcp_rx") == 0) proto = 1;
+      else if (strcmp(protoBuf, "udp_echo") == 0) proto = 2;
+    }
+    int32_t port = (proto == 2) ? 8767 : 8766;
+    int32_t durMs = 10000;
+    int32_t chunk = (proto == 2) ? 256 : 1460;
+    int32_t pps = 50;
+    extractIntField(line, "\\"port\\"", &port);
+    extractIntField(line, "\\"duration_ms\\"", &durMs);
+    extractIntField(line, "\\"chunk_bytes\\"", &chunk);
+    extractIntField(line, "\\"pps\\"", &pps);
+    if (port < 1 || port > 65535) port = (proto == 2) ? 8767 : 8766;
+    startWifiBenchRequest(proto, hostBuf, (uint16_t)port, (uint32_t)durMs, (uint16_t)chunk, (uint16_t)pps);
+    return;
+  }
+  if (strstr(line, "\\"rf_bench_stop\\"")) {
+    if (wbPhase != WB_IDLE) finishWifiBench(false, "idle", "", wbTotalBytes, millis() - wbRunStartMs);
+    else emitWifiBenchStatus("idle", "");
+    return;
+  }
   if (strstr(line, "\\"rf_auto\\"")) {
     if (strstr(line, "true")) autoRfEnabled = true;
     else if (strstr(line, "false")) autoRfEnabled = false;
@@ -604,6 +1127,7 @@ void loop() {
   }
 
   pollWifiScan();
+  stepWifiBench();
   uint32_t now = millis();
 
   if (studioMode != STUDIO_MODE_FRAMEBUFFER && (now - lastStudioAnnounceMs >= 3000U)) {
@@ -621,12 +1145,16 @@ void loop() {
     if (vsDirty || (now - vsLastTxMs) >= shieldIv) vsEmitState();
   }
   if (studioMode == STUDIO_MODE_FRAMEBUFFER) stepFramebufferStream();
-  if ((studioMode == STUDIO_MODE_WIRELESS || studioMode == STUDIO_MODE_ALL) && autoRfEnabled && !wifiScanning && (now - lastRfScanMs >= autoRfIntervalMs) && (lastScanEndMs == 0U || (now - lastScanEndMs >= 400U))) {
+  if ((studioMode == STUDIO_MODE_WIRELESS || studioMode == STUDIO_MODE_ALL) && wbPhase == WB_IDLE && autoRfEnabled && !wifiScanning && (now - lastRfScanMs >= autoRfIntervalMs) && (lastScanEndMs == 0U || (now - lastScanEndMs >= 400U))) {
     lastRfScanMs = now;
     startWifiScan();
   }
 
-  delay((studioMode == STUDIO_MODE_FRAMEBUFFER || studioMode == STUDIO_MODE_TELEMETRY) ? 1 : 10);
+  if (wbPhase != WB_IDLE) {
+    yield();
+  } else {
+    delay((studioMode == STUDIO_MODE_FRAMEBUFFER || studioMode == STUDIO_MODE_TELEMETRY) ? 1 : 10);
+  }
 }
 `;
 }

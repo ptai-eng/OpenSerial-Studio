@@ -20,11 +20,15 @@ export const StatusBar: React.FC = () => {
   const [rates, setRates] = useState({ linesPerSec: 0, bytesPerSec: 0 });
 
   useEffect(() => {
+    if (status !== 'connected') {
+      setRates({ linesPerSec: 0, bytesPerSec: 0 });
+      return;
+    }
     const interval = setInterval(() => {
       setRates(rateMeter.getRates());
     }, 500);
     return () => clearInterval(interval);
-  }, [rateMeter]);
+  }, [rateMeter, status]);
 
   const kbPerSec = (rates.bytesPerSec / 1024).toFixed(1);
   const effectiveBridgeUrl = redactBridgeUrl(
@@ -117,6 +121,15 @@ export const StatusBar: React.FC = () => {
           >
             <span className="text-zinc-600 shrink-0">RX:</span>
             <span className="truncate">{formatConsoleAsciiText(lastRxLine)}</span>
+          </button>
+        ) : rates.bytesPerSec > 0 ? (
+          <button
+            type="button"
+            onClick={() => setActiveTab('framebuffer')}
+            title="Receiving binary Framebuffer stream — click to open Framebuffer"
+            className="flex items-center gap-1.5 truncate text-cyan-400/90 hover:text-cyan-300 hover:bg-zinc-900 px-1.5 py-0.5 rounded transition-colors text-left"
+          >
+            <span className="truncate">Binary stream ({kbPerSec} kB/s)</span>
           </button>
         ) : (
           <span className="text-zinc-600 italic">No incoming data</span>

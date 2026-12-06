@@ -31,6 +31,7 @@ import {
   getWirelessUiCapabilities,
   resolvePreferredRfViewMode,
   resolveWirelessEmptyState,
+  resolveWirelessScanStatusBadge,
 } from '../../lib/studioSync';
 import { useRfStore, type RfViewMode } from '../../store/rfStore';
 import { useStudioStore } from '../../store/useStudioStore';
@@ -41,8 +42,13 @@ import { cn } from '../../lib/utils';
 interface WirelessTabProps {
   isActive: boolean;
   isConnected: boolean;
+  sourceMode?: 'usb' | 'bridge';
   radioBrownoutTripped?: boolean;
   onSend: (data: string) => void;
+  onWriteRedactedUsb?: (
+    wireLine: string,
+    redactedDisplay: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
   onOpenCodeGen: (platform?: CodegenPlatform) => void;
 }
 
@@ -110,14 +116,18 @@ const MiniSparkline: React.FC<{ samples: readonly number[] }> = ({ samples }) =>
 export const WirelessTab: React.FC<WirelessTabProps> = ({
   isActive,
   isConnected,
+  sourceMode = 'usb',
   radioBrownoutTripped = false,
   onSend,
+  onWriteRedactedUsb,
   onOpenCodeGen,
 }) => {
   const wifiApsMap = useRfStore((s) => s.wifiAps);
   const bleDevicesMap = useRfStore((s) => s.bleDevices);
   const autoScan = useRfStore((s) => s.autoScan);
   const scanning = useRfStore((s) => s.scanning);
+  const completedScans = useRfStore((s) => s.completedScans);
+  const lastRfEventAtMs = useRfStore((s) => s.lastEventAtMs);
   const isFrozen = useRfStore((s) => s.isFrozen);
   const viewMode = useRfStore((s) => s.viewMode);
   const channelPlan = useRfStore((s) => s.channelPlan);
@@ -232,7 +242,7 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
     setViewMode(mode);
     if (mode !== 'bench') {
       sendJsonCmd(buildRfModeCommand(mode));
-      if (mode === 'wifi' && wifiAps.length === 0 && uiCaps.hasWifi) {
+      if ((mode === 'wifi' || mode === 'coex') && wifiAps.length === 0 && uiCaps.hasWifi) {
         sendJsonCmd(buildRfScanWifiCommand());
       } else if (mode === 'ble' && bleDevices.length === 0 && uiCaps.hasBle) {
         sendJsonCmd(buildRfScanBleCommand(1500));
@@ -284,17 +294,71 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
   const hasAnyData = wifiAps.length > 0 || bleDevices.length > 0;
   const showWifi = (viewMode === 'wifi' || viewMode === 'coex') && uiCaps.hasWifi;
   const showBle = (viewMode === 'ble' || viewMode === 'coex') && uiCaps.hasBle;
+
+  // Initial port-handshake grace window so ESP8266/ESP32 boards emitting telemetry before
+  // their first 3s os_studio heartbeat show a live waiting spinner instead of frozen "Awaiting RF Stream"
+  const [handshakeGraceActive, setHandshakeGraceActive] = useState(false);
+  useEffect(() => {
+    if (!isConnected || !isActive || studioDevice || hasAnyData) {
+      setHandshakeGraceActive(false);
+      return;
+    }
+    setHandshakeGraceActive(true);
+    const timer = window.setTimeout(() => {
+      setHandshakeGraceActive(false);
+    }, 8_000);
+    return () => window.clearTimeout(timer);
+  }, [isConnected, isActive, studioDevice, hasAnyData]);
+
+  // Safety timeout so the toolbar "Scanning..." pill cannot stay stuck if a scan-done packet is missed
+  const [scanningTimedOut, setScanningTimedOut] = useState(false);
+  useEffect(() => {
+    if (!isConnected || !scanning) {
+      setScanningTimedOut(false);
+      return;
+    }
+    setScanningTimedOut(false);
+    const timer = window.setTimeout(() => {
+      setScanningTimedOut(true);
+    }, 12_000);
+    return () => window.clearTimeout(timer);
+  }, [isConnected, scanning, lastRfEventAtMs]);
+  const showScanningPill = isConnected && scanning && !scanningTimedOut;
+  const scanStatusBadge = useMemo(
+    () =>
+      resolveWirelessScanStatusBadge({
+        isConnected,
+        viewMode,
+        autoScan,
+        scanning: showScanningPill,
+        isFrozen,
+        completedScans,
+        hasAnyData,
+      }),
+    [isConnected, viewMode, autoScan, showScanningPill, isFrozen, completedScans, hasAnyData],
+  );
+
   const emptyState = useMemo(
     () =>
       resolveWirelessEmptyState({
         isConnected,
         isActive,
-        scanning,
+        scanning: scanning && !scanningTimedOut,
         studioDevice,
         studioModeOverride,
         radioBrownoutTripped,
+        awaitingInitialHandshake: handshakeGraceActive,
       }),
-    [isConnected, isActive, scanning, studioDevice, studioModeOverride, radioBrownoutTripped],
+    [
+      isConnected,
+      isActive,
+      scanning,
+      scanningTimedOut,
+      studioDevice,
+      studioModeOverride,
+      radioBrownoutTripped,
+      handshakeGraceActive,
+    ],
   );
   const isInitialScanning = !hasAnyData && viewMode !== 'bench' && emptyState === 'scanning_initial';
   const [scanElapsedMs, setScanElapsedMs] = useState(0);
@@ -330,7 +394,7 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
                 : '2.4 GHz Wi-Fi scan unavailable on connected board'
             }
           >
-            <Wifi className={cn('w-3.5 h-3.5', scanning && 'motion-safe:animate-pulse')} />
+            <Wifi className={cn('w-3.5 h-3.5', scanStatusBadge.kind === 'scanning' && 'motion-safe:animate-pulse')} />
             Scan Wi-Fi
           </button>
 
@@ -349,18 +413,11 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
             Scan BLE
           </button>
 
-          {isConnected && scanning && (
-            <span
-              data-testid="wireless-scanning-pill"
-              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-mono bg-cyan-500/10 text-cyan-300 border border-cyan-500/25"
-            >
-              <Loader2 className="w-3 h-3 animate-spin" />
-              Scanning...
-            </span>
-          )}
-
-          {/* View Switcher */}
-          <div className="flex items-center rounded-lg bg-zinc-900/90 border border-white/10 p-0.5 ml-1">
+          {/* View Switcher (anchored ahead of status badge for 0px layout shift) */}
+          <div
+            data-testid="wireless-view-switcher"
+            className="flex items-center rounded-lg bg-zinc-900/90 border border-white/10 p-0.5 ml-1"
+          >
             {(
               [
                 {
@@ -385,7 +442,7 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
                   id: 'bench',
                   label: 'RF Bench',
                   supported: uiCaps.supportsRfBench,
-                  reason: 'RF Throughput Bench requires ESP32-family RF Lab firmware',
+                  reason: 'RF Throughput Bench requires ESP32 or ESP8266 RF Lab firmware',
                 },
               ] as const
             ).map((opt) => (
@@ -418,6 +475,57 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
           >
             Plan: {channelPlan === '1_6_11' ? '1/6/11' : '1/5/9/13'}
           </button>
+
+          {/* Stable RF Sweep Status Badge (trailing end -> zero horizontal shift on buttons) */}
+          {scanStatusBadge.kind === 'scanning' && (
+            <span
+              data-testid="wireless-scanning-pill"
+              data-scanning="true"
+              title={scanStatusBadge.title}
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-mono bg-cyan-500/10 text-cyan-300 border border-cyan-500/25 tabular-nums"
+            >
+              <Loader2 className="w-3 h-3 animate-spin" />
+              {scanStatusBadge.label}
+            </span>
+          )}
+          {scanStatusBadge.kind === 'live' && (
+            <span
+              data-testid="wireless-live-pill"
+              data-scanning={scanStatusBadge.activeSweep ? 'true' : 'false'}
+              title={scanStatusBadge.title}
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-mono bg-zinc-900/90 text-zinc-300 border border-white/10 tabular-nums"
+            >
+              <span
+                className={cn(
+                  'w-1.5 h-1.5 rounded-full transition-colors duration-300',
+                  scanStatusBadge.activeSweep ? 'bg-cyan-400' : 'bg-emerald-400',
+                )}
+              />
+              {scanStatusBadge.label}
+            </span>
+          )}
+          {scanStatusBadge.kind === 'idle' && (
+            <span
+              data-testid="wireless-idle-pill"
+              data-scanning="false"
+              title={scanStatusBadge.title}
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-mono bg-zinc-900/70 text-zinc-400 border border-white/10 tabular-nums"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-zinc-500" />
+              {scanStatusBadge.label}
+            </span>
+          )}
+          {scanStatusBadge.kind === 'frozen' && (
+            <span
+              data-testid="wireless-frozen-pill"
+              data-scanning="false"
+              title={scanStatusBadge.title}
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-mono bg-amber-500/10 text-amber-300 border border-amber-500/25 tabular-nums"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+              {scanStatusBadge.label}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -504,8 +612,10 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
         {viewMode === 'bench' ? (
           <RfBenchPanel
             isConnected={isConnected}
+            sourceMode={sourceMode}
             radioBrownoutTripped={radioBrownoutTripped}
             onSend={onSend}
+            onWriteRedactedUsb={onWriteRedactedUsb}
             onOpenCodeGen={onOpenCodeGen}
           />
         ) : !hasAnyData ? (
@@ -521,22 +631,26 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-center gap-2">
                     <h2 className="text-base font-semibold text-zinc-100">
-                      {viewMode === 'ble'
-                        ? 'Scanning BLE Advertisers...'
-                        : viewMode === 'wifi' || !uiCaps.hasBle
-                          ? 'Scanning 2.4 GHz Wi-Fi Channels...'
-                          : 'Scanning 2.4 GHz Wi-Fi & BLE...'}
+                      {!studioDevice && handshakeGraceActive
+                        ? 'Waiting for Board & RF Sweep...'
+                        : viewMode === 'ble'
+                          ? 'Scanning BLE Advertisers...'
+                          : viewMode === 'wifi' || !uiCaps.hasBle
+                            ? 'Scanning 2.4 GHz Wi-Fi Channels...'
+                            : 'Scanning 2.4 GHz Wi-Fi & BLE...'}
                     </h2>
                     <span className="px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/25 text-[11px] font-mono text-cyan-300 tabular-nums">
                       {scanElapsedSec.toFixed(1)}s
                     </span>
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed">
-                    {viewMode === 'ble'
-                      ? 'Waking BLE radio and listening for nearby GATT/beacon advertisers (typically 2–3s on first sweep)...'
-                      : viewMode === 'wifi' || !uiCaps.hasBle
-                        ? 'Initializing 2.4 GHz Wi-Fi STA and sweeping channels 1–13 (typically 2–3s on first sweep)...'
-                        : 'Initializing 2.4 GHz Wi-Fi + BLE radios and sweeping channels 1–13 (typically 3–5s on first sweep)...'}
+                    {!studioDevice && handshakeGraceActive
+                      ? 'Waiting for board boot/handshake and initial 2.4 GHz Wi-Fi sweep (typically 2–6s on ESP8266 / ESP32)...'
+                      : viewMode === 'ble'
+                        ? 'Waking BLE radio and listening for nearby GATT/beacon advertisers (typically 2–3s on first sweep)...'
+                        : viewMode === 'wifi' || !uiCaps.hasBle
+                          ? 'Initializing 2.4 GHz Wi-Fi STA and sweeping channels 1–13 (typically 2–3s on first sweep)...'
+                          : 'Initializing 2.4 GHz Wi-Fi + BLE radios and sweeping channels 1–13 (typically 3–5s on first sweep)...'}
                   </p>
                 </div>
 

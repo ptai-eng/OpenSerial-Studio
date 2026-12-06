@@ -82,13 +82,25 @@ function isSafePlainObject(val: unknown): val is Record<string, unknown> {
 export function parseStudioAnnouncement(rawLine: string, now = Date.now()): StudioDeviceState | null {
   if (!rawLine || rawLine.length > MAX_ANNOUNCEMENT_LINE_LEN) return null;
   const trimmed = rawLine.trim();
-  if (!trimmed.startsWith('{') || !trimmed.endsWith('}') || !trimmed.includes('"os_studio"')) {
+  if (!trimmed.endsWith('}') || !trimmed.includes('"os_studio"')) {
     return null;
+  }
+
+  let candidate = trimmed;
+  if (!trimmed.startsWith('{')) {
+    // Recover announcements prefixed by orphan mid-stream UART/binary pixel tail bytes
+    // (e.g. reconnecting while MCU is streaming 8-byte [0xAA, 0x55, ...] Framebuffer packets)
+    const keyIdx = trimmed.indexOf('"os_studio"');
+    const braceIdx = trimmed.lastIndexOf('{', keyIdx);
+    if (braceIdx === -1 || braceIdx > 64) {
+      return null;
+    }
+    candidate = trimmed.slice(braceIdx);
   }
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(trimmed);
+    parsed = JSON.parse(candidate);
   } catch {
     return null;
   }
@@ -317,7 +329,7 @@ export function getWirelessUiCapabilities(
   if (boardLower.includes('esp8266')) {
     recommendedFirmwarePlatform = 'esp8266_all';
     firmwareButtonLabel = 'ESP8266 Firmware';
-    supportsRfBench = false;
+    supportsRfBench = hasWifi;
   } else if (boardLower.includes('micropython')) {
     recommendedFirmwarePlatform = 'micropython_all';
     firmwareButtonLabel = 'MicroPython Firmware';
@@ -386,6 +398,7 @@ export interface WirelessEmptyStateInput {
   studioDevice: StudioDeviceState | null;
   studioModeOverride: StudioModeOverride;
   radioBrownoutTripped: boolean;
+  awaitingInitialHandshake?: boolean;
 }
 
 /**
@@ -417,6 +430,12 @@ export function resolveWirelessEmptyState(
     if (input.isActive && input.studioModeOverride !== 'off') {
       return 'scanning_initial';
     }
+  } else if (
+    input.isActive &&
+    input.awaitingInitialHandshake &&
+    input.studioModeOverride !== 'off'
+  ) {
+    return 'scanning_initial';
   }
   return 'awaiting_stream';
 }
@@ -429,6 +448,8 @@ export interface BleAutoWakeInput {
   radioBrownoutTripped: boolean;
   studioDevice: StudioDeviceState | null;
   studioModeOverride: StudioModeOverride;
+  rfMode?: 'wifi' | 'ble' | 'coex';
+  hasObservedBle?: boolean;
 }
 
 /**
@@ -439,6 +460,13 @@ export interface BleAutoWakeInput {
  */
 export function shouldAutoWakeBleAdvertising(input: BleAutoWakeInput): boolean {
   if (!input.isConnected || !input.hasBle || !input.hasConfirmedRfFirmware) {
+    return false;
+  }
+  if (
+    !input.studioDevice &&
+    input.rfMode === 'wifi' &&
+    !input.hasObservedBle
+  ) {
     return false;
   }
   if (input.bleConnectionState === 'connected') {
@@ -544,4 +572,107 @@ export function hasStudioBoardChanged(
     return false;
   }
   return prevNorm !== nextNorm;
+}
+
+export interface WirelessScanStatusBadgeInput {
+  isConnected: boolean;
+  viewMode: RfUiViewMode;
+  autoScan: boolean;
+  scanning: boolean;
+  isFrozen: boolean;
+  completedScans: number;
+  hasAnyData: boolean;
+}
+
+export interface WirelessScanStatusBadge {
+  kind: 'hidden' | 'scanning' | 'live' | 'idle' | 'frozen';
+  label: string;
+  title: string;
+  activeSweep: boolean;
+}
+
+/**
+ * Resolves the stable toolbar RF sweep status badge.
+ * During continuous Auto-Scan once at least one sweep or RF device has arrived,
+ * keeps a steady `Live · #N` indicator instead of repeatedly mounting/unmounting
+ * `Scanning...` every ~2.5s (eliminating visual flicker & toolbar layout jumps).
+ */
+export function resolveWirelessScanStatusBadge(
+  input: WirelessScanStatusBadgeInput,
+): WirelessScanStatusBadge {
+  if (!input.isConnected || input.viewMode === 'bench') {
+    return { kind: 'hidden', label: '', title: '', activeSweep: false };
+  }
+  const scans = Math.max(0, Math.floor(input.completedScans));
+  if (input.isFrozen) {
+    return {
+      kind: 'frozen',
+      label: scans > 0 ? `Paused · #${scans}` : 'Paused',
+      title: 'Live RF updates are frozen - click Frozen to resume',
+      activeSweep: false,
+    };
+  }
+  if (input.autoScan && (scans > 0 || input.hasAnyData)) {
+    return {
+      kind: 'live',
+      label: scans > 0 ? `Live · #${scans}` : 'Live',
+      title:
+        scans > 0
+          ? `Auto-scan active (${scans} sweeps completed - click Auto to pause periodic scans)`
+          : 'Auto-scan active (live RF stream)',
+      activeSweep: input.scanning,
+    };
+  }
+  if (input.scanning) {
+    return {
+      kind: 'scanning',
+      label: 'Scanning...',
+      title: 'RF channel sweep in progress',
+      activeSweep: true,
+    };
+  }
+  if (scans > 0) {
+    return {
+      kind: 'idle',
+      label: `Idle · #${scans}`,
+      title: `Auto-scan off (${scans} sweeps completed) - click Scan Wi-Fi or Auto to refresh`,
+      activeSweep: false,
+    };
+  }
+  return { kind: 'hidden', label: '', title: '', activeSweep: false };
+}
+
+export const BINARY_PIXEL_AUTO_PROBE_MIN_PACKETS = 8;
+export const BINARY_PIXEL_AUTO_PROBE_MAX_ATTEMPTS = 2;
+export const BINARY_PIXEL_AUTO_PROBE_RETRY_MS = 600;
+
+export interface BinaryPixelAutoProbeInput {
+  status: string;
+  hasStudioDevice: boolean;
+  studioModeOverride: StudioModeOverride;
+  probeAttempts: number;
+  lastProbeAtMs: number;
+  nowMs: number;
+  confirmedBinaryPixels: number;
+}
+
+/**
+ * Returns true when OpenSerial's own 8-byte binary Framebuffer packets
+ * (`[0xAA, 0x55, ...]`) are actively streaming while `os_studio` has not been
+ * announced yet (All-in-One firmware intentionally suppresses 3s `os_studio`
+ * heartbeats in `STUDIO_MODE_FRAMEBUFFER`). Sends up to 2 `studio_hello` probes
+ * spaced 600ms apart to recover Auto-Sync reliably without ever transmitting
+ * unsolicited bytes to unknown third-party serial devices.
+ */
+export function shouldAutoProbeStudioFromBinaryPixels(
+  input: BinaryPixelAutoProbeInput,
+): boolean {
+  if (input.status !== 'connected') return false;
+  if (input.hasStudioDevice) return false;
+  if (input.studioModeOverride === 'off') return false;
+  if (input.probeAttempts >= BINARY_PIXEL_AUTO_PROBE_MAX_ATTEMPTS) return false;
+  if (input.probeAttempts > 0 && input.nowMs - input.lastProbeAtMs < BINARY_PIXEL_AUTO_PROBE_RETRY_MS) {
+    return false;
+  }
+  return input.confirmedBinaryPixels >= BINARY_PIXEL_AUTO_PROBE_MIN_PACKETS;
 }

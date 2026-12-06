@@ -308,6 +308,26 @@ export function sanitizeRfBenchHost(raw: string): string | null {
   return trimmed;
 }
 
+/**
+ * Returns true when a target host points to loopback or an unroutable wildcard
+ * (e.g. 127.0.0.1, localhost, ::1, 0.0.0.0) that a physical ESP32/ESP8266 over
+ * Wi-Fi cannot use to reach the host PC running Bridge `--rf-bench`.
+ */
+export function isLoopbackRfBenchHost(raw: string): boolean {
+  if (typeof raw !== 'string') return false;
+  const normalized = raw.trim().toLowerCase().replace(/\.+$/, '');
+  if (!normalized) return false;
+  if (
+    normalized === 'localhost' ||
+    normalized === '::1' ||
+    normalized === '[::1]' ||
+    normalized === '0.0.0.0'
+  ) {
+    return true;
+  }
+  return /^127(?:\.\d{1,3}){3}$/.test(normalized);
+}
+
 export function buildRfBenchWifiCommand(opts: RfBenchWifiCommandOptions): string | null {
   const host = sanitizeRfBenchHost(opts.host);
   if (!host) return null;

@@ -1,5 +1,6 @@
 import { StatefulBinaryDemuxer } from './framebuffer.ts';
 import { shouldFlushUnframedBuffer, syncSerialFrameStream } from './parser.ts';
+import { parseStudioAnnouncement } from './studioSync.ts';
 import {
   isDeviceLostError,
   isExpectedReaderReleaseError,
@@ -173,14 +174,28 @@ export async function runUsbSerialReadLoop(opts: UsbReadLoopOptions): Promise<vo
             buffer += decoder.decode(cleanTextBytes, { stream: true });
 
             let dropPreDelim = awaitingLineSync;
-            if (awaitingLineSync && !strictRecoverySync) {
+            if (awaitingLineSync) {
               const nlIdx = buffer.indexOf('\n');
               const nulIdx = buffer.indexOf('\0');
               const firstDelim =
                 nlIdx >= 0 && nulIdx >= 0 ? Math.min(nlIdx, nulIdx) : Math.max(nlIdx, nulIdx);
-              if (firstDelim >= 0 && !isLikelyTornInitialPrefix(buffer.slice(0, firstDelim))) {
-                awaitingLineSync = false;
-                dropPreDelim = false;
+              if (firstDelim >= 0) {
+                const firstLine = buffer.slice(0, firstDelim);
+                if (!strictRecoverySync && !isLikelyTornInitialPrefix(firstLine)) {
+                  awaitingLineSync = false;
+                  dropPreDelim = false;
+                } else if (firstLine.includes('"os_studio"')) {
+                  // Preserve intact {"os_studio":...} replies prefixed by torn mid-stream
+                  // binary pixel bytes or boot noise instead of discarding the handshake line.
+                  const keyIdx = firstLine.lastIndexOf('"os_studio"');
+                  const braceIdx = firstLine.lastIndexOf('{', keyIdx);
+                  const embeddedSuffix = braceIdx >= 0 ? firstLine.slice(braceIdx).trim() : '';
+                  if (embeddedSuffix && parseStudioAnnouncement(embeddedSuffix) !== null) {
+                    buffer = embeddedSuffix + buffer.slice(firstDelim);
+                    awaitingLineSync = false;
+                    dropPreDelim = false;
+                  }
+                }
               }
             }
 

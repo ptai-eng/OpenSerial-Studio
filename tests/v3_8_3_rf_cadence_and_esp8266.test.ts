@@ -569,6 +569,11 @@ static const Sim8266Ap g_sim8266Aps[3] = {
   { "Guest\\"Net", {0x22, 0x33, 0x44, 0x55, 0x66, 0x03}, 11, -74, ENC_TYPE_AUTO }
 };
 
+struct IPAddress {
+  uint8_t octets[4] = { 0, 0, 0, 0 };
+  uint8_t operator[](int i) const { return octets[i & 3]; }
+};
+
 class SimESP8266WiFi {
 public:
   void persistent(bool) {}
@@ -581,6 +586,7 @@ public:
   void begin(const char*, const char* = nullptr) {}
   int status() const { return WL_DISCONNECTED; }
   int RSSI() const { return -50; }
+  IPAddress localIP() const { return IPAddress(); }
   int8_t scanNetworks(bool = true, bool = true) {
     g_sim8266ScanStarts++;
     g_sim8266Scanning = true;
@@ -605,7 +611,7 @@ public:
 
 static SimESP8266WiFi WiFi;
 `,
-    'esp_wifi.h': `#pragma once\n`,
+    'esp_wifi.h': `#pragma once\nstatic inline int esp_wifi_scan_stop() { return 0; }\n`,
     'WiFiUdp.h': `
 #pragma once
 #include <stddef.h>
@@ -1268,13 +1274,13 @@ describe('v3.8.3 Domain Units: RF Cadence Sweet Spot, Capability UI & 80x60 Fram
         hasWifi: true,
         hasBle: false,
         supportsCoex: false,
-        supportsRfBench: false,
+        supportsRfBench: true,
         target: 'esp8266_all',
       },
     );
     assert.equal(resolvePreferredRfViewMode('coex', esp8266), 'wifi');
     assert.equal(resolvePreferredRfViewMode('ble', esp8266), 'wifi');
-    assert.equal(resolvePreferredRfViewMode('bench', esp8266), 'wifi');
+    assert.equal(resolvePreferredRfViewMode('bench', esp8266), 'bench');
 
     const esp32s2: StudioDeviceState = { ...esp8266, board: 'ESP32-S2', caps: ['telemetry', 'rf_wifi', 'shield'] };
     const capsS2 = getWirelessUiCapabilities(esp32s2);
@@ -2075,9 +2081,9 @@ describe('v3.8.3 post-fix universal MCU, readLoop & RF UI hardening', () => {
     // package.json and package-lock.json version match
     const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
     const pkgLock = JSON.parse(fs.readFileSync(path.resolve('package-lock.json'), 'utf8'));
-    assert.equal(pkg.version, '3.8.3');
-    assert.equal(pkgLock.version, '3.8.3');
-    assert.equal(pkgLock.packages?.['']?.version, '3.8.3');
+    assert.equal(pkg.version, '3.8.4');
+    assert.equal(pkgLock.version, '3.8.4');
+    assert.equal(pkgLock.packages?.['']?.version, '3.8.4');
   });
 });
 

@@ -98,6 +98,7 @@ import {
   isTabSupportedByCaps,
   describePartialCapabilities,
   hasStudioBoardChanged,
+  shouldAutoProbeStudioFromBinaryPixels,
   stepSessionResetTracker,
 } from './lib/studioSync';
 import { cn } from './lib/utils';
@@ -487,6 +488,9 @@ function App() {
   const telemetryTimestampsRef = useRef<number[]>([]);
   const latestRawChunkRef = useRef<Uint8Array | null>(null);
   const binaryDemuxerRef = useRef<StatefulBinaryDemuxer>(new StatefulBinaryDemuxer());
+  const binaryPixelsForProbeRef = useRef<number>(0);
+  const binaryStudioProbeAttemptsRef = useRef<number>(0);
+  const binaryStudioLastProbeAtMsRef = useRef<number>(0);
   const incomingPixelsBufferRef = useRef<PixelData[]>([]);
   const rfEventsBufferRef = useRef<RfEvent[]>([]);
   const rfBenchEventsBufferRef = useRef<RfBenchEvent[]>([]);
@@ -547,6 +551,9 @@ function App() {
     framebufferStore.resetStudioResolutionAuto();
     incomingPixelsBufferRef.current = [];
     binaryDemuxerRef.current = new StatefulBinaryDemuxer();
+    binaryPixelsForProbeRef.current = 0;
+    binaryStudioProbeAttemptsRef.current = 0;
+    binaryStudioLastProbeAtMsRef.current = 0;
     latestRawChunkRef.current = null;
     setIncomingPixelsBatch([]);
     setHasPixels(false);
@@ -648,6 +655,9 @@ function App() {
     baudSampleBufRef.current = [];
     garbledSampleRef.current = [];
     consecutiveGarbageRef.current = 0;
+    binaryPixelsForProbeRef.current = 0;
+    binaryStudioProbeAttemptsRef.current = 0;
+    binaryStudioLastProbeAtMsRef.current = 0;
     baudDismissedRef.current = false;
     savedBaudForSessionRef.current = null;
     brownoutCountRef.current = 0;
@@ -684,6 +694,7 @@ function App() {
       }
       setScanNotice(null);
       setStudioDevice(null);
+      useStudioStore.getState().rateMeter.reset();
       framebufferStore.resetStudioResolutionAuto();
       lastSyncedStudioRef.current = null;
       shieldTxSchedulerRef.current.cancelPending();
@@ -723,6 +734,9 @@ function App() {
     latestRawChunkRef.current = chunk;
     const { pixels } = binaryDemuxerRef.current.push(chunk);
     if (pixels.length > 0) {
+      const studioState = useStudioStore.getState();
+      studioState.rateMeter.record(0, pixels.length * 8);
+      binaryPixelsForProbeRef.current += pixels.length;
       incomingPixelsBufferRef.current.push(...pixels);
       framebufferStore.putPixels(pixels);
       setHasPixels(true);
@@ -730,6 +744,26 @@ function App() {
       // Binary pixel stream confirmed — suppress baud warning for this session
       baudDismissedRef.current = true;
       if (showBaudSuggestionRef.current) setShowBaudSuggestion(false);
+
+      // Break STUDIO_MODE_FRAMEBUFFER reconnect deadlock: firmware mutes periodic
+      // 3s os_studio heartbeats while streaming binary pixels, so send up to 2x studio_hello
+      // probes (600ms apart) once >=8 OpenSerial binary pixel packets confirm our protocol.
+      const nowMs = Date.now();
+      if (
+        shouldAutoProbeStudioFromBinaryPixels({
+          status: statusRef.current,
+          hasStudioDevice: Boolean(studioState.studioDevice),
+          studioModeOverride: studioState.studioModeOverride,
+          probeAttempts: binaryStudioProbeAttemptsRef.current,
+          lastProbeAtMs: binaryStudioLastProbeAtMsRef.current,
+          nowMs,
+          confirmedBinaryPixels: binaryPixelsForProbeRef.current,
+        })
+      ) {
+        binaryStudioProbeAttemptsRef.current += 1;
+        binaryStudioLastProbeAtMsRef.current = nowMs;
+        handleWriteRef.current(buildStudioHelloCommand());
+      }
     }
 
     // Passive baud garbage detector & per-device baud memory (skips first 1.5s grace window & native USB CDC)
@@ -1619,8 +1653,10 @@ function App() {
               isConnected={
                 status === 'connected' && (sourceMode === 'usb' || Boolean(bridgeStatus?.activePort))
               }
+              sourceMode={sourceMode}
               radioBrownoutTripped={radioBrownoutTripped}
               onSend={handleWrite}
+              onWriteRedactedUsb={writeRedactedUsb}
               onOpenCodeGen={openCodeGenWithPlatform}
             />
           </div>
