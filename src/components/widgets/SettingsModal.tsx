@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, Settings2, Check, Download, Upload, Radio, RotateCcw, Type, RefreshCw, Zap } from 'lucide-react';
+import { X, Settings2, Check, Download, Upload, Radio, RotateCcw, Type, RefreshCw, Zap, SlidersHorizontal } from 'lucide-react';
 import { resolveDefaultBridgeWsUrl } from '../../lib/bridgeUrl';
-import type { AutoOrManual } from '../../lib/workspace';
+import type { AutoOrManual, SerialControlLinesMode } from '../../lib/workspace';
 import type { UiFontScale } from '../../store/useStudioStore';
 
 interface SettingsModalProps {
@@ -14,6 +14,9 @@ interface SettingsModalProps {
   currentBaudRate: number;
   onSaveBaudRate: (baud: number) => void;
   onReconnectWithBaud?: (baud: number) => void;
+  onReconnectWithSettings?: (baud: number, controlLinesMode: SerialControlLinesMode) => void;
+  currentControlLinesMode?: SerialControlLinesMode;
+  onSaveControlLinesMode?: (mode: SerialControlLinesMode) => void;
   currentBufferSize?: number;
   currentBufferMode?: AutoOrManual;
   onSaveBufferConfig?: (size: number, mode: AutoOrManual) => void;
@@ -34,6 +37,42 @@ const FONT_SCALE_OPTIONS: { id: UiFontScale; label: string; hint: string }[] = [
   { id: 'large', label: 'Large', hint: '18px' },
 ];
 
+const CONTROL_LINES_OPTIONS: {
+  id: SerialControlLinesMode;
+  label: string;
+  badge: string;
+  description: string;
+}[] = [
+  {
+    id: 'auto',
+    label: 'Auto',
+    badge: 'Recommended',
+    description:
+      'RTS-first release on USB-UART bridges (CH343/CP210x/FTDI/CH340) with 1x silent auto-reset; skips DTR drop on Native USB-CDC.',
+  },
+  {
+    id: 'no-touch',
+    label: 'No-Touch',
+    badge: 'Keep DTR/RTS',
+    description:
+      'Never alters DTR/RTS on connect and skips automatic watchdog reset. Best for custom RS-485 DE/RE wiring or flow-control rigs.',
+  },
+  {
+    id: 'esp-auto-reset',
+    label: 'ESP Auto-Reset',
+    badge: 'RTS-First',
+    description:
+      'Forces RTS-first release (Windows usbser.sys-safe) and allows 1x automatic Safe Reset even on unrecognized USB VID/PIDs.',
+  },
+  {
+    id: 'native-cdc',
+    label: 'Native USB-CDC',
+    badge: 'Keep DTR=true',
+    description:
+      'Asserts DTR=true on connect and skips automatic reset. Best for RP2040, STM32 CDC, Teensy, TinyUSB, or custom USB-CDC boards.',
+  },
+];
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
@@ -44,6 +83,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   currentBaudRate,
   onSaveBaudRate,
   onReconnectWithBaud,
+  onReconnectWithSettings,
+  currentControlLinesMode = 'auto',
+  onSaveControlLinesMode,
   currentBufferSize = 128,
   currentBufferMode = 'auto',
   onSaveBufferConfig,
@@ -61,6 +103,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   );
 
   const [selectedBaud, setSelectedBaud] = useState<number>(currentBaudRate);
+  const [selectedControlLinesMode, setSelectedControlLinesMode] =
+    useState<SerialControlLinesMode>(currentControlLinesMode);
   const [selectedBufferSize, setSelectedBufferSize] = useState<number>(currentBufferSize);
   const [selectedBufferMode, setSelectedBufferMode] = useState<AutoOrManual>(currentBufferMode);
   const [isCustom, setIsCustom] = useState<boolean>(!isStandard);
@@ -74,6 +118,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!isOpen) return;
     const std = STANDARD_BAUD_RATES.includes(currentBaudRate);
     setSelectedBaud(currentBaudRate);
+    setSelectedControlLinesMode(currentControlLinesMode);
     setIsCustom(!std);
     setCustomBaud(!std ? currentBaudRate.toString() : '');
     setSelectedBufferSize(currentBufferSize);
@@ -81,7 +126,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setBridgeUrlInput(currentBridgeWsUrl);
     setBridgeTokenInput(currentBridgeToken);
     setProfileFeedback(null);
-  }, [isOpen, currentBaudRate, currentBufferSize, currentBufferMode, currentBridgeWsUrl, currentBridgeToken]);
+  }, [
+    isOpen,
+    currentBaudRate,
+    currentControlLinesMode,
+    currentBufferSize,
+    currentBufferMode,
+    currentBridgeWsUrl,
+    currentBridgeToken,
+  ]);
 
   if (!isOpen) return null;
 
@@ -95,11 +148,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const pendingBaud = resolvePendingBaud();
   const baudChangedWhileConnected = isConnected && pendingBaud !== null && pendingBaud !== currentBaudRate;
+  const controlLinesChangedWhileConnected =
+    isConnected && selectedControlLinesMode !== currentControlLinesMode;
+  const shouldOfferReconnect =
+    (baudChangedWhileConnected || controlLinesChangedWhileConnected) &&
+    Boolean(onReconnectWithSettings || onReconnectWithBaud);
 
   const commitSettings = (reconnect: boolean) => {
     const nextBaud = resolvePendingBaud();
     if (nextBaud !== null) {
       onSaveBaudRate(nextBaud);
+    }
+    if (onSaveControlLinesMode) {
+      onSaveControlLinesMode(selectedControlLinesMode);
     }
     if (onSaveBufferConfig) {
       onSaveBufferConfig(selectedBufferSize, selectedBufferMode);
@@ -108,8 +169,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onSaveBridgeConfig(bridgeUrlInput, bridgeTokenInput);
     }
     onClose();
-    if (reconnect && nextBaud !== null && onReconnectWithBaud) {
-      onReconnectWithBaud(nextBaud);
+    if (reconnect && nextBaud !== null) {
+      if (onReconnectWithSettings) {
+        onReconnectWithSettings(nextBaud, selectedControlLinesMode);
+      } else if (onReconnectWithBaud) {
+        onReconnectWithBaud(nextBaud);
+      }
     }
   };
 
@@ -254,6 +319,51 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </div>
             )}
+          </div>
+
+          {/* USB Control Lines (DTR / RTS) Policy */}
+          <div className="pt-4 border-t border-white/5">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <div className="flex items-center gap-1.5">
+                <SlidersHorizontal className="w-4 h-4 text-cyan-400" />
+                <label className="text-sm font-semibold text-zinc-300">
+                  Control Lines (DTR / RTS)
+                </label>
+              </div>
+              <span className="text-[0.6875rem] font-mono text-zinc-500">
+                USB Web Serial
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {CONTROL_LINES_OPTIONS.map((opt) => {
+                const active = selectedControlLinesMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`control-lines-opt-${opt.id}`}
+                    onClick={() => setSelectedControlLinesMode(opt.id)}
+                    className={`py-2 px-3 rounded-lg text-left transition-all border ${
+                      active
+                        ? 'bg-cyan-500/15 border-cyan-400/60 text-cyan-200'
+                        : 'bg-zinc-900 border-white/5 text-zinc-300 hover:bg-zinc-800'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">{opt.label}</div>
+                    <div
+                      className={`text-[0.6875rem] font-mono mt-0.5 ${
+                        active ? 'text-cyan-300/85' : 'text-zinc-500'
+                      }`}
+                    >
+                      {opt.badge}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[0.6875rem] text-zinc-500 mt-2 leading-relaxed">
+              {CONTROL_LINES_OPTIONS.find((o) => o.id === selectedControlLinesMode)?.description}
+            </p>
           </div>
 
           {/* Ring-Buffer / FFT Window Size */}
@@ -412,7 +522,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             v{__APP_VERSION__}
           </span>
           <div className="flex items-center gap-2">
-            {baudChangedWhileConnected && onReconnectWithBaud && (
+            {shouldOfferReconnect && (
               <button
                 type="button"
                 onClick={() => commitSettings(true)}

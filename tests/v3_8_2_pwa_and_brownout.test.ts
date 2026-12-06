@@ -431,6 +431,8 @@ describe('v3.8.2 Bug B: Zero-RF Cold Boot & Low-Inrush Firmware Contracts (ESP32
     }
 
     assert.ok(esp32Studio.includes('static void ensureActiveRadiosReady()'));
+    const cancelScanBody = extractCppFunctionBody(esp32Studio, 'static void cancelActiveWifiScan()');
+    assert.ok(cancelScanBody.includes('WiFi.scanDelete();'), 'cancelActiveWifiScan() must delete active WiFi scan');
     const esp32CmdBody = extractCppFunctionBody(esp32Studio, 'static void handleCommandLine(const char* line)');
     assert.ok(esp32CmdBody.includes('ensureActiveRadiosReady();'));
     const wifiSetIdx = esp32CmdBody.indexOf('\\"wifi_set\\"');
@@ -438,8 +440,14 @@ describe('v3.8.2 Bug B: Zero-RF Cold Boot & Low-Inrush Firmware Contracts (ESP32
     assert.ok(wifiSetIdx >= 0 && wifiClearIdx > wifiSetIdx);
     const wifiSetSection = esp32CmdBody.slice(wifiSetIdx, wifiClearIdx);
     const wifiClearSection = esp32CmdBody.slice(wifiClearIdx);
-    assert.ok(wifiSetSection.includes('WiFi.scanDelete();'), 'ESP32 wifi_set must cancel active WiFi scan');
-    assert.ok(wifiClearSection.includes('WiFi.scanDelete();'), 'ESP32 wifi_clear must cancel active WiFi scan');
+    assert.ok(
+      wifiSetSection.includes('cancelActiveWifiScan();') || wifiSetSection.includes('WiFi.scanDelete();'),
+      'ESP32 wifi_set must cancel active WiFi scan',
+    );
+    assert.ok(
+      wifiClearSection.includes('cancelActiveWifiScan();') || wifiClearSection.includes('WiFi.scanDelete();'),
+      'ESP32 wifi_clear must cancel active WiFi scan',
+    );
 
     const esp8266CmdBody = extractCppFunctionBody(esp8266, 'static void handleCommandLine(const char* line)');
     const e82WifiSetIdx = esp8266CmdBody.indexOf('\\"wifi_set\\"');

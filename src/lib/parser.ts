@@ -361,6 +361,39 @@ export function shouldFlushUnframedBuffer(buffer: string): boolean {
   return false;
 }
 
+/**
+ * Synchronizes an incoming serial frame stream after initial connect or RX error
+ * recovery by discarding partial pre-delimiter bytes up to the first `\n` or `\0`.
+ * Once synchronized (`synchronized: true`), delegates remaining data to
+ * `splitSerialFrames`.
+ */
+export function syncSerialFrameStream(
+  buffer: string,
+  awaitingSync: boolean,
+): { synchronized: boolean; frames: string[]; remainder: string } {
+  if (!awaitingSync) {
+    const { frames, remainder } = splitSerialFrames(buffer);
+    return { synchronized: true, frames, remainder };
+  }
+
+  const newlineIdx = buffer.indexOf('\n');
+  const nullIdx = buffer.indexOf('\0');
+  let delimIdx = -1;
+  if (newlineIdx >= 0 && nullIdx >= 0) {
+    delimIdx = Math.min(newlineIdx, nullIdx);
+  } else {
+    delimIdx = Math.max(newlineIdx, nullIdx);
+  }
+
+  if (delimIdx === -1) {
+    return { synchronized: false, frames: [], remainder: buffer };
+  }
+
+  const alignedTail = buffer.slice(delimIdx + 1);
+  const { frames, remainder } = splitSerialFrames(alignedTail);
+  return { synchronized: true, frames, remainder };
+}
+
 function isNonPrintableDisplayCode(code: number): boolean {
   return (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f || code === 0xfffd;
 }

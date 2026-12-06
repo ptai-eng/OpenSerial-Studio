@@ -39,6 +39,19 @@ export const HOTKEY_TO_TAB: Record<string, WorkspaceTab> = {
 export const VALID_WORKSPACE_TABS = new Set<WorkspaceTab>(WORKSPACE_TAB_ORDER);
 export type AutoOrManual = 'auto' | 'manual';
 export type PersistedSourceMode = 'usb' | 'bridge';
+export type SerialControlLinesMode = 'auto' | 'no-touch' | 'esp-auto-reset' | 'native-cdc';
+export const VALID_CONTROL_LINES_MODES = [
+  'auto',
+  'no-touch',
+  'esp-auto-reset',
+  'native-cdc',
+] as const;
+
+export function parseControlLinesMode(raw: unknown): SerialControlLinesMode {
+  return raw === 'auto' || raw === 'no-touch' || raw === 'esp-auto-reset' || raw === 'native-cdc'
+    ? raw
+    : 'auto';
+}
 
 export interface ControlConfig {
   id: string;
@@ -65,6 +78,7 @@ export interface WorkspaceProfile {
   baudMode?: AutoOrManual;
   bufferSize?: number;
   bufferMode?: AutoOrManual;
+  controlLinesMode?: SerialControlLinesMode;
   sourceMode?: PersistedSourceMode;
   controls: ControlConfig[];
   widgetPrefs: Record<string, ChartType>;
@@ -89,6 +103,7 @@ export function serializeWorkspaceProfile(
     baudMode?: AutoOrManual;
     bufferSize?: number;
     bufferMode?: AutoOrManual;
+    controlLinesMode?: SerialControlLinesMode;
     sourceMode?: PersistedSourceMode;
     controls: ControlConfig[];
     widgetPrefs: Record<string, ChartType>;
@@ -107,6 +122,7 @@ export function serializeWorkspaceProfile(
     baudMode: state.baudMode ?? 'auto',
     bufferSize: state.bufferSize ?? DEFAULT_BUFFER_SIZE,
     bufferMode: state.bufferMode ?? 'auto',
+    controlLinesMode: parseControlLinesMode(state.controlLinesMode),
     sourceMode: state.sourceMode,
     controls: state.controls,
     widgetPrefs: state.widgetPrefs,
@@ -142,6 +158,8 @@ export function parseWorkspaceProfile(rawJson: string): WorkspaceProfile | null 
     const explicitBufferMode = parseAutoOrManual(obj.bufferMode);
     const bufferMode: AutoOrManual =
       explicitBufferMode ?? (hasValidBufferSize ? 'manual' : 'auto');
+
+    const controlLinesMode: SerialControlLinesMode = parseControlLinesMode(obj.controlLinesMode);
 
     // Normalize legacy sourceMode: 'demo' -> 'usb'
     let sourceMode: PersistedSourceMode | undefined;
@@ -234,6 +252,7 @@ export function parseWorkspaceProfile(rawJson: string): WorkspaceProfile | null 
       baudMode,
       bufferSize,
       bufferMode,
+      controlLinesMode,
       sourceMode,
       controls,
       widgetPrefs,
@@ -262,6 +281,7 @@ export function saveWorkspaceToStorage(state: {
   baudMode?: AutoOrManual;
   bufferSize?: number;
   bufferMode?: AutoOrManual;
+  controlLinesMode?: SerialControlLinesMode;
   sourceMode?: PersistedSourceMode;
   controls: ControlConfig[];
   widgetPrefs: Record<string, ChartType>;

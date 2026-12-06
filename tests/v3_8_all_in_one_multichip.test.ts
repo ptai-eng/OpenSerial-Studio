@@ -148,11 +148,15 @@ describe('v3.8.0 Phase 2: Multi-Platform All-in-One Codegen Templates', () => {
     assert.equal(/OpenSerial Studio v3\./i.test(code), false, 'must avoid hardcoded release tag');
     assert.equal(/WiFi\.disconnect\s*\(\s*true\b/.test(stripCComments(code)), false, 'must not disable Wi-Fi PHY on clear/boot (E BOD fix)');
     assert.ok(code.includes('WiFi.disconnect(false, false)'));
-    assert.ok(code.includes('WiFi.scanNetworks(true /* async */, true /* show_hidden */, false /* passive */, 120 /* max_ms_per_chan */)'));
+    assert.ok(code.includes('WiFi.scanNetworks(true /* async */, true /* show_hidden */, false /* passive */, 95 /* max_ms_per_chan */)'));
     assert.ok(code.includes('coexBlePending') && code.includes('maybeStartPendingCoexBle') && code.includes('triggerScheduledRfCycle'));
     assert.ok(code.includes('ensureWifiStaReady') && code.includes('ensureBleReady') && code.includes('xQueueReset(bleQueue)'));
     assert.ok(code.includes('beginLowInrushRfWindow') && code.includes('WIFI_POWER_11dBm') && code.includes('BLE.setPower(3)'));
-    assert.ok(code.includes('if (studioIsWirelessActive())') && code.includes('if (studioIsWirelessActive() && !busyBench && autoEnabled'));
+    assert.ok(
+      code.includes('if (studioIsWirelessActive())')
+      && code.includes('if (studioIsWirelessActive() && !busyBench)')
+      && code.includes('if (autoEnabled && !coexBlePending && (now - lastAutoTriggerMs >= autoIntervalMs)'),
+    );
   });
 
   it('generates ESP8266, Arduino AVR, STM32 HAL, and MicroPython All-in-One templates cleanly', () => {

@@ -491,7 +491,7 @@ describe('v3.4 Task 1: Pure state reducer (LRU, history, freeze, staleness) and 
     assert.deepEqual(buildRfScanBleCommand(100), { cmd: 'rf_scan_ble', duration_ms: 500 });
     assert.deepEqual(buildRfScanBleCommand(99_999), { cmd: 'rf_scan_ble', duration_ms: 10_000 });
     assert.deepEqual(buildRfModeCommand('coex'), { cmd: 'rf_mode', mode: 'coex' });
-    assert.deepEqual(buildRfAutoCommand(true, 100), { cmd: 'rf_auto', enabled: true, interval_ms: 2000 });
+    assert.deepEqual(buildRfAutoCommand(true, 100), { cmd: 'rf_auto', enabled: true, interval_ms: 1000 });
     assert.deepEqual(buildRfAutoCommand(false, 999_999), { cmd: 'rf_auto', enabled: false, interval_ms: 60_000 });
   });
 });

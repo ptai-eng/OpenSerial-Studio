@@ -18,6 +18,18 @@ import {
   BaudSuggestionBanner,
   type BaudScanNotice,
 } from './components/widgets/BaudSuggestionBanner';
+import { SilentPortWatchdogBanner } from './components/widgets/SilentPortWatchdogBanner';
+import {
+  createInitialSilentRxWatchdogState,
+  resolveEffectiveControlLinesBehavior,
+  SILENT_RX_POST_RESET_VERIFY_MS,
+  SILENT_RX_RECOVERED_NOTICE_MS,
+  SILENT_RX_TIMEOUT_MS,
+  transitionSilentRxWatchdog,
+  type SerialControlLinesMode,
+  type SilentRxWatchdogEvent,
+  type SilentRxWatchdogState,
+} from './lib/serialSignals';
 import { useWebSerial } from './hooks/useWebSerial';
 import { useDataLogger } from './hooks/useDataLogger';
 import { useHotkeys } from './hooks/useHotkeys';
@@ -56,9 +68,9 @@ import {
   BAUD_SEVERE_GARBAGE_RATIO,
   describeUsbDevice,
   estimateBaudDirection,
-  getSuggestedBaudCandidates,
   isBrownoutLogLine,
   loadRememberedUsbBaud,
+  resolveAutoScanCandidates,
   saveRememberedUsbBaud,
   scoreBaudSample,
   stepAutoBufferTracker,
@@ -67,6 +79,7 @@ import {
   type UsbDeviceInput,
 } from './lib/autoSerial';
 import {
+  RESOLUTION_PRESETS,
   StatefulBinaryDemuxer,
   extractPixelsFromJson,
   type PixelData,
@@ -84,6 +97,8 @@ import {
   isRadioBreakerActiveForView,
   isTabSupportedByCaps,
   describePartialCapabilities,
+  hasStudioBoardChanged,
+  stepSessionResetTracker,
 } from './lib/studioSync';
 import { cn } from './lib/utils';
 
@@ -94,6 +109,8 @@ function App() {
     status,
     transportMode,
     setTransportMode,
+    setControlLinesMode: setWebSerialControlLinesMode,
+    safeResetBoard,
     bridgeStatus,
     selectBridgePort,
     releaseBridgePort,
@@ -107,6 +124,8 @@ function App() {
     cancelAutoDetectBaud,
     isAutoScanning,
     autoScanProgress,
+    rxFramingErrorCount,
+    consumePendingReplayBytes,
     usbPortInfo,
     sessionId,
     registerCallbacks,
@@ -136,6 +155,8 @@ function App() {
   const setBufferSizeAuto = useStudioStore((s) => s.setBufferSizeAuto);
   const bufferMode = useStudioStore((s) => s.bufferMode);
   const setBufferMode = useStudioStore((s) => s.setBufferMode);
+  const controlLinesMode = useStudioStore((s) => s.controlLinesMode);
+  const setStoreControlLinesMode = useStudioStore((s) => s.setControlLinesMode);
   const bridgeWsUrl = useStudioStore((s) => s.bridgeWsUrl);
   const bridgeToken = useStudioStore((s) => s.bridgeToken);
   const setBridgeConfig = useStudioStore((s) => s.setBridgeConfig);
@@ -186,6 +207,11 @@ function App() {
   useEffect(() => {
     setTransportMode(sourceMode === 'bridge' ? 'bridge' : 'usb');
   }, [sourceMode, setTransportMode]);
+
+  // Keep USB control-lines policy synced with persisted store setting
+  useEffect(() => {
+    setWebSerialControlLinesMode(controlLinesMode);
+  }, [controlLinesMode, setWebSerialControlLinesMode]);
 
   // Sync connection state with store
   useEffect(() => {
@@ -264,8 +290,71 @@ function App() {
   transportModeRef.current = transportMode;
   const baudRateRef = useRef(baudRate);
   baudRateRef.current = baudRate;
+  const controlLinesModeRef = useRef<SerialControlLinesMode>(controlLinesMode);
+  controlLinesModeRef.current = controlLinesMode;
   const activeDeviceInputRef = useRef<UsbDeviceInput | null>(activeDeviceInput);
   activeDeviceInputRef.current = activeDeviceInput;
+
+  // 0-byte USB connection watchdog (max 1 automatic Safe Reset, then actionable banner)
+  const [silentWatchdog, setSilentWatchdog] = useState<SilentRxWatchdogState>(
+    createInitialSilentRxWatchdogState,
+  );
+  const silentWatchdogRef = useRef<SilentRxWatchdogState>(silentWatchdog);
+  const silentWatchdogTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const silentWatchdogTokenRef = useRef<number>(0);
+
+  const clearSilentWatchdogTimer = useCallback(() => {
+    if (silentWatchdogTimerRef.current !== null) {
+      clearTimeout(silentWatchdogTimerRef.current);
+      silentWatchdogTimerRef.current = null;
+    }
+  }, []);
+
+  const dispatchSilentWatchdog = useCallback(
+    (event: SilentRxWatchdogEvent): SilentRxWatchdogState => {
+      const prev = silentWatchdogRef.current;
+      const next = transitionSilentRxWatchdog(prev, event);
+      silentWatchdogRef.current = next;
+      if (next !== prev) {
+        if (next.phase === 'idle' || next.phase === 'recovered') {
+          clearSilentWatchdogTimer();
+        }
+        setSilentWatchdog(next);
+      }
+      return next;
+    },
+    [clearSilentWatchdogTimer],
+  );
+
+  const runSilentWatchdogSafeReset = useCallback(
+    async (token: number) => {
+      clearSilentWatchdogTimer();
+      await safeResetBoard(controlLinesModeRef.current);
+      if (silentWatchdogTokenRef.current !== token) {
+        return;
+      }
+      const afterPulse = dispatchSilentWatchdog({ type: 'reset_pulse_completed' });
+      if (afterPulse.phase === 'verifying_after_reset') {
+        silentWatchdogTimerRef.current = setTimeout(() => {
+          if (silentWatchdogTokenRef.current !== token) return;
+          dispatchSilentWatchdog({ type: 'verify_timeout' });
+        }, SILENT_RX_POST_RESET_VERIFY_MS);
+      }
+    },
+    [clearSilentWatchdogTimer, dispatchSilentWatchdog, safeResetBoard],
+  );
+
+  const handleManualSafeReset = useCallback(() => {
+    if (statusRef.current !== 'connected' || sourceModeRef.current !== 'usb') {
+      return;
+    }
+    const next = dispatchSilentWatchdog({ type: 'manual_reset_requested' });
+    if (next.phase !== 'manual_resetting') {
+      return;
+    }
+    const myToken = ++silentWatchdogTokenRef.current;
+    void runSilentWatchdogSafeReset(myToken);
+  }, [dispatchSilentWatchdog, runSilentWatchdogSafeReset]);
   const isNativeUsbCdcRef = useRef(false);
   isNativeUsbCdcRef.current = activeDeviceDesc.isNativeUsbCdc;
   const connectedAtMsRef = useRef<number>(0);
@@ -309,56 +398,14 @@ function App() {
     };
   }, []);
 
-  useEffect(() => {
-    baudSampleBufRef.current = [];
-    garbledSampleRef.current = [];
-    consecutiveGarbageRef.current = 0;
-    baudDismissedRef.current = false;
-    savedBaudForSessionRef.current = null;
-    brownoutCountRef.current = 0;
-    setBrownoutCount(0);
-    setBrownoutDismissed(false);
-    setRadioBrownoutTripped(false);
-    setBaudDirection('unknown');
-    setShowBaudSuggestion(false);
-    if (status === 'connected') {
-      connectedAtMsRef.current = Date.now();
-    } else if (status === 'disconnected') {
-      if (scanNoticeTimerRef.current) {
-        clearTimeout(scanNoticeTimerRef.current);
-        scanNoticeTimerRef.current = null;
-      }
-      setScanNotice(null);
-      setStudioDevice(null);
-      lastSyncedStudioRef.current = null;
-      shieldTxSchedulerRef.current.cancelPending();
-      useVirtualShieldStore.getState().setSensorAutoStream(false);
-      useVirtualShieldStore.getState().silenceBuzzer();
-    }
-  }, [status, sessionId, setStudioDevice]);
-
-  // Reset per-device brownout & studio state when switching Bridge ports (e.g., COM7 -> COM8 or sim://)
   const bridgeActivePort = sourceMode === 'bridge' ? (bridgeStatus?.activePort ?? null) : null;
-  const lastNonNullBridgePortRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (bridgeActivePort && bridgeActivePort !== lastNonNullBridgePortRef.current) {
-      const hadPreviousPort = lastNonNullBridgePortRef.current !== null;
-      lastNonNullBridgePortRef.current = bridgeActivePort;
-      if (hadPreviousPort) {
-        brownoutCountRef.current = 0;
-        setBrownoutCount(0);
-        setBrownoutDismissed(false);
-        setRadioBrownoutTripped(false);
-        setStudioDevice(null);
-        lastSyncedStudioRef.current = null;
-        shieldTxSchedulerRef.current.cancelPending();
-        useVirtualShieldStore.getState().setSensorAutoStream(false);
-        useVirtualShieldStore.getState().silenceBuzzer();
-      }
-    } else if (status === 'disconnected') {
-      lastNonNullBridgePortRef.current = null;
-    }
-  }, [bridgeActivePort, status, setStudioDevice]);
+  const clearLogRef = useRef(clearLog);
+  clearLogRef.current = clearLog;
+  const clearErrorRef = useRef(clearError);
+  clearErrorRef.current = clearError;
+  const prevConnectedSessionRef = useRef<number | null>(null);
+  const prevBridgePortRef = useRef<string | null>(null);
+  const lastAnnouncedBoardRef = useRef<string | null>(null);
 
   // Debounced All-in-One Auto-Sync Tab dispatcher (zero unsolicited TX before os_studio handshake)
   const lastSyncedStudioRef = useRef<{ key: string; atMs: number } | null>(null);
@@ -455,7 +502,224 @@ function App() {
   const [hasPixels, setHasPixels] = useState(false);
   const [logs, setLogs] = useState<TerminalLogEntry[]>([]);
 
+  const bufferSizeRef = useRef<number>(bufferSize);
+  bufferSizeRef.current = bufferSize;
+  const bufferModeRef = useRef(bufferMode);
+  bufferModeRef.current = bufferMode;
+
+  const toValidBufferSize = useCallback(
+    (n: number): ValidBufferSize =>
+      VALID_BUFFER_SIZES.includes(n as ValidBufferSize) ? (n as ValidBufferSize) : DEFAULT_BUFFER_SIZE,
+    []
+  );
+
+  const autoBufferTrackerRef = useRef<AutoBufferTracker>({
+    activeN: toValidBufferSize(bufferSize),
+    pendingN: null,
+    pendingSinceMs: null,
+  });
+
+  const clearTelemetryAndLogs = useCallback(
+    (clearRecorder: boolean) => {
+      setWidgets(() => new Map());
+      setActiveProtocol(null);
+      payloadQueueRef.current = [];
+      telemetryTimestampsRef.current = [];
+      autoBufferTrackerRef.current = {
+        activeN: toValidBufferSize(bufferSizeRef.current),
+        pendingN: null,
+        pendingSinceMs: null,
+      };
+      logsBuffer.current = [];
+      setLogs([]);
+      clearLogs();
+      useStudioStore.getState().rateMeter.reset();
+      if (clearRecorder) {
+        clearLogRef.current();
+      }
+    },
+    [setWidgets, setActiveProtocol, clearLogs, toValidBufferSize]
+  );
+
+  const resetLiveDeviceData = useCallback(() => {
+    clearTelemetryAndLogs(!isRecordingRef.current);
+    framebufferStore.clear();
+    framebufferStore.resetStudioResolutionAuto();
+    incomingPixelsBufferRef.current = [];
+    binaryDemuxerRef.current = new StatefulBinaryDemuxer();
+    latestRawChunkRef.current = null;
+    setIncomingPixelsBatch([]);
+    setHasPixels(false);
+    rfEventsBufferRef.current = [];
+    rfBenchEventsBufferRef.current = [];
+    useRfStore.getState().clearRf({ resetViewMode: true });
+    useRfBenchStore.getState().clearWifiAll();
+    useRfBenchStore.getState().clearBleBench();
+    shieldEventsBufferRef.current = [];
+    shieldTxSchedulerRef.current.cancelPending();
+    useVirtualShieldStore.getState().resetOutputState();
+    useVirtualShieldStore.getState().setSensorAutoStream(false);
+    useVirtualShieldStore.getState().silenceBuzzer();
+    const studio = useStudioStore.getState();
+    studio.markNewPixels(false);
+    studio.markNewRf(false);
+    studio.markNewShield(false);
+    setStudioDevice(null);
+    setStudioModeOverride('auto');
+    lastSyncedStudioRef.current = null;
+    lastAnnouncedBoardRef.current = null;
+    baudSampleBufRef.current = [];
+    garbledSampleRef.current = [];
+    consecutiveGarbageRef.current = 0;
+    baudDismissedRef.current = false;
+    savedBaudForSessionRef.current = null;
+    brownoutCountRef.current = 0;
+    setBrownoutCount(0);
+    setBrownoutDismissed(false);
+    setRadioBrownoutTripped(false);
+    setBaudDirection('unknown');
+    setShowBaudSuggestion(false);
+    clearErrorRef.current();
+  }, [clearTelemetryAndLogs, setStudioDevice, setStudioModeOverride]);
+
+  // Arm 0-byte USB watchdog BEFORE consumePendingReplayBytes runs so replayed bytes immediately disarm it
+  useEffect(() => {
+    silentWatchdogTokenRef.current += 1;
+    const myToken = silentWatchdogTokenRef.current;
+    clearSilentWatchdogTimer();
+
+    const eligible =
+      status === 'connected' &&
+      sourceMode === 'usb' &&
+      transportMode === 'usb' &&
+      !isAutoScanning;
+
+    if (!eligible) {
+      dispatchSilentWatchdog({ type: 'session_ended' });
+      return () => {
+        silentWatchdogTokenRef.current += 1;
+        clearSilentWatchdogTimer();
+      };
+    }
+
+    dispatchSilentWatchdog({ type: 'session_started', eligible: true });
+    silentWatchdogTimerRef.current = setTimeout(() => {
+      if (silentWatchdogTokenRef.current !== myToken) return;
+      const behavior = resolveEffectiveControlLinesBehavior(
+        controlLinesModeRef.current,
+        activeDeviceInputRef.current,
+      );
+      const next = dispatchSilentWatchdog({
+        type: 'initial_timeout',
+        allowAutoReset: behavior.allowAutoResetWatchdog,
+        skipReason: behavior.skipReason,
+      });
+      if (next.phase === 'auto_resetting') {
+        void runSilentWatchdogSafeReset(myToken);
+      }
+    }, SILENT_RX_TIMEOUT_MS);
+
+    return () => {
+      silentWatchdogTokenRef.current += 1;
+      clearSilentWatchdogTimer();
+    };
+  }, [
+    status,
+    sessionId,
+    sourceMode,
+    transportMode,
+    isAutoScanning,
+    clearSilentWatchdogTimer,
+    dispatchSilentWatchdog,
+    runSilentWatchdogSafeReset,
+  ]);
+
+  useEffect(() => {
+    if (silentWatchdog.phase !== 'recovered') {
+      return;
+    }
+    const timer = setTimeout(() => {
+      dispatchSilentWatchdog({ type: 'recovered_notice_expired' });
+    }, SILENT_RX_RECOVERED_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [silentWatchdog.phase, dispatchSilentWatchdog]);
+
+  useEffect(() => {
+    baudSampleBufRef.current = [];
+    garbledSampleRef.current = [];
+    consecutiveGarbageRef.current = 0;
+    baudDismissedRef.current = false;
+    savedBaudForSessionRef.current = null;
+    brownoutCountRef.current = 0;
+    setBrownoutCount(0);
+    setBrownoutDismissed(false);
+    setRadioBrownoutTripped(false);
+    setBaudDirection('unknown');
+    setShowBaudSuggestion(false);
+
+    const transition = stepSessionResetTracker(
+      {
+        prevSessionId: prevConnectedSessionRef.current,
+        prevBridgePort: prevBridgePortRef.current,
+      },
+      {
+        status,
+        sessionId,
+        bridgeActivePort,
+      },
+    );
+    prevConnectedSessionRef.current = transition.next.prevSessionId;
+    prevBridgePortRef.current = transition.next.prevBridgePort;
+
+    if (status === 'connected') {
+      connectedAtMsRef.current = Date.now();
+      if (transition.shouldReset) {
+        resetLiveDeviceData();
+      }
+      consumePendingReplayBytes();
+    } else if (status === 'disconnected') {
+      if (scanNoticeTimerRef.current) {
+        clearTimeout(scanNoticeTimerRef.current);
+        scanNoticeTimerRef.current = null;
+      }
+      setScanNotice(null);
+      setStudioDevice(null);
+      framebufferStore.resetStudioResolutionAuto();
+      lastSyncedStudioRef.current = null;
+      shieldTxSchedulerRef.current.cancelPending();
+      useVirtualShieldStore.getState().setSensorAutoStream(false);
+      useVirtualShieldStore.getState().silenceBuzzer();
+    }
+  }, [
+    status,
+    sessionId,
+    bridgeActivePort,
+    setStudioDevice,
+    resetLiveDeviceData,
+    consumePendingReplayBytes,
+  ]);
+
+  useEffect(() => {
+    if (
+      status !== 'connected' ||
+      isNativeUsbCdcRef.current ||
+      rxFramingErrorCount < 3 ||
+      baudDismissedRef.current ||
+      showBaudSuggestionRef.current
+    ) {
+      return;
+    }
+    if (Date.now() - connectedAtMsRef.current < BAUD_GRACE_WINDOW_MS) {
+      return;
+    }
+    setBaudDirection('unknown');
+    setShowBaudSuggestion(true);
+  }, [status, rxFramingErrorCount]);
+
   const handleRawChunk = useCallback((chunk: Uint8Array) => {
+    if (chunk.length > 0 && !silentWatchdogRef.current.receivedAnyRx) {
+      dispatchSilentWatchdog({ type: 'rx_bytes', byteCount: chunk.length });
+    }
     latestRawChunkRef.current = chunk;
     const { pixels } = binaryDemuxerRef.current.push(chunk);
     if (pixels.length > 0) {
@@ -516,7 +780,7 @@ function App() {
         }
       }
     }
-  }, [markNewPixels]);
+  }, [dispatchSilentWatchdog, markNewPixels]);
 
   const handleData = useCallback(
     (data: string, sampleTimestamp?: number, rawBytes?: Uint8Array, isMcpTx = false) => {
@@ -576,7 +840,16 @@ function App() {
 
         const studioAnnouncement = parseStudioAnnouncement(data);
         if (studioAnnouncement) {
+          if (hasStudioBoardChanged(lastAnnouncedBoardRef.current, studioAnnouncement.board)) {
+            resetLiveDeviceData();
+            logsBuffer.current.push(entry);
+            pushLog(entry);
+          }
+          lastAnnouncedBoardRef.current = studioAnnouncement.board;
           useStudioStore.getState().setStudioDevice(studioAnnouncement);
+          if (studioAnnouncement.caps.includes('framebuffer')) {
+            framebufferStore.applyStudioResolutionPreset(RESOLUTION_PRESETS[1]);
+          }
           if (
             !isNativeUsbCdcRef.current &&
             activeDeviceInputRef.current &&
@@ -646,22 +919,8 @@ function App() {
         }
       }
     },
-    [logData, pushLog, markNewPixels]
+    [logData, pushLog, markNewPixels, resetLiveDeviceData]
   );
-
-  const bufferSizeRef = useRef<number>(bufferSize);
-  bufferSizeRef.current = bufferSize;
-  const bufferModeRef = useRef(bufferMode);
-  bufferModeRef.current = bufferMode;
-
-  const toValidBufferSize = (n: number): ValidBufferSize =>
-    VALID_BUFFER_SIZES.includes(n as ValidBufferSize) ? (n as ValidBufferSize) : DEFAULT_BUFFER_SIZE;
-
-  const autoBufferTrackerRef = useRef<AutoBufferTracker>({
-    activeN: toValidBufferSize(bufferSize),
-    pendingN: null,
-    pendingSinceMs: null,
-  });
 
   useEffect(() => {
     autoBufferTrackerRef.current = {
@@ -669,7 +928,7 @@ function App() {
       pendingN: null,
       pendingSinceMs: null,
     };
-  }, [bufferSize, bufferMode]);
+  }, [bufferSize, bufferMode, toValidBufferSize]);
 
   // Auto FFT Window Size N (hysteresis ±15% + 3s stability window)
   useEffect(() => {
@@ -785,13 +1044,19 @@ function App() {
         ? estimateBaudDirection(new Uint8Array(sampleForDir))
         : baudDirection;
     const confirmedCurrentGarbled =
-      showBaudSuggestionRef.current || garbledSampleRef.current.length >= 16;
+      showBaudSuggestionRef.current ||
+      garbledSampleRef.current.length >= 16 ||
+      rxFramingErrorCount >= 3;
 
-    const candidates = getSuggestedBaudCandidates(baudRate, {
-      direction: effectiveDirection,
-      rememberedBaud,
-      includeCurrent: !confirmedCurrentGarbled,
-    }).slice(0, confirmedCurrentGarbled ? 6 : 7);
+    const candidates = resolveAutoScanCandidates(
+      baudRate,
+      {
+        direction: effectiveDirection,
+        rememberedBaud,
+        includeCurrent: !confirmedCurrentGarbled,
+      },
+      7,
+    );
 
     if (scanNoticeTimerRef.current) {
       clearTimeout(scanNoticeTimerRef.current);
@@ -835,6 +1100,7 @@ function App() {
     canAutoScanBaud,
     isAutoScanning,
     rememberedBaud,
+    rxFramingErrorCount,
     setBaudMode,
     setBaudRate,
     showTransientScanNotice,
@@ -844,10 +1110,7 @@ function App() {
     isAutoScanning || Boolean(scanNotice) || (showBaudSuggestion && status === 'connected');
 
   const handleClearDashboard = () => {
-    setWidgets(() => new Map());
-    setActiveProtocol(null);
-    payloadQueueRef.current = [];
-    clearLog();
+    clearTelemetryAndLogs(true);
   };
 
   const handleClearCanvas = () => {
@@ -964,6 +1227,7 @@ function App() {
       baudMode,
       bufferSize,
       bufferMode,
+      controlLinesMode,
       sourceMode,
       controls,
       widgetPrefs,
@@ -988,6 +1252,10 @@ function App() {
     if (profile.baudMode) setBaudMode(profile.baudMode);
     if (profile.bufferSize) setBufferSize(profile.bufferSize);
     if (profile.bufferMode) setBufferMode(profile.bufferMode);
+    if (profile.controlLinesMode) {
+      setStoreControlLinesMode(profile.controlLinesMode);
+      setWebSerialControlLinesMode(profile.controlLinesMode);
+    }
     if (profile.sourceMode) setSourceMode(profile.sourceMode);
     setControls(profile.controls);
     if (profile.activeTab) setActiveTab(profile.activeTab);
@@ -1005,7 +1273,9 @@ function App() {
         onSelectBridgePort={(port) => selectBridgePort(port, baudRate)}
         onReleaseBridgePort={releaseBridgePort}
         onRefreshBridgePorts={refreshBridgePorts}
-        onConnect={() => connect(baudRate, { wsUrl: bridgeWsUrl, wsToken: bridgeToken })}
+        onConnect={() =>
+          connect(baudRate, { wsUrl: bridgeWsUrl, wsToken: bridgeToken, controlLinesMode })
+        }
         onDisconnect={disconnect}
         onOpenCodeGen={() => openCodeGenWithPlatform(undefined)}
         onOpenWebFlasher={openWebFlasherModal}
@@ -1270,6 +1540,21 @@ function App() {
         />
       )}
 
+      {/* 0-byte USB watchdog: 1x auto Safe Reset (wait notice) + actionable Safe Reset Board banner */}
+      {status === 'connected' && sourceMode === 'usb' && !isAutoScanning && (
+        <SilentPortWatchdogBanner
+          state={silentWatchdog}
+          currentBaudRate={baudRate}
+          chipLabel={activeDeviceDesc.chipLabel}
+          controlLinesMode={controlLinesMode}
+          canAutoScan={canAutoScanBaud}
+          onSafeReset={handleManualSafeReset}
+          onAutoScan={handleAutoScanBaud}
+          onOpenSettings={() => openSettings(true)}
+          onDismiss={() => dispatchSilentWatchdog({ type: 'dismiss' })}
+        />
+      )}
+
       {/* Non-blocking capability notice for connected All-in-One boards */}
       {activeStudioSupport && (
         <div
@@ -1334,6 +1619,7 @@ function App() {
               isConnected={
                 status === 'connected' && (sourceMode === 'usb' || Boolean(bridgeStatus?.activePort))
               }
+              radioBrownoutTripped={radioBrownoutTripped}
               onSend={handleWrite}
               onOpenCodeGen={openCodeGenWithPlatform}
             />
@@ -1439,6 +1725,15 @@ function App() {
         }}
         onReconnectWithBaud={(rate) => {
           reconnectWithBaud(rate);
+        }}
+        onReconnectWithSettings={(rate, nextControlLinesMode) => {
+          setWebSerialControlLinesMode(nextControlLinesMode);
+          reconnectWithBaud(rate, { controlLinesMode: nextControlLinesMode });
+        }}
+        currentControlLinesMode={controlLinesMode}
+        onSaveControlLinesMode={(mode) => {
+          setStoreControlLinesMode(mode);
+          setWebSerialControlLinesMode(mode);
         }}
         currentBufferSize={bufferSize}
         currentBufferMode={bufferMode}

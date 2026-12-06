@@ -58,7 +58,17 @@ static float teleAmpV = 1.65f;
 
 static char rxLineBuf[320];
 static size_t rxLineLen = 0;
-static char txLineBuf[448];
+static char txLineBuf[576];
+
+static void writeTxLine(int n) {
+  if (n <= 0) return;
+  size_t len = (size_t)n;
+  if (len >= sizeof(txLineBuf)) {
+    len = sizeof(txLineBuf) - 1U;
+    txLineBuf[len - 1U] = '\\n';
+  }
+  Serial.write((const uint8_t*)txLineBuf, len);
+}
 
 static bool wifiCredsSaved = false;
 static char savedSsid[33] = { 0 };
@@ -66,8 +76,9 @@ static char savedPass[64] = { 0 };
 static bool wifiScanning = false;
 static bool wifiReady = false;
 static bool autoRfEnabled = true;
-static uint32_t autoRfIntervalMs = 4000;
+static uint32_t autoRfIntervalMs = 2400;
 static uint32_t lastRfScanMs = 0;
+static uint32_t lastScanEndMs = 0;
 static uint32_t wifiScanSeq = 0;
 
 // Virtual Shield state
@@ -138,6 +149,15 @@ static size_t writeJsonEscaped(char* dst, size_t dstCap, const uint8_t* src, siz
   return pos;
 }
 
+static size_t writeJsonEscapedStr(char* dst, size_t dstCap, const String& src) {
+  const char* c = src.c_str();
+  if (!c) {
+    if (dst && dstCap > 0) dst[0] = '\\0';
+    return 0;
+  }
+  return writeJsonEscaped(dst, dstCap, (const uint8_t*)c, src.length());
+}
+
 static void loadWifiCreds() {
   WifiCredRecord rec;
   EEPROM.begin(sizeof(WifiCredRecord));
@@ -163,7 +183,7 @@ static void emitStudioAnnouncement() {
     "{\\"os_studio\\":{\\"proto\\":1,\\"board\\":\\"ESP8266\\",\\"caps\\":[\\"telemetry\\",\\"rf_wifi\\",\\"shield\\",\\"framebuffer\\"],\\"mode\\":\\"%s\\"}}\\n",
     studioModeToStr(studioMode)
   );
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  writeTxLine(n);
   lastStudioAnnounceMs = millis();
 }
 
@@ -176,14 +196,15 @@ static void emitRfStatus() {
   int n = snprintf(
     txLineBuf,
     sizeof(txLineBuf),
-    "{\\"rf\\":\\"rf_status\\",\\"mode\\":\\"wifi\\",\\"scanning\\":%s,\\"auto\\":%s,\\"dropped\\":0,\\"wifi_saved\\":%s,\\"ssid\\":\\"%s\\",\\"t_ms\\":%lu}\\n",
+    "{\\"rf\\":\\"rf_status\\",\\"mode\\":\\"wifi\\",\\"scanning\\":%s,\\"auto\\":%s,\\"interval_ms\\":%lu,\\"dropped\\":0,\\"wifi_saved\\":%s,\\"ssid\\":\\"%s\\",\\"t_ms\\":%lu}\\n",
     wifiScanning ? "true" : "false",
     autoRfEnabled ? "true" : "false",
+    (unsigned long)autoRfIntervalMs,
     wifiCredsSaved ? "true" : "false",
     escapedSsid,
     (unsigned long)millis()
   );
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  writeTxLine(n);
 }
 
 static float clampF(float v, float lo, float hi) {
@@ -206,7 +227,7 @@ static void emitTelemetrySample() {
     heapKb,
     rssi
   );
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  writeTxLine(n);
 }
 
 static void vsPadRow(char* dst, const char* src) {
@@ -264,7 +285,7 @@ static void vsEmitState() {
     (unsigned)vsRgb[0], (unsigned)vsRgb[1], (unsigned)vsRgb[2],
     (unsigned)vsServoDeg, (unsigned)vsBuzzerOn, (unsigned)vsBuzzerFreq
   );
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  writeTxLine(n);
   vsLastTxMs = millis();
   vsDirty = false;
 }
@@ -327,6 +348,7 @@ static void startWifiScan() {
   } else {
     WiFi.scanDelete();
     wifiScanning = false;
+    lastScanEndMs = millis();
   }
   emitRfStatus();
 }
@@ -336,6 +358,7 @@ static void pollWifiScan() {
   int count = WiFi.scanComplete();
   if (count == WIFI_SCAN_RUNNING) return;
   wifiScanning = false;
+  lastScanEndMs = millis();
   if (count < 0) {
     WiFi.scanDelete();
     emitRfStatus();
@@ -343,7 +366,7 @@ static void pollWifiScan() {
   }
   wifiScanSeq++;
   int n = snprintf(txLineBuf, sizeof(txLineBuf), "{\\"rf\\":\\"wifi_scan_start\\",\\"scan\\":%lu,\\"t_ms\\":%lu}\\n", (unsigned long)wifiScanSeq, (unsigned long)millis());
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  writeTxLine(n);
 
   char escapedSsid[160];
   char bssidStr[24];
@@ -356,19 +379,18 @@ static void pollWifiScan() {
     } else {
       strncpy(bssidStr, "00:00:00:00:00:00", sizeof(bssidStr));
     }
-    const char* rawSsid = WiFi.SSID(i).c_str();
-    writeJsonEscaped(escapedSsid, sizeof(escapedSsid), (const uint8_t*)rawSsid, strlen(rawSsid));
+    writeJsonEscapedStr(escapedSsid, sizeof(escapedSsid), WiFi.SSID(i));
     n = snprintf(
       txLineBuf,
       sizeof(txLineBuf),
       "{\\"rf\\":\\"wifi_ap\\",\\"scan\\":%lu,\\"ssid\\":\\"%s\\",\\"bssid\\":\\"%s\\",\\"ch\\":%ld,\\"sec\\":\\"none\\",\\"rssi\\":%ld,\\"auth\\":\\"%s\\",\\"t_ms\\":%lu}\\n",
       (unsigned long)wifiScanSeq, escapedSsid, bssidStr, (long)ch, (long)WiFi.RSSI(i), authStr8266(WiFi.encryptionType(i)), (unsigned long)millis()
     );
-    if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+    writeTxLine(n);
   }
 
   n = snprintf(txLineBuf, sizeof(txLineBuf), "{\\"rf\\":\\"wifi_scan_end\\",\\"scan\\":%lu,\\"count\\":%d,\\"t_ms\\":%lu}\\n", (unsigned long)wifiScanSeq, count, (unsigned long)millis());
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  writeTxLine(n);
   WiFi.scanDelete();
   emitRfStatus();
 }
@@ -492,6 +514,12 @@ static void handleCommandLine(const char* line) {
   if (strstr(line, "\\"rf_auto\\"")) {
     if (strstr(line, "true")) autoRfEnabled = true;
     else if (strstr(line, "false")) autoRfEnabled = false;
+    int32_t iv = (int32_t)autoRfIntervalMs;
+    if (extractIntField(line, "\\"interval_ms\\"", &iv)) {
+      if (iv < 1000) iv = 1000;
+      if (iv > 60000) iv = 60000;
+      autoRfIntervalMs = (uint32_t)iv;
+    }
     emitRfStatus();
     return;
   }
@@ -593,7 +621,7 @@ void loop() {
     if (vsDirty || (now - vsLastTxMs) >= shieldIv) vsEmitState();
   }
   if (studioMode == STUDIO_MODE_FRAMEBUFFER) stepFramebufferStream();
-  if ((studioMode == STUDIO_MODE_WIRELESS || studioMode == STUDIO_MODE_ALL) && autoRfEnabled && !wifiScanning && (now - lastRfScanMs >= autoRfIntervalMs)) {
+  if ((studioMode == STUDIO_MODE_WIRELESS || studioMode == STUDIO_MODE_ALL) && autoRfEnabled && !wifiScanning && (now - lastRfScanMs >= autoRfIntervalMs) && (lastScanEndMs == 0U || (now - lastScanEndMs >= 400U))) {
     lastRfScanMs = now;
     startWifiScan();
   }
@@ -695,7 +723,7 @@ static void emitShield() {
   if (vsLcdPage) {
     snprintf(row0, sizeof(row0), "H:%3d%% D:%3dcm  ", (int)(vsHumPct + 0.5f), (int)(vsDistCm + 0.5f));
   } else {
-    snprintf(row0, sizeof(row0), "T:%sC AVR OK   ", tStr);
+    snprintf(row0, sizeof(row0), "T:%.5sC AVR OK ", tStr);
   }
   snprintf(row1, sizeof(row1), "P0:%3d%% SRV:%03u ", (int)(vsP0Pct + 0.5f), (unsigned)vsServoDeg);
   char tx[176];
@@ -795,7 +823,7 @@ void loop() {
     char ch = (char)Serial.read();
     if (ch == '\\n' || ch == '\\r') {
       if (rxIdx > 0) { rxBuf[rxIdx] = '\\0'; processLine(rxBuf); rxIdx = 0; }
-    } else if (rxIdx + 1 < sizeof(rxBuf)) {
+    } else if ((size_t)rxIdx + 1U < sizeof(rxBuf)) {
       rxBuf[rxIdx++] = ch;
     } else {
       rxIdx = 0;
@@ -923,11 +951,13 @@ static void os_emit_telemetry(void) {
     uint32_t ms = HAL_GetTick();
     float tSec = (float)ms * 0.001f;
     float sig = 1.65f + g_teleAmpV * sinf(6.2831853f * g_teleFreqHz * tSec);
-    int mv = (int)(sig * 1000.0f);
+    int mv = (int)(sig >= 0.0f ? (sig * 1000.0f + 0.5f) : (sig * 1000.0f - 0.5f));
+    int whole = mv / 1000;
+    int frac = abs(mv % 1000);
     int n = snprintf(
         tx, sizeof(tx),
-        "{\\"t_us\\":%lu,\\"Signal_V\\":%d.%03d,\\"SysTick_ms\\":%lu}\\r\\n",
-        (unsigned long)(ms * 1000UL), mv / 1000, abs(mv % 1000), (unsigned long)ms
+        "{\\"t_us\\":%lu,\\"Signal_V\\":%s%d.%03d,\\"SysTick_ms\\":%lu}\\r\\n",
+        (unsigned long)(ms * 1000UL), (mv < 0 && whole == 0) ? "-" : "", whole, frac, (unsigned long)ms
     );
     if (n > 0) os_uart_write_str(tx, ((size_t)n < sizeof(tx)) ? (size_t)n : (sizeof(tx) - 1U));
 }
@@ -940,7 +970,7 @@ static void os_emit_shield(void) {
     if (g_vsLcdPage) {
         snprintf(row0, sizeof(row0), "H:%3d%% D:%3dcm  ", (int)(g_vsHumPct + 0.5f), (int)(g_vsDistCm + 0.5f));
     } else {
-        snprintf(row0, sizeof(row0), "T:%sC STM32    ", tStr);
+        snprintf(row0, sizeof(row0), "T:%.5sC STM32  ", tStr);
     }
     snprintf(row1, sizeof(row1), "P0:%3d%% SRV:%03u ", (int)(g_vsP0Pct + 0.5f), (unsigned)g_vsServoDeg);
     int n = snprintf(
@@ -1087,11 +1117,18 @@ import time
 try:
     import network
     _WLAN = network.WLAN(network.STA_IF)
-    _WLAN.active(True)
-    HAS_WIFI = True
+    HAS_WIFI = _WLAN is not None
 except Exception:
     _WLAN = None
     HAS_WIFI = False
+_WIFI_READY = False
+
+def ensure_wifi_ready():
+    global _WIFI_READY
+    if _WIFI_READY or not HAS_WIFI or _WLAN is None:
+        return
+    _WLAN.active(True)
+    _WIFI_READY = True
 
 CAPS = ["telemetry", "shield", "framebuffer"]
 if HAS_WIFI:
@@ -1102,6 +1139,7 @@ current_mode = "telemetry"
 tele_freq_hz = 5.0
 tele_amp_v = 1.35
 rf_auto = True
+rf_interval_ms = 2000
 rf_mode = "wifi" if HAS_WIFI else "ble"
 vs_state = {"temp": 24.8, "hum": 52.0, "lux": 320.0, "dist": 42.0, "p0": 50.0, "p1": 65.0, "servo": 90, "led_mask": 3, "page": 0, "btn": [0] * 8}
 vs_dirty = True
@@ -1115,14 +1153,15 @@ def emit_announcement():
 
 def emit_rf_status():
     sys.stdout.write(json.dumps({
-        "rf": "status",
+        "rf": "rf_status",
         "mode": rf_mode,
+        "scanning": False,
         "auto": rf_auto,
-        "interval_ms": 4000,
-        "wifi_scanning": False,
-        "ble_scanning": False,
-        "wifi_capable": HAS_WIFI,
-        "ble_capable": False,
+        "interval_ms": rf_interval_ms,
+        "dropped": 0,
+        "wifi_saved": False,
+        "ssid": "",
+        "t_ms": time.ticks_ms(),
     }) + "\\n")
 
 def send_pixel_512(x, y, r, g, b, core_id=0):
@@ -1160,6 +1199,7 @@ def emit_shield():
 def scan_wifi_once():
     if not HAS_WIFI or _WLAN is None:
         return
+    ensure_wifi_ready()
     seq = int(time.ticks_ms() // 1000)
     sys.stdout.write(json.dumps({"rf": "wifi_scan_start", "scan": seq, "t_ms": time.ticks_ms()}) + "\\n")
     try:
@@ -1203,17 +1243,21 @@ while True:
                         vs_dirty = True
                     if current_mode in ("wireless", "all") and HAS_WIFI:
                         emit_rf_status()
-                        last_rf = 0
+                        scan_wifi_once()
+                        last_rf = time.ticks_ms()
                     emit_announcement()
                 elif cname == "rf_scan_wifi":
                     scan_wifi_once()
                 elif cname == "rf_auto":
                     rf_auto = bool(cmd.get("enabled", True))
+                    if "interval_ms" in cmd:
+                        try:
+                            rf_interval_ms = max(1000, min(60000, int(cmd["interval_ms"])))
+                        except Exception:
+                            pass
                     emit_rf_status()
                 elif cname == "rf_mode":
-                    rm = str(cmd.get("mode", rf_mode))
-                    if rm in ("wifi", "ble", "coex"):
-                        rf_mode = rm
+                    rf_mode = "wifi" if HAS_WIFI else "ble"
                     emit_rf_status()
                 elif "vs_in" in cmd:
                     vin = cmd["vs_in"]
@@ -1269,9 +1313,9 @@ while True:
     if current_mode in ("shield", "all") and (vs_dirty or time.ticks_diff(now, last_shield) >= (250 if current_mode == "all" else 100)):
         last_shield = now
         emit_shield()
-    if current_mode in ("wireless", "all") and HAS_WIFI and rf_auto and rf_mode != "ble" and time.ticks_diff(now, last_rf) >= 4000:
-        last_rf = now
+    if current_mode in ("wireless", "all") and HAS_WIFI and rf_auto and rf_mode != "ble" and time.ticks_diff(now, last_rf) >= rf_interval_ms:
         scan_wifi_once()
+        last_rf = time.ticks_ms()
     if current_mode == "framebuffer" and time.ticks_diff(now, last_fb) >= 20:
         last_fb = now
         for _ in range(12):

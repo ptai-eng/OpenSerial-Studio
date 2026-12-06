@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -28,14 +28,22 @@ import {
   formatPearsonBadge,
   sanitizeRfBenchHost,
 } from '../../lib/rfBench';
+import { buildRfModeCommand } from '../../lib/rf';
 import type { CodegenPlatform } from '../../lib/codegen';
+import {
+  getWirelessUiCapabilities,
+  shouldAutoWakeBleAdvertising,
+} from '../../lib/studioSync';
 import { useRfBenchStore } from '../../store/rfBenchStore';
+import { useRfStore } from '../../store/rfStore';
+import { useStudioStore } from '../../store/useStudioStore';
 import { useWebBluetooth } from '../../hooks/useWebBluetooth';
 import { RfBenchCanvas } from './RfBenchCanvas';
 import { cn } from '../../lib/utils';
 
 interface RfBenchPanelProps {
   isConnected: boolean;
+  radioBrownoutTripped?: boolean;
   onSend: (data: string) => void;
   onOpenCodeGen: (platform?: CodegenPlatform) => void;
 }
@@ -65,12 +73,17 @@ function formatBytes(bytes: number): string {
 
 export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
   isConnected,
+  radioBrownoutTripped = false,
   onSend,
   onOpenCodeGen,
 }) => {
   const wifi = useRfBenchStore((s) => s.wifi);
   const ble = useRfBenchStore((s) => s.ble);
   const bridgeInfo = useRfBenchStore((s) => s.bridgeInfo);
+  const studioDevice = useStudioStore((s) => s.studioDevice);
+  const studioModeOverride = useStudioStore((s) => s.studioModeOverride);
+  const lastRfEventAtMs = useRfStore((s) => s.lastEventAtMs);
+  const uiCaps = useMemo(() => getWirelessUiCapabilities(studioDevice), [studioDevice]);
   const clearWifiRun = useRfBenchStore((s) => s.clearWifiRun);
   const clearWifiAll = useRfBenchStore((s) => s.clearWifiAll);
   const clearBleBench = useRfBenchStore((s) => s.clearBleBench);
@@ -80,6 +93,48 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
   const [subTab, setSubTab] = useState<BenchSubTab>('wifi');
   const [wifiChartMode, setWifiChartMode] = useState<WifiChartMode>('timeseries');
   const [showFirewallHint, setShowFirewallHint] = useState(false);
+  const lastBleWakeKeyRef = useRef<string | null>(null);
+
+  const canAutoWakeBle = shouldAutoWakeBleAdvertising({
+    isConnected,
+    hasBle: uiCaps.hasBle,
+    hasConfirmedRfFirmware: Boolean(studioDevice) || (lastRfEventAtMs !== null && lastRfEventAtMs > 0),
+    bleConnectionState: ble.connectionState,
+    radioBrownoutTripped,
+    studioDevice,
+    studioModeOverride,
+  });
+
+  // Automatically wake BLE GATT advertising over USB when opening the BLE GATT workbench
+  useEffect(() => {
+    if (subTab !== 'ble' || !canAutoWakeBle) {
+      if (subTab !== 'ble') {
+        lastBleWakeKeyRef.current = null;
+      }
+      return;
+    }
+    const wakeKey = `${studioDevice?.board ?? 'rf'}:${studioDevice?.mode ?? 'unknown'}`;
+    if (lastBleWakeKeyRef.current === wakeKey) return;
+    lastBleWakeKeyRef.current = wakeKey;
+    onSend(`${JSON.stringify(buildRfModeCommand('ble'))}\n`);
+  }, [subTab, canAutoWakeBle, studioDevice?.board, studioDevice?.mode, onSend]);
+
+  const handleConnectBle = () => {
+    // Synchronously wake BLE GATT advertising over USB before Web Bluetooth picker
+    // (no await before requestDevice so Chromium user-activation gesture is preserved)
+    if (canAutoWakeBle) {
+      onSend(`${JSON.stringify(buildRfModeCommand('ble'))}\n`);
+    }
+    void webBt.connect();
+  };
+
+  useEffect(() => {
+    if (!uiCaps.hasWifi && uiCaps.hasBle && subTab === 'wifi') {
+      setSubTab('ble');
+    } else if (uiCaps.hasWifi && !uiCaps.hasBle && subTab === 'ble') {
+      setSubTab('wifi');
+    }
+  }, [uiCaps.hasWifi, uiCaps.hasBle, subTab]);
 
   // Wi-Fi iperf-mini form state
   const [wifiProto, setWifiProto] = useState<RfBenchProto>('tcp_tx');
@@ -244,9 +299,10 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
         <div className="flex items-center rounded-xl bg-zinc-900 border border-white/10 p-1">
           <button
             type="button"
+            disabled={!uiCaps.hasWifi}
             onClick={() => setSubTab('wifi')}
             className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors',
+              'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
               subTab === 'wifi'
                 ? 'bg-zinc-800 text-cyan-300 border border-white/10'
                 : 'text-zinc-400 hover:text-zinc-200 border border-transparent',
@@ -257,9 +313,10 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
           </button>
           <button
             type="button"
+            disabled={!uiCaps.hasBle}
             onClick={() => setSubTab('ble')}
             className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors',
+              'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
               subTab === 'ble'
                 ? 'bg-zinc-800 text-cyan-300 border border-white/10'
                 : 'text-zinc-400 hover:text-zinc-200 border border-transparent',
@@ -275,10 +332,10 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
 
         <button
           type="button"
-          onClick={() => onOpenCodeGen('esp32_rf')}
+          onClick={() => onOpenCodeGen(uiCaps.recommendedFirmwarePlatform)}
           className="text-xs text-cyan-300 hover:text-cyan-200 underline underline-offset-4"
         >
-          Get Unified ESP32-S3 RF Lab Firmware
+          Get {uiCaps.firmwareButtonLabel}
         </button>
       </div>
 
@@ -498,7 +555,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={wifiRunning}
+                  disabled={wifiRunning || !uiCaps.hasBle}
                   onClick={() => setWifiCoex((v) => !v)}
                   className={cn(
                     'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-50',
@@ -544,7 +601,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                 ) : (
                   <button
                     type="button"
-                    disabled={!isConnected || !validWifiHost}
+                    disabled={!isConnected || !validWifiHost || !uiCaps.hasWifi}
                     onClick={handleStartWifiBench}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   >
@@ -753,7 +810,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   <button
                     type="button"
                     disabled={!webBt.isSupported || ble.connectionState === 'connecting'}
-                    onClick={() => void webBt.connect()}
+                    onClick={handleConnectBle}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   >
                     <Bluetooth className="w-3.5 h-3.5" />
@@ -905,7 +962,9 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/5">
               <span className="text-[11px] text-zinc-500">
-                Zero USB cable required — connects directly to ESP32-S3 Nordic UART Service (NUS)
+                {canAutoWakeBle
+                  ? 'USB link active — BLE GATT advertising auto-enabled on board (OpenSerial-ESP32-S3 NUS)'
+                  : 'Zero USB cable required — connects directly to ESP32-S3 Nordic UART Service (NUS)'}
               </span>
 
               <div className="flex items-center gap-1.5">

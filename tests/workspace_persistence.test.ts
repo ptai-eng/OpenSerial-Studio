@@ -4,6 +4,7 @@ import {
   serializeWorkspaceProfile,
   parseWorkspaceProfile,
   VALID_BUFFER_SIZES,
+  VALID_CONTROL_LINES_MODES,
   DEFAULT_BUFFER_SIZE,
 } from '../src/lib/workspace.ts';
 import { toHexString } from '../src/lib/parser.ts';
@@ -153,5 +154,42 @@ describe('OpenSerial Studio — Workspace Persistence & Profile Serialization', 
     assert.equal(hex, '01 03 00 00 00 02 C4 0B FF 80');
     // Ensure no replacement characters (EF BF BD) exist
     assert.ok(!hex.includes('EF BF BD'));
+  });
+
+  it('round-trips controlLinesMode and falls back to auto for legacy or invalid values', () => {
+    for (const mode of VALID_CONTROL_LINES_MODES) {
+      const raw = serializeWorkspaceProfile({
+        baudRate: 115200,
+        controlLinesMode: mode,
+        controls: [],
+        widgetPrefs: {},
+      });
+      const parsed = parseWorkspaceProfile(raw);
+      assert.ok(parsed);
+      assert.equal(parsed.controlLinesMode, mode);
+    }
+
+    const legacy = parseWorkspaceProfile(
+      JSON.stringify({
+        version: '3.2',
+        baudRate: 115200,
+        controls: [],
+        widgetPrefs: {},
+      }),
+    );
+    assert.ok(legacy);
+    assert.equal(legacy.controlLinesMode, 'auto');
+
+    const invalid = parseWorkspaceProfile(
+      JSON.stringify({
+        version: '3.3',
+        baudRate: 115200,
+        controlLinesMode: 'force-chaos',
+        controls: [],
+        widgetPrefs: {},
+      }),
+    );
+    assert.ok(invalid);
+    assert.equal(invalid.controlLinesMode, 'auto');
   });
 });

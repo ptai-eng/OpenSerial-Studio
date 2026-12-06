@@ -2,7 +2,6 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import {
   MAX_PARSE_LINE_LEN,
   parseHexInput,
-  shouldFlushUnframedBuffer,
   splitSerialFrames,
   toHexString,
 } from '../lib/parser';
@@ -14,13 +13,25 @@ import {
   isValidBridgeWsUrl,
   resolveEffectiveBridgeWsUrl,
 } from '../lib/bridgeUrl';
-import { isDeviceLostError, isExpectedReaderReleaseError } from '../lib/serialErrors';
+import {
+  isDeviceLostError,
+  isExpectedReaderReleaseError,
+  isRecoverableSerialReadError,
+} from '../lib/serialErrors';
+import { runUsbSerialReadLoop } from '../lib/usbReadLoop';
 import {
   resolveFlashAcquirePlan,
   resolveFlashReleasePlan,
   type FlashPortReleaseOptions,
   type FlashPortReleaseResult,
 } from '../lib/espFlasher';
+import {
+  parseControlLinesMode,
+  pulseHardwareResetSignals,
+  releaseBootControlSignals,
+  resolveEffectiveControlLinesBehavior,
+  type SerialControlLinesMode,
+} from '../lib/serialSignals';
 
 export type { FlashPortReleaseOptions, FlashPortReleaseResult };
 
@@ -54,6 +65,7 @@ export interface SerialConnectionOptions {
   dataBits?: 7 | 8;
   stopBits?: 1 | 2;
   parity?: 'none' | 'even' | 'odd';
+  controlLinesMode?: SerialControlLinesMode;
   wsUrl?: string;
   wsToken?: string;
 }
@@ -70,9 +82,12 @@ export function useWebSerial() {
   const [sessionId, setSessionId] = useState<number>(0);
   const [isAutoScanning, setIsAutoScanning] = useState<boolean>(false);
   const [autoScanProgress, setAutoScanProgress] = useState<AutoScanProgress | null>(null);
+  const [rxFramingErrorCount, setRxFramingErrorCount] = useState<number>(0);
 
   // Stable mirrors of state for async callbacks without re-creating readLoop
   const transportModeRef = useRef<TransportMode>('usb');
+  const controlLinesModeRef = useRef<SerialControlLinesMode>('auto');
+  const isSafeResettingRef = useRef<boolean>(false);
   const statusRef = useRef<ConnectionStatus>('disconnected');
   const bridgeStatusRef = useRef<any | null>(null);
   const isAutoScanningRef = useRef<boolean>(false);
@@ -90,6 +105,10 @@ export function useWebSerial() {
     setTransportModeState(mode);
   }, []);
 
+  const setControlLinesMode = useCallback((mode: SerialControlLinesMode) => {
+    controlLinesModeRef.current = parseControlLinesMode(mode);
+  }, []);
+
   // USB Web Serial references
   const portRef = useRef<any | null>(null);
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
@@ -100,6 +119,7 @@ export function useWebSerial() {
   const usbReenumeratedDuringFlashRef = useRef<boolean>(false);
   const flashPortRef = useRef<any | null>(null);
   const readLoopPromiseRef = useRef<Promise<void> | null>(null);
+  const pendingReplayBytesRef = useRef<Uint8Array | null>(null);
   const encoderRef = useRef<TextEncoder>(new TextEncoder());
 
   // Bridge WebSocket & unified data callbacks
@@ -321,6 +341,9 @@ export function useWebSerial() {
           stopBits: options?.stopBits ?? 1,
           parity: options?.parity ?? 'none',
         });
+        await releaseBootControlSignals(port, true, {
+          mode: options?.controlLinesMode ?? controlLinesModeRef.current,
+        });
 
         const rawInfo = typeof port.getInfo === 'function' ? port.getInfo() : null;
         setUsbPortInfo(
@@ -403,8 +426,19 @@ export function useWebSerial() {
     }
   }, []);
 
+  const consumePendingReplayBytes = useCallback((): number => {
+    const pending = pendingReplayBytesRef.current;
+    if (!pending || pending.length === 0) {
+      return 0;
+    }
+    pendingReplayBytesRef.current = null;
+    replayCapturedBytes(pending);
+    return pending.length;
+  }, [replayCapturedBytes]);
+
   const disconnect = useCallback(async () => {
     scanTokenRef.current += 1;
+    pendingReplayBytesRef.current = null;
     if (isAutoScanningRef.current) {
       cancelAutoDetectBaud();
       isAutoScanningRef.current = false;
@@ -420,6 +454,7 @@ export function useWebSerial() {
       isFlashingRef.current = false;
       statusRef.current = 'disconnected';
       setStatus('disconnected');
+      setRxFramingErrorCount(0);
       setError(null);
       return;
     }
@@ -431,6 +466,7 @@ export function useWebSerial() {
       setUsbPortInfo(null);
       statusRef.current = 'disconnected';
       setStatus('disconnected');
+      setRxFramingErrorCount(0);
       setError(null);
     } catch (err: any) {
       console.error('Serial Disconnect Error:', err);
@@ -444,6 +480,7 @@ export function useWebSerial() {
     }
 
     scanTokenRef.current += 1;
+    pendingReplayBytesRef.current = null;
     if (isAutoScanningRef.current) {
       cancelAutoDetectBaud();
       isAutoScanningRef.current = false;
@@ -591,11 +628,9 @@ export function useWebSerial() {
           }
         }
 
-        if (typeof targetPort.setSignals === 'function') {
-          await targetPort.setSignals({ requestToSend: false }).catch(() => {});
-          await new Promise((r) => setTimeout(r, 15));
-          await targetPort.setSignals({ dataTerminalReady: false }).catch(() => {});
-        }
+        await releaseBootControlSignals(targetPort, true, {
+          mode: controlLinesModeRef.current,
+        });
 
         const rawInfo = typeof targetPort.getInfo === 'function' ? targetPort.getInfo() : null;
         setUsbPortInfo(
@@ -660,25 +695,23 @@ export function useWebSerial() {
           stopBits: options?.stopBits ?? 1,
           parity: options?.parity ?? 'none',
         });
-        if (typeof existingPort.setSignals === 'function') {
-          // Release RTS BEFORE DTR so ESP32/ESP32-S3 auto-reset transistors never see
-          // (DTR=false, RTS=true) which pulses EN LOW, nor latch IO0 LOW into ROM Download Mode.
-          await existingPort.setSignals({ requestToSend: false }).catch(() => {});
-          await new Promise((r) => setTimeout(r, 15));
-          await existingPort.setSignals({ dataTerminalReady: false }).catch(() => {});
-        }
+        await releaseBootControlSignals(existingPort, true, {
+          mode: options?.controlLinesMode ?? controlLinesModeRef.current,
+        });
       };
 
       const recoverFromDownloadMode = async () => {
-        if (typeof existingPort.setSignals !== 'function') return;
-        // Clean normal-boot reset pulse: DTR=false (IO0=HIGH), RTS=true (EN=LOW) for 60ms, then RTS=false
-        await existingPort.setSignals({ dataTerminalReady: false, requestToSend: true }).catch(() => {});
-        await new Promise((r) => setTimeout(r, 60));
-        await existingPort.setSignals({ dataTerminalReady: false, requestToSend: false }).catch(() => {});
+        await pulseHardwareResetSignals(existingPort);
       };
 
       let weakBootMatch: { baud: number; bytes: Uint8Array } | null = null;
       let didRecoverDownloadMode = false;
+      const controlBehavior = resolveEffectiveControlLinesBehavior(
+        options?.controlLinesMode ?? controlLinesModeRef.current,
+        typeof existingPort.getInfo === 'function' ? existingPort.getInfo() : null,
+      );
+      pendingReplayBytesRef.current = null;
+      setRxFramingErrorCount(0);
 
       try {
         await stopUsbReaderAndClose(existingPort);
@@ -709,29 +742,31 @@ export function useWebSerial() {
             continue;
           }
 
-          if (!opened || !existingPort.readable) {
+          if (!opened) {
             await existingPort.close().catch(() => {});
             await new Promise((r) => setTimeout(r, 100));
             continue;
           }
 
-          const maxSilentWaitMs = i < 3 ? 6200 : 2600;
-          const probeReader: ReadableStreamDefaultReader<Uint8Array> =
-            existingPort.readable.getReader();
+          const maxSilentWaitMs = i === 0 ? 3000 : i <= 2 ? 2200 : 1400;
           const startMs = Date.now();
           const evaluator = new BaudProbeEvaluator(startMs, maxSilentWaitMs);
           let matched = false;
           let replayBytes: Uint8Array | undefined;
           let sawDownloadMode = false;
+          let rejected = false;
           let didCancelProbe = false;
+          let activeProbeReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
           let cancelPromise: Promise<void> | null = null;
           let timerId: ReturnType<typeof setTimeout> | null = null;
           let armedDeadlineMs = evaluator.getDeadlineMs();
+          let streamRotations = 0;
 
           const triggerCancel = () => {
             didCancelProbe = true;
-            if (!cancelPromise) {
-              cancelPromise = probeReader.cancel().catch(() => {});
+            if (!cancelPromise && activeProbeReader) {
+              const targetReader = activeProbeReader;
+              cancelPromise = targetReader.cancel().catch(() => {});
             }
           };
 
@@ -746,47 +781,127 @@ export function useWebSerial() {
           armTimerForDeadline(armedDeadlineMs);
 
           try {
-            while (!autoScanAbortRef.current.cancelled && scanTokenRef.current === myScanToken) {
-              const { value, done } = await probeReader.read();
-              if (done) break;
-              if (!value || value.length === 0) continue;
+            while (
+              !didCancelProbe &&
+              !autoScanAbortRef.current.cancelled &&
+              scanTokenRef.current === myScanToken &&
+              Date.now() < armedDeadlineMs
+            ) {
+              let readableWait = 0;
+              while (
+                !existingPort.readable &&
+                readableWait < 10 &&
+                !didCancelProbe &&
+                !autoScanAbortRef.current.cancelled &&
+                scanTokenRef.current === myScanToken &&
+                Date.now() < armedDeadlineMs
+              ) {
+                await new Promise((r) => setTimeout(r, 40));
+                readableWait += 1;
+              }
+              if (!existingPort.readable || existingPort.readable.locked) {
+                break;
+              }
 
-              const now = Date.now();
-              const step = evaluator.push(value, now);
+              const probeReader: ReadableStreamDefaultReader<Uint8Array> =
+                existingPort.readable.getReader();
+              activeProbeReader = probeReader;
+              cancelPromise = null;
+              let gotStreamEof = false;
 
-              if (step.decision === 'locked') {
-                matched = true;
-                replayBytes = step.replayBytes;
+              try {
+                while (
+                  !didCancelProbe &&
+                  !autoScanAbortRef.current.cancelled &&
+                  scanTokenRef.current === myScanToken
+                ) {
+                  const { value, done } = await probeReader.read();
+                  if (done) {
+                    gotStreamEof = true;
+                    break;
+                  }
+                  if (!value || value.length === 0) continue;
+
+                  const now = Date.now();
+                  const step = evaluator.push(value, now);
+
+                  if (step.decision === 'locked') {
+                    matched = true;
+                    replayBytes = step.replayBytes;
+                    break;
+                  }
+                  if (step.decision === 'download_mode') {
+                    sawDownloadMode = true;
+                    break;
+                  }
+                  if (step.decision === 'rejected') {
+                    rejected = true;
+                    break;
+                  }
+                  if (step.nextDeadlineMs < armedDeadlineMs) {
+                    armTimerForDeadline(step.nextDeadlineMs);
+                  }
+                }
+              } catch (probeErr: any) {
+                if (isDeviceLostError(probeErr)) {
+                  throw probeErr;
+                }
+                if (
+                  isExpectedReaderReleaseError(
+                    probeErr,
+                    !didCancelProbe &&
+                      !autoScanAbortRef.current.cancelled &&
+                      scanTokenRef.current === myScanToken,
+                  )
+                ) {
+                  break;
+                }
+                if (isRecoverableSerialReadError(probeErr)) {
+                  const errStep = evaluator.noteRecoverableError(Date.now());
+                  if (errStep.decision === 'rejected') {
+                    rejected = true;
+                    break;
+                  }
+                  if (errStep.nextDeadlineMs < armedDeadlineMs) {
+                    armTimerForDeadline(errStep.nextDeadlineMs);
+                  }
+                  continue;
+                }
+                break;
+              } finally {
+                if (activeProbeReader === probeReader) {
+                  activeProbeReader = null;
+                }
+                if (cancelPromise) {
+                  await cancelPromise;
+                  cancelPromise = null;
+                }
+                try {
+                  probeReader.releaseLock();
+                } catch {
+                  // Lock already released
+                }
+              }
+
+              if (matched || sawDownloadMode || rejected) {
                 break;
               }
-              if (step.decision === 'download_mode') {
-                sawDownloadMode = true;
-                break;
+              if (gotStreamEof) {
+                streamRotations += 1;
+                if (streamRotations > 3) {
+                  break;
+                }
+                await new Promise((r) => setTimeout(r, 40));
               }
-              if (step.decision === 'rejected') {
-                break;
-              }
-              if (step.nextDeadlineMs < armedDeadlineMs) {
-                armTimerForDeadline(step.nextDeadlineMs);
-              }
-            }
-          } catch (probeErr: any) {
-            if (isDeviceLostError(probeErr)) {
-              throw probeErr;
             }
           } finally {
             if (timerId !== null) clearTimeout(timerId);
             autoScanAbortRef.current.cancelReader = null;
-            if (!matched) {
+            if (!matched && activeProbeReader) {
               triggerCancel();
             }
             if (cancelPromise) {
               await cancelPromise;
-            }
-            try {
-              probeReader.releaseLock();
-            } catch {
-              // Lock already released
             }
           }
 
@@ -795,7 +910,14 @@ export function useWebSerial() {
             return { matchedBaud: null, cancelled: true };
           }
 
-          if (sawDownloadMode && !didRecoverDownloadMode && !autoScanAbortRef.current.cancelled) {
+          const shouldTryBootReset =
+            !matched &&
+            !didRecoverDownloadMode &&
+            controlBehavior.allowAutoResetWatchdog &&
+            !autoScanAbortRef.current.cancelled &&
+            (sawDownloadMode || (i === 0 && evaluator.getTotalByteCount() === 0));
+
+          if (shouldTryBootReset) {
             didRecoverDownloadMode = true;
             await recoverFromDownloadMode();
             await existingPort.close().catch(() => {});
@@ -805,7 +927,7 @@ export function useWebSerial() {
             continue;
           }
 
-          if (!matched && !sawDownloadMode && !autoScanAbortRef.current.cancelled) {
+          if (!matched && !sawDownloadMode && !rejected && !autoScanAbortRef.current.cancelled) {
             const timeoutOutcome = evaluator.onTimeout();
             if (timeoutOutcome.decision === 'locked') {
               matched = true;
@@ -825,16 +947,16 @@ export function useWebSerial() {
               await reopenAtBaud(candidateBaud);
             }
 
+            pendingReplayBytesRef.current =
+              replayBytes && replayBytes.length > 0 ? replayBytes : null;
             portRef.current = existingPort;
             isAutoScanningRef.current = false;
             setIsAutoScanning(false);
             setAutoScanProgress(null);
             keepReadingRef.current = true;
+            setRxFramingErrorCount(0);
             setStatus('connected');
             setSessionId((n) => n + 1);
-            if (replayBytes && replayBytes.length > 0) {
-              replayCapturedBytes(replayBytes);
-            }
             return { matchedBaud: candidateBaud, cancelled: false };
           }
 
@@ -854,17 +976,18 @@ export function useWebSerial() {
 
         if (!wasCancelled && weakBootMatch) {
           await reopenAtBaud(weakBootMatch.baud);
+          pendingReplayBytesRef.current =
+            weakBootMatch.bytes.length > 0 ? weakBootMatch.bytes : null;
           keepReadingRef.current = true;
+          setRxFramingErrorCount(0);
           setStatus('connected');
           setSessionId((n) => n + 1);
-          if (weakBootMatch.bytes.length > 0) {
-            replayCapturedBytes(weakBootMatch.bytes);
-          }
           return { matchedBaud: weakBootMatch.baud, cancelled: false };
         }
 
         await reopenAtBaud(fallbackBaud);
         keepReadingRef.current = true;
+        setRxFramingErrorCount(0);
         setStatus('connected');
         setSessionId((n) => n + 1);
         return { matchedBaud: null, cancelled: wasCancelled };
@@ -902,7 +1025,7 @@ export function useWebSerial() {
         return { matchedBaud: null, cancelled: false, error: msg };
       }
     },
-    [replayCapturedBytes, stopUsbReaderAndClose]
+    [stopUsbReaderAndClose]
   );
 
   const reconnectWithBaud = useCallback(
@@ -940,6 +1063,9 @@ export function useWebSerial() {
           stopBits: options?.stopBits ?? 1,
           parity: options?.parity ?? 'none',
         });
+        await releaseBootControlSignals(existingPort, true, {
+          mode: options?.controlLinesMode ?? controlLinesModeRef.current,
+        });
         portRef.current = existingPort;
         keepReadingRef.current = true;
         setStatus('connected');
@@ -954,6 +1080,36 @@ export function useWebSerial() {
     },
     [cancelAutoDetectBaud, connectUsb, stopUsbReaderAndClose]
   );
+
+  const safeResetBoard = useCallback(async (overrideMode?: SerialControlLinesMode): Promise<boolean> => {
+    if (
+      transportModeRef.current !== 'usb' ||
+      statusRef.current !== 'connected' ||
+      isFlashingRef.current ||
+      isAutoScanningRef.current ||
+      isSafeResettingRef.current
+    ) {
+      return false;
+    }
+    const activePort = portRef.current;
+    if (!activePort || typeof activePort.setSignals !== 'function') {
+      return false;
+    }
+
+    const effectiveMode = parseControlLinesMode(overrideMode ?? controlLinesModeRef.current);
+    const rawInfo = typeof activePort.getInfo === 'function' ? activePort.getInfo() : null;
+    const behavior = resolveEffectiveControlLinesBehavior(effectiveMode, rawInfo);
+
+    isSafeResettingRef.current = true;
+    try {
+      await pulseHardwareResetSignals(activePort, {
+        restoreDtrTrueAfterReset: behavior.isNativeUsbCdc || effectiveMode === 'native-cdc',
+      });
+      return true;
+    } finally {
+      isSafeResettingRef.current = false;
+    }
+  }, []);
 
   useEffect(() => {
     const handlePhysicalDisconnect = (e: any) => {
@@ -1032,7 +1188,9 @@ export function useWebSerial() {
   const selectBridgePort = useCallback((port: string, baudRate = 115200) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'connect', port, baudRate }));
-      setSessionId((n) => n + 1);
+      if (port === bridgeStatusRef.current?.activePort) {
+        setSessionId((n) => n + 1);
+      }
     }
   }, []);
 
@@ -1092,129 +1250,44 @@ export function useWebSerial() {
       }
 
       isReadingRef.current = true;
+      setRxFramingErrorCount(0);
       let deviceLost = false;
+      let fatalErrorMessage: string | null = null;
 
       const loopPromise = (async () => {
-        let idleFlushTimer: ReturnType<typeof setTimeout> | null = null;
         try {
-          const reader: ReadableStreamDefaultReader<Uint8Array> = activePort.readable.getReader();
-          readerRef.current = reader;
-
-          const decoder = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true });
-          const usbDemuxer = new StatefulBinaryDemuxer();
-          let buffer = '';
-          let pendingRawChunks: Uint8Array[] = [];
-          let pendingRawLen = 0;
-
-          const clearIdleTimer = () => {
-            if (idleFlushTimer !== null) {
-              clearTimeout(idleFlushTimer);
-              idleFlushTimer = null;
-            }
-          };
-
-          const takePendingRaw = (): Uint8Array | undefined => {
-            if (pendingRawChunks.length === 0) return undefined;
-            if (pendingRawChunks.length === 1) {
-              const single = pendingRawChunks[0];
-              pendingRawChunks = [];
-              pendingRawLen = 0;
-              return single;
-            }
-            const merged = new Uint8Array(pendingRawLen);
-            let offset = 0;
-            for (const c of pendingRawChunks) {
-              merged.set(c, offset);
-              offset += c.length;
-            }
-            pendingRawChunks = [];
-            pendingRawLen = 0;
-            return merged;
-          };
-
-          const flushRemainderNow = () => {
-            clearIdleTimer();
-            const flushed = buffer.trim();
-            buffer = '';
-            const rawSnapshot = takePendingRaw();
-            if (!flushed || !keepReadingRef.current || portRef.current !== activePort) return;
-            const dataCb = callbacksRef.current.onData;
-            if (dataCb) {
-              dataCb(flushed, false, rawSnapshot);
-            }
-          };
-
-          const scheduleIdleFlush = () => {
-            clearIdleTimer();
-            if (!buffer.trim()) return;
-            idleFlushTimer = setTimeout(flushRemainderNow, 350);
-          };
-
-          while (keepReadingRef.current && portRef.current === activePort) {
-            const { value, done } = await reader.read();
-
-            if (done) break;
-            if (value && value.length > 0) {
-              // 1. Emit raw byte chunk before any UTF-8 decoding to preserve binary protocols
-              const rawCb = callbacksRef.current.onRawData;
-              if (rawCb) {
-                try {
-                  rawCb(value);
-                } catch (rawErr) {
-                  console.error('Error in onRawData callback:', rawErr);
-                }
-              }
-
-              // 2. Strip 8-byte binary pixel packets so 0x0A coordinates do not cause fake line splits
-              const { cleanTextBytes } = usbDemuxer.push(value);
-              if (cleanTextBytes.length > 0) {
-                clearIdleTimer();
-                if (pendingRawLen < 4096) {
-                  pendingRawChunks.push(cleanTextBytes);
-                  pendingRawLen += cleanTextBytes.length;
-                }
-
-                buffer += decoder.decode(cleanTextBytes, { stream: true });
-                const { frames, remainder } = splitSerialFrames(buffer);
-                buffer = remainder;
-
-                if (frames.length > 0) {
-                  const frameRaw = remainder.length === 0 ? takePendingRaw() : value;
-                  const dataCb = callbacksRef.current.onData;
-                  if (dataCb) {
-                    for (const frame of frames) {
-                      dataCb(frame, false, frameRaw);
-                    }
-                  }
-                }
-
-                if (buffer.length > 0) {
-                  if (shouldFlushUnframedBuffer(buffer)) {
-                    flushRemainderNow();
-                  } else {
-                    scheduleIdleFlush();
-                  }
-                }
-              }
-            }
-          }
-        } catch (err: any) {
-          if (isExpectedReaderReleaseError(err, keepReadingRef.current)) {
-            return;
-          }
-          if (isDeviceLostError(err)) {
-            console.warn('Device unexpectedly disconnected');
-            deviceLost = true;
-            keepReadingRef.current = false;
-          } else {
-            console.error('Serial Read Error:', err);
-            setError(String(err?.message || 'Error reading data'));
-          }
+          await runUsbSerialReadLoop({
+            port: activePort,
+            shouldContinue: () => keepReadingRef.current && portRef.current === activePort,
+            stopReading: () => {
+              keepReadingRef.current = false;
+            },
+            onReaderChanged: (reader) => {
+              readerRef.current = reader;
+            },
+            onRawData: (chunk) => {
+              callbacksRef.current.onRawData?.(chunk);
+            },
+            onData: (frame, isMcpTx, rawBytes) => {
+              callbacksRef.current.onData?.(frame, isMcpTx, rawBytes);
+            },
+            onRecoverableErrorCount: (count) => {
+              setRxFramingErrorCount(count);
+            },
+            onTransientError: (msg) => {
+              setError(msg);
+            },
+            onFatalError: (msg) => {
+              console.error('Serial Read Error:', msg);
+              fatalErrorMessage = msg;
+              setError(msg);
+            },
+            onDeviceLost: () => {
+              console.warn('Device unexpectedly disconnected');
+              deviceLost = true;
+            },
+          });
         } finally {
-          if (idleFlushTimer !== null) {
-            clearTimeout(idleFlushTimer);
-            idleFlushTimer = null;
-          }
           isReadingRef.current = false;
           if (readerRef.current) {
             try {
@@ -1241,6 +1314,19 @@ export function useWebSerial() {
             statusRef.current = 'disconnected';
             setStatus('disconnected');
             setError('Device was physically unplugged');
+          } else if (
+            portRef.current === activePort &&
+            !isFlashingRef.current &&
+            !isAutoScanningRef.current &&
+            (fatalErrorMessage !== null || keepReadingRef.current)
+          ) {
+            const errMsg = fatalErrorMessage ?? 'USB serial stream closed unexpectedly';
+            await stopUsbReaderAndClose(activePort).catch(() => {});
+            portRef.current = null;
+            setUsbPortInfo(null);
+            statusRef.current = 'error';
+            setStatus('error');
+            setError(errMsg);
           }
         }
       })();
@@ -1248,18 +1334,22 @@ export function useWebSerial() {
       readLoopPromiseRef.current = loopPromise;
       await loopPromise;
     },
-    []
+    [stopUsbReaderAndClose]
   );
 
   return {
     status,
     transportMode,
     setTransportMode,
+    setControlLinesMode,
+    safeResetBoard,
     bridgeStatus,
     usbPortInfo,
     sessionId,
     isAutoScanning,
     autoScanProgress,
+    rxFramingErrorCount,
+    consumePendingReplayBytes,
     selectBridgePort,
     releaseBridgePort,
     refreshBridgePorts,

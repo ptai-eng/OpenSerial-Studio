@@ -78,8 +78,9 @@ export const USB_BAUD_MEMORY_KEY = 'openserial_studio_usb_baud_v1';
 const MAX_REMEMBERED_USB_DEVICES = 32;
 const MAX_PROBE_WINDOW_BYTES = 512;
 const ROM_BOOTLOADER_RE =
-  /\b(?:ESP-ROM:|ets\s+[A-Za-z]+\s+\d+|rst:0x[0-9a-f]+|boot:0x[0-9a-f]+|SPI_FAST_FLASH_BOOT|entry\s+0x[0-9a-f]+)\b/i;
-const ROM_DOWNLOAD_MODE_RE = /\b(?:DOWNLOAD\s*\(USB\/UART0\)|waiting for download)\b/i;
+  /\b(?:ESP-ROM:|ets\s+[A-Za-z]+\s+\d+(?!\w)|rst:0x[0-9a-f]+(?!\w)|rst\s+cause:\d+(?!\w)|boot:0x[0-9a-f]+(?!\w)|boot\s+mode:\(\d+,\d+\)|SPI_FAST_FLASH_BOOT(?!\w)|entry\s+0x[0-9a-f]+(?!\w))/i;
+const ROM_DOWNLOAD_MODE_RE =
+  /\b(?:DOWNLOAD\s*\(USB\/UART0\)|waiting for download(?!\w)|boot\s+mode:\(1,\d+\))/i;
 
 export function parseUsbHexOrNumber(value: number | string | null | undefined): number | undefined {
   if (typeof value === 'number') {
@@ -156,6 +157,15 @@ export function describeUsbDevice(info?: UsbDeviceInput | null): UsbDeviceDescri
         suggestedBaud: 115200,
       };
     case 0x0483:
+      if (productId === 0x5740) {
+        return {
+          vendorId,
+          productId,
+          chipLabel: 'STM32 USB CDC',
+          isNativeUsbCdc: true,
+          suggestedBaud: 115200,
+        };
+      }
       return {
         vendorId,
         productId,
@@ -164,6 +174,21 @@ export function describeUsbDevice(info?: UsbDeviceInput | null): UsbDeviceDescri
         suggestedBaud: 115200,
       };
     case 0x2e8a:
+      if (
+        productId === 0x0005 ||
+        productId === 0x000a ||
+        productId === 0x000f ||
+        productId === 0xf005 ||
+        productId === 0xf00a
+      ) {
+        return {
+          vendorId,
+          productId,
+          chipLabel: 'Raspberry Pi Pico USB CDC',
+          isNativeUsbCdc: true,
+          suggestedBaud: 115200,
+        };
+      }
       return {
         vendorId,
         productId,
@@ -173,10 +198,61 @@ export function describeUsbDevice(info?: UsbDeviceInput | null): UsbDeviceDescri
       };
     case 0x2341:
     case 0x2a03:
+      if (
+        productId === 0x8036 ||
+        productId === 0x8037 ||
+        productId === 0x804d ||
+        productId === 0x8053 ||
+        productId === 0x8054 ||
+        productId === 0x8057 ||
+        productId === 0x805a ||
+        productId === 0x003e
+      ) {
+        return {
+          vendorId,
+          productId,
+          chipLabel: 'Arduino Native USB',
+          isNativeUsbCdc: true,
+          suggestedBaud: 115200,
+        };
+      }
       return {
         vendorId,
         productId,
         chipLabel: 'Arduino USB Serial',
+        isNativeUsbCdc: false,
+        suggestedBaud: 115200,
+      };
+    case 0x16c0:
+      if (productId === 0x0483 || productId === 0x048a) {
+        return {
+          vendorId,
+          productId,
+          chipLabel: 'Teensy USB Serial',
+          isNativeUsbCdc: true,
+          suggestedBaud: 115200,
+        };
+      }
+      return {
+        vendorId,
+        productId,
+        chipLabel: 'USB 16C0',
+        isNativeUsbCdc: false,
+        suggestedBaud: 115200,
+      };
+    case 0x239a:
+      return {
+        vendorId,
+        productId,
+        chipLabel: 'Adafruit USB CDC',
+        isNativeUsbCdc: true,
+        suggestedBaud: 115200,
+      };
+    case 0x067b:
+      return {
+        vendorId,
+        productId,
+        chipLabel: 'Prolific PL2303',
         isNativeUsbCdc: false,
         suggestedBaud: 115200,
       };
@@ -329,6 +405,9 @@ export class BaudProbeEvaluator {
   private lastChunkMs: number | null = null;
   private sawBootBanner = false;
   private sawPostBannerBytes = false;
+  private postBannerErrorCount = 0;
+  private postBootErrorCount = 0;
+  private totalByteCount = 0;
   private readonly decoder = new TextDecoder('utf-8', { fatal: false });
 
   public constructor(startMs: number, maxSilentWaitMs: number) {
@@ -341,11 +420,46 @@ export class BaudProbeEvaluator {
     return this.deadlineMs;
   }
 
+  public getTotalByteCount(): number {
+    return this.totalByteCount;
+  }
+
+  /**
+   * Accounts for recoverable Web Serial RX errors (FramingError / ParityError / Overrun)
+   * raised during an active baud probe:
+   * - Inside the early boot grace window (< 700ms): absorbed so dual-baud ROM boot bursts
+   *   (e.g., ESP8266 74880 -> 115200 or ESP32 115200 -> 921600) do not reject the app baud.
+   * - After observing a ROM bootloader banner: proves post-boot firmware switched baud, so
+   *   rejects rapidly and blocks false `weak_boot_match` fallback.
+   * - Sustained past boot window: rejects continuous wrong-baud noise rapidly.
+   */
+  public noteRecoverableError(nowMs: number): BaudProbeStepResult {
+    if (this.sawBootBanner) {
+      this.postBannerErrorCount += 1;
+      if (this.postBannerErrorCount >= 2) {
+        return { decision: 'rejected', nextDeadlineMs: nowMs };
+      }
+      return { decision: 'continue', nextDeadlineMs: this.deadlineMs };
+    }
+
+    if (nowMs < this.bootWindowEndMs) {
+      return { decision: 'continue', nextDeadlineMs: this.deadlineMs };
+    }
+
+    this.postBootErrorCount += 1;
+    const threshold = this.totalByteCount === 0 ? 4 : 6;
+    if (this.postBootErrorCount >= threshold) {
+      return { decision: 'rejected', nextDeadlineMs: nowMs };
+    }
+    return { decision: 'continue', nextDeadlineMs: this.deadlineMs };
+  }
+
   public push(chunk: Uint8Array, nowMs: number): BaudProbeStepResult {
     if (chunk.length === 0) {
       return { decision: 'continue', nextDeadlineMs: this.deadlineMs };
     }
 
+    this.totalByteCount += chunk.length;
     appendRollingBytes(this.recentBytes, chunk);
     const recentArr = new Uint8Array(this.recentBytes);
     const recentText = this.decoder.decode(recentArr);
@@ -480,6 +594,9 @@ export class BaudProbeEvaluator {
     }
 
     if (this.sawBootBanner) {
+      if (this.postBannerErrorCount > 0) {
+        return { decision: 'rejected' };
+      }
       if (this.sawPostBannerBytes && this.postBootBytes.length >= 8) {
         const postScore = scoreBaudSample(new Uint8Array(this.postBootBytes), 8);
         if (postScore.printableRatio < 0.45) {
@@ -490,6 +607,25 @@ export class BaudProbeEvaluator {
         decision: 'weak_boot_match',
         replayBytes: new Uint8Array(this.recentBytes),
       };
+    }
+
+    // Slow 1 Hz sensors (AVR/STM32) or interactive REPL prompts (`>>> `, `OK\r\n`) emit
+    // < 24 clean bytes during a probe window without framing errors -> lock cleanly on timeout.
+    const tail =
+      this.postBootBytes.length > 0
+        ? new Uint8Array(this.postBootBytes)
+        : new Uint8Array(this.recentBytes);
+    if (tail.length >= 4 && this.postBootErrorCount === 0) {
+      const shortScore = scoreBaudSample(tail, 4);
+      const tailText = this.decoder.decode(tail);
+      if (
+        shortScore.verdict === 'binary' ||
+        (!isBootloaderBannerText(tailText) &&
+          ((tail.length >= 4 && shortScore.printableRatio === 1) ||
+            (tail.length >= 10 && shortScore.printableRatio >= BAUD_PROBE_OK_RATIO)))
+      ) {
+        return { decision: 'locked', replayBytes: tail };
+      }
     }
 
     return { decision: 'rejected' };
@@ -565,6 +701,35 @@ export function getSuggestedBaudCandidates(
   }
   if (includeCurrent) pushUnique(currentBaud);
   return candidates;
+}
+
+/**
+ * Builds the active Auto-Scan probe schedule. When the currently selected baud was
+ * already flagged garbled (e.g., due to a dual-baud ROM boot burst on ESP8266/ESP32
+ * or Optiboot), alternative candidates are probed first and `currentBaud` is kept as
+ * the trailing recovery candidate instead of being dropped altogether.
+ */
+export function resolveAutoScanCandidates(
+  currentBaud: number,
+  options?: BaudSuggestionOptions,
+  maxCandidates = 7,
+): number[] {
+  const includeCurrent = options?.includeCurrent ?? true;
+  if (includeCurrent) {
+    return getSuggestedBaudCandidates(currentBaud, { ...options, includeCurrent: true }).slice(
+      0,
+      maxCandidates,
+    );
+  }
+
+  const alt = getSuggestedBaudCandidates(currentBaud, { ...options, includeCurrent: false }).slice(
+    0,
+    Math.max(1, maxCandidates - 1),
+  );
+  if (!alt.includes(currentBaud)) {
+    alt.push(currentBaud);
+  }
+  return alt;
 }
 
 export function makeUsbDeviceKey(

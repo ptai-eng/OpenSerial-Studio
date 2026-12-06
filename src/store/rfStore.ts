@@ -24,7 +24,7 @@ export interface RfStoreState extends RfDataState {
   setChannelPlan: (plan: WifiChannelPlan) => void;
   setSelectedBssid: (bssid: string | null) => void;
   setSelectedBleMac: (mac: string | null) => void;
-  clearRf: () => void;
+  clearRf: (options?: { resetViewMode?: boolean }) => void;
 }
 
 function extractRfData(s: RfStoreState): RfDataState {
@@ -87,11 +87,11 @@ export const useRfStore = create<RfStoreState>((set) => ({
   setSelectedBssid: (selectedBssid) => set({ selectedBssid }),
   setSelectedBleMac: (selectedBleMac) => set({ selectedBleMac }),
 
-  clearRf: () =>
+  clearRf: (options) =>
     set((s) => ({
       ...createInitialRfDataState(),
-      isFrozen: s.isFrozen,
-      viewMode: s.viewMode,
+      isFrozen: false,
+      viewMode: options?.resetViewMode ? 'coex' : s.viewMode,
       channelPlan: s.channelPlan,
       selectedBssid: null,
       selectedBleMac: null,

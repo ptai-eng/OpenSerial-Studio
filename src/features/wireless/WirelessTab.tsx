@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Bluetooth,
   Code2,
   Download,
   Info,
+  Loader2,
   Pause,
   Play,
   Radio,
@@ -13,6 +15,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import {
+  DEFAULT_RF_AUTO_INTERVAL_MS,
   analyzeWifiChannels,
   buildRfAutoCommand,
   buildRfModeCommand,
@@ -24,7 +27,13 @@ import {
   type WifiApRecord,
 } from '../../lib/rf';
 import type { CodegenPlatform } from '../../lib/codegen';
+import {
+  getWirelessUiCapabilities,
+  resolvePreferredRfViewMode,
+  resolveWirelessEmptyState,
+} from '../../lib/studioSync';
 import { useRfStore, type RfViewMode } from '../../store/rfStore';
+import { useStudioStore } from '../../store/useStudioStore';
 import { WifiSpectrumCanvas } from './WifiSpectrumCanvas';
 import { RfBenchPanel } from './RfBenchPanel';
 import { cn } from '../../lib/utils';
@@ -32,6 +41,7 @@ import { cn } from '../../lib/utils';
 interface WirelessTabProps {
   isActive: boolean;
   isConnected: boolean;
+  radioBrownoutTripped?: boolean;
   onSend: (data: string) => void;
   onOpenCodeGen: (platform?: CodegenPlatform) => void;
 }
@@ -100,6 +110,7 @@ const MiniSparkline: React.FC<{ samples: readonly number[] }> = ({ samples }) =>
 export const WirelessTab: React.FC<WirelessTabProps> = ({
   isActive,
   isConnected,
+  radioBrownoutTripped = false,
   onSend,
   onOpenCodeGen,
 }) => {
@@ -118,6 +129,16 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
   const setChannelPlan = useRfStore((s) => s.setChannelPlan);
   const setSelectedBssid = useRfStore((s) => s.setSelectedBssid);
   const setSelectedBleMac = useRfStore((s) => s.setSelectedBleMac);
+  const studioDevice = useStudioStore((s) => s.studioDevice);
+  const studioModeOverride = useStudioStore((s) => s.studioModeOverride);
+  const uiCaps = useMemo(() => getWirelessUiCapabilities(studioDevice), [studioDevice]);
+
+  useEffect(() => {
+    const preferred = resolvePreferredRfViewMode(viewMode, studioDevice);
+    if (preferred !== viewMode) {
+      setViewMode(preferred);
+    }
+  }, [studioDevice, viewMode, setViewMode]);
   const clearRf = useRfStore((s) => s.clearRf);
 
   const [search, setSearch] = useState('');
@@ -204,18 +225,23 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
 
   const sendJsonCmd = (payload: Record<string, unknown>) => {
     if (!isConnected) return;
-    onSend(JSON.stringify(payload));
+    onSend(`${JSON.stringify(payload)}\n`);
   };
 
   const handleViewMode = (mode: RfViewMode) => {
     setViewMode(mode);
     if (mode !== 'bench') {
       sendJsonCmd(buildRfModeCommand(mode));
+      if (mode === 'wifi' && wifiAps.length === 0 && uiCaps.hasWifi) {
+        sendJsonCmd(buildRfScanWifiCommand());
+      } else if (mode === 'ble' && bleDevices.length === 0 && uiCaps.hasBle) {
+        sendJsonCmd(buildRfScanBleCommand(1500));
+      }
     }
   };
 
   const handleToggleAuto = () => {
-    sendJsonCmd(buildRfAutoCommand(!autoScan, 4000));
+    sendJsonCmd(buildRfAutoCommand(!autoScan, DEFAULT_RF_AUTO_INTERVAL_MS));
   };
 
   const handleExportWifiCsv = () => {
@@ -256,8 +282,37 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
   };
 
   const hasAnyData = wifiAps.length > 0 || bleDevices.length > 0;
-  const showWifi = viewMode === 'wifi' || viewMode === 'coex';
-  const showBle = viewMode === 'ble' || viewMode === 'coex';
+  const showWifi = (viewMode === 'wifi' || viewMode === 'coex') && uiCaps.hasWifi;
+  const showBle = (viewMode === 'ble' || viewMode === 'coex') && uiCaps.hasBle;
+  const emptyState = useMemo(
+    () =>
+      resolveWirelessEmptyState({
+        isConnected,
+        isActive,
+        scanning,
+        studioDevice,
+        studioModeOverride,
+        radioBrownoutTripped,
+      }),
+    [isConnected, isActive, scanning, studioDevice, studioModeOverride, radioBrownoutTripped],
+  );
+  const isInitialScanning = !hasAnyData && viewMode !== 'bench' && emptyState === 'scanning_initial';
+  const [scanElapsedMs, setScanElapsedMs] = useState(0);
+
+  useEffect(() => {
+    if (!isInitialScanning) {
+      setScanElapsedMs(0);
+      return;
+    }
+    const startedAt = Date.now();
+    setScanElapsedMs(0);
+    const id = window.setInterval(() => {
+      setScanElapsedMs(Date.now() - startedAt);
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [isInitialScanning]);
+
+  const scanElapsedSec = scanElapsedMs / 1000;
 
   return (
     <div className="h-full w-full flex flex-col bg-zinc-950 text-zinc-100 overflow-hidden">
@@ -266,10 +321,14 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            disabled={!isConnected}
+            disabled={!isConnected || !uiCaps.hasWifi}
             onClick={() => sendJsonCmd(buildRfScanWifiCommand())}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            title="Trigger immediate 2.4 GHz Wi-Fi scan"
+            title={
+              uiCaps.hasWifi
+                ? 'Trigger immediate 2.4 GHz Wi-Fi scan'
+                : '2.4 GHz Wi-Fi scan unavailable on connected board'
+            }
           >
             <Wifi className={cn('w-3.5 h-3.5', scanning && 'motion-safe:animate-pulse')} />
             Scan Wi-Fi
@@ -277,31 +336,69 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
 
           <button
             type="button"
-            disabled={!isConnected}
+            disabled={!isConnected || !uiCaps.hasBle}
             onClick={() => sendJsonCmd(buildRfScanBleCommand(3000))}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-200 border border-white/10 hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            title="Trigger 3s BLE advertiser scan"
+            title={
+              uiCaps.hasBle
+                ? 'Trigger 3s BLE advertiser scan'
+                : 'BLE scan unavailable on connected board'
+            }
           >
             <Bluetooth className="w-3.5 h-3.5 text-cyan-400" />
             Scan BLE
           </button>
 
+          {isConnected && scanning && (
+            <span
+              data-testid="wireless-scanning-pill"
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-mono bg-cyan-500/10 text-cyan-300 border border-cyan-500/25"
+            >
+              <Loader2 className="w-3 h-3 animate-spin" />
+              Scanning...
+            </span>
+          )}
+
           {/* View Switcher */}
           <div className="flex items-center rounded-lg bg-zinc-900/90 border border-white/10 p-0.5 ml-1">
             {(
               [
-                { id: 'wifi', label: 'Wi-Fi 2.4 GHz' },
-                { id: 'ble', label: 'BLE' },
-                { id: 'coex', label: 'Split Coex' },
-                { id: 'bench', label: 'RF Bench' },
+                {
+                  id: 'wifi',
+                  label: 'Wi-Fi 2.4 GHz',
+                  supported: uiCaps.hasWifi,
+                  reason: 'Wi-Fi radio unavailable on connected board',
+                },
+                {
+                  id: 'ble',
+                  label: 'BLE',
+                  supported: uiCaps.hasBle,
+                  reason: 'BLE radio unavailable on connected board',
+                },
+                {
+                  id: 'coex',
+                  label: 'Split Coex',
+                  supported: uiCaps.supportsCoex,
+                  reason: 'Split Coex requires both Wi-Fi and BLE radios',
+                },
+                {
+                  id: 'bench',
+                  label: 'RF Bench',
+                  supported: uiCaps.supportsRfBench,
+                  reason: 'RF Throughput Bench requires ESP32-family RF Lab firmware',
+                },
               ] as const
             ).map((opt) => (
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => handleViewMode(opt.id)}
+                disabled={!opt.supported}
+                title={opt.supported ? undefined : opt.reason}
+                onClick={() => {
+                  if (opt.supported) handleViewMode(opt.id);
+                }}
                 className={cn(
-                  'px-2.5 py-1 rounded-md text-xs font-medium transition-colors',
+                  'px-2.5 py-1 rounded-md text-xs font-medium transition-colors disabled:opacity-35 disabled:cursor-not-allowed',
                   viewMode === opt.id
                     ? 'bg-zinc-800 text-cyan-300 border border-white/10'
                     : 'text-zinc-400 hover:text-zinc-200 border border-transparent',
@@ -338,7 +435,7 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
 
           <button
             type="button"
-            disabled={!isConnected}
+            disabled={!isConnected || !uiCaps.hasAnyRadio}
             onClick={handleToggleAuto}
             className={cn(
               'flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-40',
@@ -381,7 +478,7 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
           <button
             type="button"
             disabled={!hasAnyData}
-            onClick={clearRf}
+            onClick={() => clearRf()}
             className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-300 bg-zinc-900 border border-white/10 hover:bg-zinc-800 disabled:opacity-40 transition-colors"
             title="Clear RF tables"
             aria-label="Clear RF tables"
@@ -391,12 +488,12 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
 
           <button
             type="button"
-            onClick={() => onOpenCodeGen('esp32_rf')}
+            onClick={() => onOpenCodeGen(uiCaps.recommendedFirmwarePlatform)}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/15 transition-colors"
-            title="Open ESP32-S3 Wireless & RF firmware generator"
+            title={`Open ${uiCaps.firmwareButtonLabel} generator`}
           >
             <Code2 className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">ESP32-S3 Firmware</span>
+            <span className="hidden xl:inline">{uiCaps.firmwareButtonLabel}</span>
             <span className="xl:hidden">Firmware</span>
           </button>
         </div>
@@ -407,48 +504,147 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
         {viewMode === 'bench' ? (
           <RfBenchPanel
             isConnected={isConnected}
+            radioBrownoutTripped={radioBrownoutTripped}
             onSend={onSend}
             onOpenCodeGen={onOpenCodeGen}
           />
         ) : !hasAnyData ? (
-          <div className="h-full min-h-[340px] flex items-center justify-center">
-            <div className="max-w-lg w-full rounded-2xl border border-white/10 bg-zinc-900/50 p-6 text-center space-y-4">
-              <div className="mx-auto w-11 h-11 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center">
-                <Radio className="w-5 h-5 text-cyan-400" />
-              </div>
-              <div className="space-y-1.5">
-                <h2 className="text-base font-semibold text-zinc-100">
-                  Wireless &amp; RF Lab — Awaiting RF Stream
-                </h2>
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  Connect an ESP32-S3 running the Wireless &amp; RF Bench sketch (115200 bps) or switch to{' '}
-                  <span className="font-mono text-cyan-300">Bridge → sim://wireless_rf</span> to inspect 2.4 GHz
-                  channel congestion and BLE advertisers in real time.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('bench')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-zinc-900 text-zinc-100 border border-white/15 hover:bg-zinc-800 transition-colors"
-                >
-                  <Bluetooth className="w-4 h-4 text-cyan-400" />
-                  Open RF Bench (BLE GATT / Wi-Fi)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenCodeGen('esp32_rf')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/25 transition-colors"
-                >
-                  <Code2 className="w-4 h-4" />
-                  Generate ESP32-S3 Wireless &amp; RF Firmware
-                </button>
-              </div>
-              <div className="rounded-xl bg-zinc-950/90 border border-white/10 px-3 py-2 text-[11px] font-mono text-zinc-400 text-left overflow-x-auto">
-                npm run bridge -- --sim wireless_rf --no-mcp
+          emptyState === 'scanning_initial' ? (
+            <div className="h-full min-h-[340px] flex items-center justify-center">
+              <div
+                data-testid="wireless-initial-scan-card"
+                className="max-w-lg w-full rounded-2xl border border-cyan-500/25 bg-zinc-900/60 p-6 text-center space-y-4"
+              >
+                <div className="mx-auto w-11 h-11 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center">
+                  <Loader2 className="w-5 h-5 text-cyan-400 animate-spin" />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-center gap-2">
+                    <h2 className="text-base font-semibold text-zinc-100">
+                      {viewMode === 'ble'
+                        ? 'Scanning BLE Advertisers...'
+                        : viewMode === 'wifi' || !uiCaps.hasBle
+                          ? 'Scanning 2.4 GHz Wi-Fi Channels...'
+                          : 'Scanning 2.4 GHz Wi-Fi & BLE...'}
+                    </h2>
+                    <span className="px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/25 text-[11px] font-mono text-cyan-300 tabular-nums">
+                      {scanElapsedSec.toFixed(1)}s
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    {viewMode === 'ble'
+                      ? 'Waking BLE radio and listening for nearby GATT/beacon advertisers (typically 2–3s on first sweep)...'
+                      : viewMode === 'wifi' || !uiCaps.hasBle
+                        ? 'Initializing 2.4 GHz Wi-Fi STA and sweeping channels 1–13 (typically 2–3s on first sweep)...'
+                        : 'Initializing 2.4 GHz Wi-Fi + BLE radios and sweeping channels 1–13 (typically 3–5s on first sweep)...'}
+                  </p>
+                </div>
+
+                {scanElapsedSec >= 8 && (
+                  <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-xs text-amber-200/90 space-y-2">
+                    <p>
+                      Taking longer than expected. Trigger an immediate sweep or inspect{' '}
+                      <span className="font-mono text-amber-100">Console &amp; Sniffer</span> for firmware output.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        sendJsonCmd(
+                          viewMode === 'ble' ? buildRfScanBleCommand(3000) : buildRfScanWifiCommand(),
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 border border-amber-400/40 transition-colors"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Trigger Scan Now
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {uiCaps.supportsRfBench && (
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('bench')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-zinc-900 text-zinc-200 border border-white/15 hover:bg-zinc-800 transition-colors"
+                    >
+                      <Bluetooth className="w-3.5 h-3.5 text-cyan-400" />
+                      Open RF Bench
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenCodeGen(uiCaps.recommendedFirmwarePlatform)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800 transition-colors"
+                  >
+                    <Code2 className="w-3.5 h-3.5" />
+                    {uiCaps.firmwareButtonLabel}
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          ) : emptyState === 'radio_paused_brownout' ? (
+            <div className="h-full min-h-[340px] flex items-center justify-center">
+              <div
+                data-testid="wireless-brownout-paused-card"
+                className="max-w-lg w-full rounded-2xl border border-amber-500/30 bg-amber-950/20 p-6 text-center space-y-3"
+              >
+                <div className="mx-auto w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
+                  <AlertTriangle className="w-5 h-5 text-amber-400" />
+                </div>
+                <div className="space-y-1.5">
+                  <h2 className="text-base font-semibold text-amber-100">
+                    RF Auto-Sync Paused (USB Brownout Protection)
+                  </h2>
+                  <p className="text-xs text-amber-200/80 leading-relaxed">
+                    Wi-Fi/BLE auto-activation was paused after a USB 5V brownout reset. Use a shorter data cable or direct PC USB port, then click{' '}
+                    <span className="font-semibold text-amber-100">Resume Radio Sync</span> in the banner above.
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="h-full min-h-[340px] flex items-center justify-center">
+              <div className="max-w-lg w-full rounded-2xl border border-white/10 bg-zinc-900/50 p-6 text-center space-y-4">
+                <div className="mx-auto w-11 h-11 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center">
+                  <Radio className="w-5 h-5 text-cyan-400" />
+                </div>
+                <div className="space-y-1.5">
+                  <h2 className="text-base font-semibold text-zinc-100">
+                    Wireless &amp; RF Lab — Awaiting RF Stream
+                  </h2>
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    Connect an ESP32-S3 running the Wireless &amp; RF Bench sketch (115200 bps) or switch to{' '}
+                    <span className="font-mono text-cyan-300">Bridge → sim://wireless_rf</span> to inspect 2.4 GHz
+                    channel congestion and BLE advertisers in real time.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {uiCaps.supportsRfBench && (
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('bench')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-zinc-900 text-zinc-100 border border-white/15 hover:bg-zinc-800 transition-colors"
+                    >
+                      <Bluetooth className="w-4 h-4 text-cyan-400" />
+                      Open RF Bench (BLE GATT / Wi-Fi)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenCodeGen(uiCaps.recommendedFirmwarePlatform)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/25 transition-colors"
+                  >
+                    <Code2 className="w-4 h-4" />
+                    Generate {uiCaps.firmwareButtonLabel}
+                  </button>
+                </div>
+                <div className="rounded-xl bg-zinc-950/90 border border-white/10 px-3 py-2 text-[11px] font-mono text-zinc-400 text-left overflow-x-auto">
+                  npm run bridge -- --sim wireless_rf --no-mcp
+                </div>
+              </div>
+            </div>
+          )
         ) : (
           <>
             {/* 4-Card KPI Strip */}

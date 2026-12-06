@@ -268,3 +268,280 @@ export function resolveStudioDeviceOnStatus(
 ): StudioDeviceState | null {
   return status === 'disconnected' ? null : current;
 }
+
+export type RfUiViewMode = 'wifi' | 'ble' | 'coex' | 'bench';
+
+export type RecommendedFirmwareTarget =
+  | 'esp32_all'
+  | 'esp8266_all'
+  | 'avr_all'
+  | 'stm32_all'
+  | 'micropython_all'
+  | 'esp32_rf';
+
+export interface WirelessUiCapabilities {
+  hasWifi: boolean;
+  hasBle: boolean;
+  hasAnyRadio: boolean;
+  supportsCoex: boolean;
+  supportsRfBench: boolean;
+  recommendedFirmwarePlatform: RecommendedFirmwareTarget;
+  firmwareButtonLabel: string;
+}
+
+export function getWirelessUiCapabilities(
+  studioDevice: StudioDeviceState | null,
+): WirelessUiCapabilities {
+  if (!studioDevice) {
+    return {
+      hasWifi: true,
+      hasBle: true,
+      hasAnyRadio: true,
+      supportsCoex: true,
+      supportsRfBench: true,
+      recommendedFirmwarePlatform: 'esp32_rf',
+      firmwareButtonLabel: 'ESP32-S3 Firmware',
+    };
+  }
+
+  const hasWifi = studioDevice.caps.includes('rf_wifi');
+  const hasBle = studioDevice.caps.includes('rf_ble');
+  const hasAnyRadio = hasWifi || hasBle;
+  const supportsCoex = hasWifi && hasBle;
+  const boardLower = studioDevice.board.toLowerCase();
+
+  let recommendedFirmwarePlatform: RecommendedFirmwareTarget = 'esp32_all';
+  let firmwareButtonLabel = `${studioDevice.board} Firmware`;
+  let supportsRfBench = hasAnyRadio && boardLower.includes('esp32');
+
+  if (boardLower.includes('esp8266')) {
+    recommendedFirmwarePlatform = 'esp8266_all';
+    firmwareButtonLabel = 'ESP8266 Firmware';
+    supportsRfBench = false;
+  } else if (boardLower.includes('micropython')) {
+    recommendedFirmwarePlatform = 'micropython_all';
+    firmwareButtonLabel = 'MicroPython Firmware';
+    supportsRfBench = false;
+  } else if (boardLower.includes('stm32')) {
+    recommendedFirmwarePlatform = 'stm32_all';
+    firmwareButtonLabel = 'STM32 Firmware';
+    supportsRfBench = false;
+  } else if (boardLower.includes('avr') || boardLower.includes('arduino')) {
+    recommendedFirmwarePlatform = 'avr_all';
+    firmwareButtonLabel = 'AVR Firmware';
+    supportsRfBench = false;
+  }
+
+  return {
+    hasWifi,
+    hasBle,
+    hasAnyRadio,
+    supportsCoex,
+    supportsRfBench,
+    recommendedFirmwarePlatform,
+    firmwareButtonLabel,
+  };
+}
+
+export function resolvePreferredRfViewMode(
+  currentView: RfUiViewMode,
+  studioDevice: StudioDeviceState | null,
+): RfUiViewMode {
+  if (!studioDevice) return currentView;
+  const uiCaps = getWirelessUiCapabilities(studioDevice);
+  if (!uiCaps.hasAnyRadio) return currentView === 'bench' ? 'wifi' : currentView;
+  if (uiCaps.hasWifi && uiCaps.hasBle) return currentView;
+
+  if (uiCaps.hasWifi && !uiCaps.hasBle) {
+    if (
+      currentView === 'ble' ||
+      currentView === 'coex' ||
+      (!uiCaps.supportsRfBench && currentView === 'bench')
+    ) {
+      return 'wifi';
+    }
+    return currentView;
+  }
+
+  // BLE-only targets (e.g. ESP32-H2)
+  if (
+    currentView === 'wifi' ||
+    currentView === 'coex' ||
+    (!uiCaps.supportsRfBench && currentView === 'bench')
+  ) {
+    return 'ble';
+  }
+  return currentView;
+}
+
+export type WirelessEmptyViewState =
+  | 'awaiting_stream'
+  | 'scanning_initial'
+  | 'radio_paused_brownout';
+
+export interface WirelessEmptyStateInput {
+  isConnected: boolean;
+  isActive: boolean;
+  scanning: boolean;
+  studioDevice: StudioDeviceState | null;
+  studioModeOverride: StudioModeOverride;
+  radioBrownoutTripped: boolean;
+}
+
+/**
+ * Determines which empty-state panel to render in WirelessTab before the first
+ * Wi-Fi AP or BLE advertiser record arrives, avoiding a misleading "Awaiting RF Stream"
+ * screen while an RF-capable board is actively initializing radios and running sweep #1.
+ */
+export function resolveWirelessEmptyState(
+  input: WirelessEmptyStateInput,
+): WirelessEmptyViewState {
+  if (!input.isConnected) return 'awaiting_stream';
+  if (
+    isRadioBreakerActiveForView({
+      radioBrownoutTripped: input.radioBrownoutTripped,
+      studioDevice: input.studioDevice,
+      activeTab: 'wireless',
+      studioModeOverride: input.studioModeOverride,
+    })
+  ) {
+    return 'radio_paused_brownout';
+  }
+  if (input.scanning) return 'scanning_initial';
+  if (input.studioDevice) {
+    const uiCaps = getWirelessUiCapabilities(input.studioDevice);
+    if (!uiCaps.hasAnyRadio) return 'awaiting_stream';
+    if (input.studioDevice.mode === 'wireless' || input.studioDevice.mode === 'all') {
+      return 'scanning_initial';
+    }
+    if (input.isActive && input.studioModeOverride !== 'off') {
+      return 'scanning_initial';
+    }
+  }
+  return 'awaiting_stream';
+}
+
+export interface BleAutoWakeInput {
+  isConnected: boolean;
+  hasBle: boolean;
+  hasConfirmedRfFirmware: boolean;
+  bleConnectionState: string;
+  radioBrownoutTripped: boolean;
+  studioDevice: StudioDeviceState | null;
+  studioModeOverride: StudioModeOverride;
+}
+
+/**
+ * Returns true when it is safe and helpful to wake BLE GATT advertising over USB
+ * (`{"cmd":"rf_mode","mode":"ble"}`) before/during Web Bluetooth pairing.
+ * Guarantees zero unsolicited TX to generic/non-RF boards and respects the
+ * USB 5V brownout circuit breaker.
+ */
+export function shouldAutoWakeBleAdvertising(input: BleAutoWakeInput): boolean {
+  if (!input.isConnected || !input.hasBle || !input.hasConfirmedRfFirmware) {
+    return false;
+  }
+  if (input.bleConnectionState === 'connected') {
+    return false;
+  }
+  if (
+    isRadioBreakerActiveForView({
+      radioBrownoutTripped: input.radioBrownoutTripped,
+      studioDevice: input.studioDevice,
+      activeTab: 'wireless',
+      studioModeOverride: input.studioModeOverride,
+    })
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export interface SessionResetTransitionInput {
+  prevSessionId: number | null;
+  nextSessionId: number;
+  prevBridgePort: string | null;
+  nextBridgePort: string | null;
+  status: string;
+}
+
+/**
+ * Returns true when transitioning to a newly active USB serial session or a
+ * different Bridge COM port after a prior session, indicating live per-device
+ * runtime views should be wiped automatically without forcing a full F5 reload.
+ */
+export function resolveSessionResetAction(input: SessionResetTransitionInput): boolean {
+  if (input.status !== 'connected') {
+    return false;
+  }
+  if (
+    input.prevBridgePort !== null &&
+    input.nextBridgePort !== null &&
+    input.nextBridgePort !== input.prevBridgePort
+  ) {
+    return true;
+  }
+  if (input.prevSessionId !== null && input.nextSessionId !== input.prevSessionId) {
+    return true;
+  }
+  return false;
+}
+
+export interface SessionResetTrackerState {
+  prevSessionId: number | null;
+  prevBridgePort: string | null;
+}
+
+/**
+ * Advances the tracked session/bridge-port state across connection transitions.
+ * Preserves the last connected session across `disconnected` so offline charts
+ * and console logs stay readable after Disconnect while guaranteeing a fresh
+ * wipe when the next COM/Bridge session connects.
+ */
+export function stepSessionResetTracker(
+  prev: SessionResetTrackerState,
+  input: {
+    status: string;
+    sessionId: number;
+    bridgeActivePort: string | null;
+  },
+): { shouldReset: boolean; next: SessionResetTrackerState } {
+  if (input.status === 'connected') {
+    const shouldReset = resolveSessionResetAction({
+      prevSessionId: prev.prevSessionId,
+      nextSessionId: input.sessionId,
+      prevBridgePort: prev.prevBridgePort,
+      nextBridgePort: input.bridgeActivePort,
+      status: input.status,
+    });
+    return {
+      shouldReset,
+      next: {
+        prevSessionId: input.sessionId,
+        prevBridgePort: input.bridgeActivePort ?? prev.prevBridgePort,
+      },
+    };
+  }
+
+  return {
+    shouldReset: false,
+    next: prev,
+  };
+}
+
+/**
+ * Returns true when two non-empty `os_studio.board` identifiers refer to
+ * different target MCUs (e.g., swapping a USB-UART cable from ESP32-S3 to
+ * ESP8266EX cleanly without losing live dashboard consistency).
+ */
+export function hasStudioBoardChanged(
+  prevBoard: string | null | undefined,
+  nextBoard: string | null | undefined,
+): boolean {
+  const prevNorm = typeof prevBoard === 'string' ? prevBoard.trim().toLowerCase() : '';
+  const nextNorm = typeof nextBoard === 'string' ? nextBoard.trim().toLowerCase() : '';
+  if (!prevNorm || !nextNorm) {
+    return false;
+  }
+  return prevNorm !== nextNorm;
+}

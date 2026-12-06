@@ -13,6 +13,12 @@ import {
   type FirmwareUsbVariant,
   type SupportedEspChip,
 } from './firmwareManifest.ts';
+import {
+  pulseHardwareResetSignals,
+  type HardwareResetSignalOptions,
+  type SerialControlSignals,
+  type SerialSignalPortLike,
+} from './serialSignals.ts';
 
 export type FlashPhase =
   | 'idle'
@@ -460,27 +466,100 @@ export function createWebSerialClassicResetStrategy<T extends EsptoolTransportAd
 }
 
 /**
- * Trigger an explicit EN reset pulse on external UART bridges so ESP32-S3 leaves download mode cleanly.
+ * Trigger an explicit USB-CDC-safe EN reset pulse on external UART bridges so
+ * ESP chips (including CH343 on Windows `usbser.sys`) leave download mode cleanly
+ * and boot into normal flash execution without stranding EN=LOW.
  */
-async function pulseUartHardReset(
+export async function pulseUartHardReset(
   transport: EsptoolTransportAdapter,
-  gapMs = 5,
+  options: HardwareResetSignalOptions = {},
 ): Promise<void> {
-  const canControlSignals =
-    typeof transport.device?.setSignals === 'function' ||
-    typeof transport.setRTS === 'function' ||
-    typeof transport.setDTR === 'function' ||
-    typeof transport.setSignals === 'function';
-  if (!canControlSignals) {
+  const hasDeviceSignals = typeof transport.device?.setSignals === 'function';
+  const hasCombinedSignals = typeof transport.setSignals === 'function';
+  const hasSplitSignals =
+    typeof transport.setRTS === 'function' || typeof transport.setDTR === 'function';
+  if (!hasDeviceSignals && !hasCombinedSignals && !hasSplitSignals) {
     return;
   }
-  await applySingleControlSignal(transport, { requestToSend: true });
-  await sleep(gapMs);
-  await applySingleControlSignal(transport, { dataTerminalReady: false });
-  await sleep(50);
-  await applySingleControlSignal(transport, { requestToSend: false });
-  await sleep(gapMs);
-  await applySingleControlSignal(transport, { dataTerminalReady: false });
+
+  let currentDtr = typeof transport._DTR_state === 'boolean' ? transport._DTR_state : false;
+  let currentRts = false;
+
+  const signalPort: SerialSignalPortLike = {
+    getInfo: () => transport.device?.getInfo?.() ?? null,
+    setSignals: async (signals: SerialControlSignals) => {
+      if (hasDeviceSignals) {
+        if (signals.dataTerminalReady !== undefined) {
+          currentDtr = signals.dataTerminalReady;
+          transport._DTR_state = currentDtr;
+        }
+        if (signals.requestToSend !== undefined) {
+          currentRts = signals.requestToSend;
+        }
+        await transport.device!.setSignals!(signals);
+        return;
+      }
+
+      if (hasCombinedSignals) {
+        if (signals.dataTerminalReady !== undefined) {
+          currentDtr = signals.dataTerminalReady;
+          transport._DTR_state = currentDtr;
+        }
+        if (signals.requestToSend !== undefined) {
+          currentRts = signals.requestToSend;
+        }
+        await transport.setSignals!(currentDtr, currentRts, signals.break);
+        return;
+      }
+
+      // Split setDTR / setRTS adapter: order transitions so RTS updates always execute
+      // while DTR=true or immediately before a DTR drop, avoiding usbser.sys CLRRTS drops.
+      const hasDtr = signals.dataTerminalReady !== undefined;
+      const hasRts = signals.requestToSend !== undefined;
+      if (hasDtr && hasRts) {
+        const nextDtr = signals.dataTerminalReady!;
+        const nextRts = signals.requestToSend!;
+        if (nextDtr) {
+          currentDtr = true;
+          transport._DTR_state = true;
+          if (typeof transport.setDTR === 'function') {
+            await transport.setDTR(true);
+          }
+          currentRts = nextRts;
+          if (typeof transport.setRTS === 'function') {
+            await transport.setRTS(nextRts);
+          }
+        } else {
+          currentRts = nextRts;
+          if (typeof transport.setRTS === 'function') {
+            await transport.setRTS(nextRts);
+          }
+          currentDtr = false;
+          transport._DTR_state = false;
+          if (typeof transport.setDTR === 'function') {
+            await transport.setDTR(false);
+          }
+        }
+        return;
+      }
+
+      if (hasRts) {
+        currentRts = signals.requestToSend!;
+        if (typeof transport.setRTS === 'function') {
+          await transport.setRTS(currentRts);
+        }
+      }
+      if (hasDtr) {
+        currentDtr = signals.dataTerminalReady!;
+        transport._DTR_state = currentDtr;
+        if (typeof transport.setDTR === 'function') {
+          await transport.setDTR(currentDtr);
+        }
+      }
+    },
+  };
+
+  await pulseHardwareResetSignals(signalPort, options);
 }
 
 export interface WebSerialResetStrategyOptions {

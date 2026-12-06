@@ -20,7 +20,7 @@ export function renderEsp32UnifiedSketch(options: Esp32SketchOptions): string {
  * Baudrate: 115200 bps (Arduino-ESP32 Core 2.x, 3.x & 4.x compatible, zero external libraries)
  *
  * Modes switched automatically in < 5 ms via {"cmd":"tab_mode","tab":...}:
- *   1) telemetry   : 50 Hz multi-harmonic DSP wave (Signal_V) + Heap_KB + Temp_C + RSSI_dBm
+ *   1) telemetry   : 50 Hz multi-harmonic DSP wave (Signal_V) + Heap_KB + RSSI_dBm (+ real Temp_C on-die sensor)
  *   2) wireless    : Async Wi-Fi 2.4 GHz + BLE Adv scan + BLE NUS GATT Bench + LAN OSB2 iperf-mini
  *   3) shield      : Bidirectional vs/vs_in Virtual Peripheral Shield (LCD, 7-Seg, LEDs, RGB, Servo)
  *   4) framebuffer : 80x60 8-byte binary pixel stream (<= 4.8 kB/s UART budget)
@@ -173,7 +173,7 @@ static void emitStudioAnnouncement() {
     capsBuf,
     studioModeToStr(studioMode)
   );
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  writeTxLine(n);
   lastStudioAnnounceMs = millis();
 }
 
@@ -183,27 +183,57 @@ static void emitTelemetrySample() {
   float phase = 6.2831853f * teleFreqHz * tSec;
   float sig = 1.65f + teleAmpV * (0.65f * sinf(phase) + 0.25f * sinf(3.0f * phase) + 0.10f * sinf(5.0f * phase));
   float heapKb = (float)ESP.getFreeHeap() / 1024.0f;
-#if defined(SOC_TEMP_SENSOR_SUPPORTED) && SOC_TEMP_SENSOR_SUPPORTED && !defined(CONFIG_IDF_TARGET_ESP32)
-  float chipTemp = temperatureRead();
-  if (!isfinite(chipTemp) || chipTemp < -20.0f || chipTemp > 140.0f) chipTemp = 34.0f;
-#else
-  float chipTemp = 34.2f + 1.4f * sinf(tSec * 0.4f);
-#endif
   int rssi = 0;
 #if OS_HAS_WIFI
   if (wifiStaReady && WiFi.status() == WL_CONNECTED) rssi = WiFi.RSSI();
 #endif
+#if defined(SOC_TEMP_SENSOR_SUPPORTED) && SOC_TEMP_SENSOR_SUPPORTED && !defined(CONFIG_IDF_TARGET_ESP32)
+  static float cachedChipTemp = 0.0f;
+  static bool hasValidChipTemp = false;
+  static bool tempAttempted = false;
+  static uint32_t lastTempSampleMs = 0;
+  uint32_t nowMs = millis();
+  if (!tempAttempted || (uint32_t)(nowMs - lastTempSampleMs) >= 250UL) {
+    tempAttempted = true;
+    lastTempSampleMs = nowMs;
+    float rawTemp = temperatureRead();
+    if (isfinite(rawTemp) && rawTemp >= -20.0f && rawTemp <= 140.0f) {
+      cachedChipTemp = rawTemp;
+      hasValidChipTemp = true;
+    }
+  }
+  int n = hasValidChipTemp
+    ? snprintf(
+        txLineBuf,
+        sizeof(txLineBuf),
+        "{\\"t_us\\":%lu,\\"Signal_V\\":%.4f,\\"Heap_KB\\":%.1f,\\"Temp_C\\":%.1f,\\"RSSI_dBm\\":%d}\\n",
+        (unsigned long)nowUs,
+        sig,
+        heapKb,
+        cachedChipTemp,
+        rssi
+      )
+    : snprintf(
+        txLineBuf,
+        sizeof(txLineBuf),
+        "{\\"t_us\\":%lu,\\"Signal_V\\":%.4f,\\"Heap_KB\\":%.1f,\\"RSSI_dBm\\":%d}\\n",
+        (unsigned long)nowUs,
+        sig,
+        heapKb,
+        rssi
+      );
+#else
   int n = snprintf(
     txLineBuf,
     sizeof(txLineBuf),
-    "{\\"t_us\\":%lu,\\"Signal_V\\":%.4f,\\"Heap_KB\\":%.1f,\\"Temp_C\\":%.1f,\\"RSSI_dBm\\":%d}\\n",
+    "{\\"t_us\\":%lu,\\"Signal_V\\":%.4f,\\"Heap_KB\\":%.1f,\\"RSSI_dBm\\":%d}\\n",
     (unsigned long)nowUs,
     sig,
     heapKb,
-    chipTemp,
     rssi
   );
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+#endif
+  writeTxLine(n);
 }
 
 static float vsClamp(float v, float lo, float hi) {
@@ -284,7 +314,7 @@ static void vsEmitState() {
     (unsigned)vsBuzzerOn,
     (unsigned)vsBuzzerFreq
   );
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  writeTxLine(n);
   vsLastTxMs = millis();
   vsDirty = false;
 }
@@ -441,7 +471,18 @@ static void secureZeroMemory(void* ptr, size_t len) {
 
 static char rxLineBuf[384];
 static size_t rxLineLen = 0;
-static char txLineBuf[512];
+static char txLineBuf[640];
+
+static void writeTxLine(int n) {
+  if (n <= 0) return;
+  size_t len = (size_t)n;
+  if (len >= sizeof(txLineBuf)) {
+    len = sizeof(txLineBuf) - 1U;
+    txLineBuf[len - 1U] = '\\n';
+  }
+  Serial.write((const uint8_t*)txLineBuf, len);
+}
+
 #if OS_HAS_WIFI
 static bool wifiStaReady = false;
 #endif
@@ -451,13 +492,39 @@ ${studioStateSection}// --------------------------------------------------------
 // ---------------------------------------------------------------------------
 static uint8_t rfMode = ${studio ? '((OS_HAS_WIFI && OS_HAS_BLE) ? 2 : (OS_HAS_WIFI ? 0 : 1))' : '2'}; // 0 = wifi, 1 = ble, 2 = coex
 static bool autoEnabled = true;
-static uint32_t autoIntervalMs = 4000;
+static uint32_t autoIntervalMs = 1500;
 static uint32_t lastAutoTriggerMs = 0;
+static volatile uint32_t lastScanEndMs = 0;
+#if OS_HAS_WIFI
 static uint32_t wifiScanSeq = 0;
-static bool wifiScanning = false;
+#endif
+static volatile bool wifiScanning = false;
 static volatile uint32_t droppedBleCount = 0;
 static volatile bool bleScanning = false;
 static bool coexBlePending = false;
+
+static void markScanEndedNow() {
+  lastScanEndMs = millis();
+  __sync_synchronize();
+}
+
+static bool isRfCooldownElapsed(uint32_t minGapMs) {
+  uint32_t endMs = lastScanEndMs;
+  __sync_synchronize();
+  if (endMs == 0U) return true;
+  uint32_t cooldownNow = millis();
+  return (int32_t)(cooldownNow - endMs) >= (int32_t)minGapMs;
+}
+
+#if OS_HAS_WIFI
+static void cancelActiveWifiScan() {
+  if (wifiScanning) {
+    WiFi.scanDelete();
+    markScanEndedNow();
+    wifiScanning = false;
+  }
+}
+#endif
 
 // Runtime NVS Wi-Fi STA credentials (namespace "os_wifi", zero heap Strings)
 static char nvsWifiSsid[33] = { 0 };
@@ -485,7 +552,7 @@ static const char* getEffectiveWifiSsid() {
   return (WIFI_STA_SSID[0] != '\\0') ? WIFI_STA_SSID : nvsWifiSsid;
 }
 
-static const char* getEffectiveWifiPass() {
+static inline const char* getEffectiveWifiPass() {
   return (WIFI_STA_SSID[0] != '\\0') ? WIFI_STA_PASS : nvsWifiPass;
 }
 
@@ -987,16 +1054,17 @@ static void emitRfStatus() {
   int n = snprintf(
     txLineBuf,
     sizeof(txLineBuf),
-    "{\\"rf\\":\\"rf_status\\",\\"mode\\":\\"%s\\",\\"scanning\\":%s,\\"auto\\":%s,\\"dropped\\":%lu,\\"wifi_saved\\":%s,\\"ssid\\":\\"%s\\",\\"t_ms\\":%lu}\\n",
+    "{\\"rf\\":\\"rf_status\\",\\"mode\\":\\"%s\\",\\"scanning\\":%s,\\"auto\\":%s,\\"interval_ms\\":%lu,\\"dropped\\":%lu,\\"wifi_saved\\":%s,\\"ssid\\":\\"%s\\",\\"t_ms\\":%lu}\\n",
     modeToStr(rfMode),
     (wifiScanning || bleScanning) ? "true" : "false",
     autoEnabled ? "true" : "false",
+    (unsigned long)autoIntervalMs,
     (unsigned long)droppedBleCount,
     hasSaved ? "true" : "false",
     escapedSsid,
     (unsigned long)millis()
   );
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  writeTxLine(n);
 }
 
 #if ENABLE_WIFI_BENCH && OS_HAS_WIFI
@@ -1023,7 +1091,7 @@ static void emitWifiBenchStatus(const char* stateStr, const char* errMsg) {
     escapedErr,
     (unsigned long)millis()
   );
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  writeTxLine(n);
 }
 
 static void emitWifiBenchSample(float mbps, int rssi, uint64_t bytesInWindow) {
@@ -1071,7 +1139,7 @@ static void emitWifiBenchSample(float mbps, int rssi, uint64_t bytesInWindow) {
       (unsigned long)bytesInWindow, wbCoex ? "true" : "false", (unsigned long)millis()
     );
   }
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  writeTxLine(n);
 }
 
 static void finishWifiBench(bool emitSummary, const char* finalState, const char* errMsg, uint64_t summaryBytes, uint32_t summaryDurMs) {
@@ -1112,7 +1180,7 @@ static void finishWifiBench(bool emitSummary, const char* finalState, const char
         (unsigned long)summaryBytes, wbCoex ? "true" : "false", (unsigned long)millis()
       );
     }
-    if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+    writeTxLine(n);
   }
 
   autoEnabled = wbSavedAutoEnabled;
@@ -1191,6 +1259,7 @@ static RfBleCallbacks bleCallbacks;
 
 static void onBleScanDone(BLEScanResults results) {
   (void)results;
+  markScanEndedNow();
   bleScanning = false;
   if (pBleScan) pBleScan->clearResults();
 }
@@ -1203,6 +1272,7 @@ static void stopBleScanNow() {
 #else
     if (pBleScan) pBleScan->stop();
 #endif
+    markScanEndedNow();
     bleScanning = false;
   }
   if (bleQueue != nullptr) xQueueReset(bleQueue);
@@ -1301,6 +1371,7 @@ static void ensureBleReady() {
   });
   bleScanHandle.onComplete([](BLEScan::Results &results) {
     (void)results;
+    markScanEndedNow();
     bleScanning = false;
     bleScanHandle.clearResults();
   });
@@ -1360,17 +1431,17 @@ ${studio ? `  if (!studioIsWirelessActive()) {
       "{\\"rf\\":\\"ble_adv\\",\\"mac\\":\\"%s\\",\\"addr_type\\":\\"%s\\",\\"name\\":\\"%s\\",\\"rssi\\":%d%s,\\"adv_type\\":\\"ADV_IND\\",\\"svc\\":%s,\\"mfg\\":\\"%s\\",\\"t_ms\\":%lu}\\n",
       rec.mac, rec.isRandom ? "random" : "public", escapedName, (int)rec.rssi, txPwrField, svcField, rec.mfg, (unsigned long)rec.tMs
     );
-    if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+    writeTxLine(n);
   }
 }
 #else
-static void ensureBleReady() {}
-static void stopBleScanNow() {}
-static void startAsyncBleScan(uint32_t durationMs) { (void)durationMs; }
-static void drainBleQueue() {}
+static inline void ensureBleReady() {}
+static inline void stopBleScanNow() {}
+static inline void startAsyncBleScan(uint32_t durationMs) { (void)durationMs; }
+static inline void drainBleQueue() {}
 #endif // OS_HAS_BLE
 
-static bool isRfBusyBench() {
+static inline bool isRfBusyBench() {
 #if ENABLE_WIFI_BENCH && OS_HAS_WIFI
   if (wbPhase != WB_IDLE) return true;
 #endif
@@ -1380,14 +1451,23 @@ static bool isRfBusyBench() {
   return false;
 }
 
-static void maybeStartPendingCoexBle() {
+static inline void maybeStartPendingCoexBle() {
   if (!coexBlePending) return;
-  coexBlePending = false;
 #if OS_HAS_BLE
   if (${studio ? 'studioIsWirelessActive() && ' : ''}autoEnabled && rfMode == 2 && !isRfBusyBench() && !bleScanning) {
-    lastAutoTriggerMs = millis();
-    startAsyncBleScan(1800);
+#if OS_HAS_WIFI
+    if (wifiScanning) return;
+#endif
+    if (!isRfCooldownElapsed(350U)) {
+      return;
+    }
+    coexBlePending = false;
+    startAsyncBleScan(1000);
+  } else {
+    coexBlePending = false;
   }
+#else
+  coexBlePending = false;
 #endif
 }
 
@@ -1411,11 +1491,12 @@ static void startAsyncWifiScan() {
   if (bleScanning) stopBleScanNow();
 #endif
   ensureWifiStaReady();
-  int16_t rc = WiFi.scanNetworks(true /* async */, true /* show_hidden */, false /* passive */, 120 /* max_ms_per_chan */);
+  int16_t rc = WiFi.scanNetworks(true /* async */, true /* show_hidden */, false /* passive */, 95 /* max_ms_per_chan */);
   if (rc == WIFI_SCAN_RUNNING) {
     wifiScanning = true;
     emitRfStatus();
   } else {
+    markScanEndedNow();
     maybeStartPendingCoexBle();
   }
 }
@@ -1425,6 +1506,7 @@ static void pollWifiScan() {
   int16_t count = WiFi.scanComplete();
   if (count == WIFI_SCAN_RUNNING) return;
 
+  markScanEndedNow();
   wifiScanning = false;
   if (count < 0) {
     WiFi.scanDelete();
@@ -1435,7 +1517,7 @@ static void pollWifiScan() {
 
   wifiScanSeq++;
   int n = snprintf(txLineBuf, sizeof(txLineBuf), "{\\"rf\\":\\"wifi_scan_start\\",\\"scan\\":%lu,\\"t_ms\\":%lu}\\n", (unsigned long)wifiScanSeq, (unsigned long)millis());
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  writeTxLine(n);
 
   char escapedSsid[200];
   char bssidStr[18];
@@ -1454,19 +1536,19 @@ static void pollWifiScan() {
       "{\\"rf\\":\\"wifi_ap\\",\\"scan\\":%lu,\\"ssid\\":\\"%s\\",\\"bssid\\":\\"%s\\",\\"ch\\":%u,\\"sec\\":\\"%s\\",\\"rssi\\":%d,\\"auth\\":\\"%s\\",\\"t_ms\\":%lu}\\n",
       (unsigned long)wifiScanSeq, escapedSsid, bssidStr, (unsigned)ap->primary, secondChanToStr(ap->second), (int)ap->rssi, authModeToStr(ap->authmode), (unsigned long)millis()
     );
-    if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+    writeTxLine(n);
   }
 
   n = snprintf(txLineBuf, sizeof(txLineBuf), "{\\"rf\\":\\"wifi_scan_end\\",\\"scan\\":%lu,\\"count\\":%d,\\"t_ms\\":%lu}\\n", (unsigned long)wifiScanSeq, (int)count, (unsigned long)millis());
-  if (n > 0) Serial.write((const uint8_t*)txLineBuf, (size_t)n);
+  writeTxLine(n);
 
   WiFi.scanDelete();
   emitRfStatus();
   maybeStartPendingCoexBle();
 }
 #else
-static void startAsyncWifiScan() {}
-static void pollWifiScan() {}
+static inline void startAsyncWifiScan() {}
+static inline void pollWifiScan() {}
 #endif // OS_HAS_WIFI
 
 static void ensureActiveRadiosReady() {
@@ -1494,7 +1576,7 @@ static void triggerScheduledRfCycle() {
     if (!wifiScanning) startAsyncWifiScan();
   } else if (rfMode == 1) {
     coexBlePending = false;
-    if (!bleScanning) startAsyncBleScan(2000);
+    if (!bleScanning) startAsyncBleScan(1200);
   } else {
     if (!wifiScanning && !bleScanning) {
       coexBlePending = true;
@@ -1506,7 +1588,7 @@ static void triggerScheduledRfCycle() {
   if (!wifiScanning) startAsyncWifiScan();
 #elif OS_HAS_BLE
   coexBlePending = false;
-  if (!bleScanning) startAsyncBleScan(2000);
+  if (!bleScanning) startAsyncBleScan(1200);
 #endif
 }
 
@@ -1603,10 +1685,7 @@ static void startWifiBenchRequest(uint8_t proto, const char* host, uint16_t port
 
   wbSavedAutoEnabled = autoEnabled;
   autoEnabled = false;
-  if (wifiScanning) {
-    WiFi.scanDelete();
-    wifiScanning = false;
-  }
+  cancelActiveWifiScan();
   if (!coex && bleScanning) stopBleScanNow();
 
   wbProto = proto;
@@ -1872,7 +1951,7 @@ static bool extractStringField(const char* line, const char* key, char* dst, siz
   return allowEmpty ? true : (out > 0);
 }
 
-static bool extractBoolField(const char* line, const char* key, bool* outVal) {
+static inline bool extractBoolField(const char* line, const char* key, bool* outVal) {
   const char* p = strstr(line, key);
   if (!p) return false;
   p = strchr(p + strlen(key), ':');
@@ -1913,7 +1992,7 @@ ${studio ? `  if (strstr(line, "\\"studio_hello\\"") != nullptr) {
     } else {
       coexBlePending = false;
 #if OS_HAS_WIFI
-      if (wifiScanning) { WiFi.scanDelete(); wifiScanning = false; }
+      cancelActiveWifiScan();
 #endif
 #if OS_HAS_BLE
       stopBleScanNow();
@@ -1969,19 +2048,25 @@ ${studio ? `  if (strstr(line, "\\"studio_hello\\"") != nullptr) {
     extractIntField(line, "\\"duration_ms\\"", &dur);
     coexBlePending = false;
 #if OS_HAS_WIFI
-    if (wifiScanning) { WiFi.scanDelete(); wifiScanning = false; }
+    cancelActiveWifiScan();
 #endif
     startAsyncBleScan((uint32_t)(dur < 500 ? 500 : dur));
   } else if (strstr(line, "\\"rf_mode\\"") != nullptr) {
+#if OS_HAS_WIFI && OS_HAS_BLE
     if (strstr(line, "\\"wifi\\"") != nullptr) rfMode = 0;
     else if (strstr(line, "\\"ble\\"") != nullptr) rfMode = 1;
     else if (strstr(line, "\\"coex\\"") != nullptr) rfMode = 2;
+#elif OS_HAS_WIFI
+    rfMode = 0;
+#elif OS_HAS_BLE
+    rfMode = 1;
+#endif
     coexBlePending = false;
 #if OS_HAS_BLE
     if (rfMode == 0 && bleScanning) stopBleScanNow();
 #endif
 #if OS_HAS_WIFI
-    if (rfMode == 1 && wifiScanning) { WiFi.scanDelete(); wifiScanning = false; }
+    if (rfMode == 1) cancelActiveWifiScan();
 #endif
     if (${studio ? 'studioIsWirelessActive()' : 'true'}) ensureActiveRadiosReady();
     emitRfStatus();
@@ -1990,7 +2075,7 @@ ${studio ? `  if (strstr(line, "\\"studio_hello\\"") != nullptr) {
     else if (strstr(line, "false") != nullptr) { autoEnabled = false; coexBlePending = false; }
     int32_t iv = (int32_t)autoIntervalMs;
     if (extractIntField(line, "\\"interval_ms\\"", &iv)) {
-      if (iv < 2000) iv = 2000;
+      if (iv < 1000) iv = 1000;
       if (iv > 60000) iv = 60000;
       autoIntervalMs = (uint32_t)iv;
     }
@@ -2043,7 +2128,7 @@ ${studio ? `  if (strstr(line, "\\"studio_hello\\"") != nullptr) {
           memcpy(nvsWifiPass, passBuf, passLen + 1);
           wifiCredsSaved = true;
 #if OS_HAS_WIFI
-          if (wifiScanning) { WiFi.scanDelete(); wifiScanning = false; }
+          cancelActiveWifiScan();
           ensureWifiStaReady();
           WiFi.disconnect(false, false);
           WiFi.setAutoReconnect(true);
@@ -2065,7 +2150,7 @@ ${studio ? `  if (strstr(line, "\\"studio_hello\\"") != nullptr) {
     secureZeroMemory(nvsWifiPass, sizeof(nvsWifiPass));
     wifiCredsSaved = false;
 #if OS_HAS_WIFI
-    if (wifiScanning) { WiFi.scanDelete(); wifiScanning = false; }
+    cancelActiveWifiScan();
     if (wifiStaReady) WiFi.disconnect(false, false);
 #endif
     emitRfStatus();
@@ -2134,7 +2219,7 @@ void loop() {
   if (blePauseScanPending) {
     blePauseScanPending = false;
 #if OS_HAS_WIFI
-    if (wifiScanning) { WiFi.scanDelete(); wifiScanning = false; }
+    cancelActiveWifiScan();
 #endif
     if (bleScanning) stopBleScanNow();
   }
@@ -2180,16 +2265,22 @@ ${studio ? `  if (studioMode != STUDIO_MODE_FRAMEBUFFER && (now - lastStudioAnno
     stepFramebufferStream();
   }
 
-  if (studioIsWirelessActive() && !busyBench && autoEnabled && (now - lastAutoTriggerMs >= autoIntervalMs)) {
-    if (!wifiScanning && !bleScanning) {
-      lastAutoTriggerMs = now;
-      triggerScheduledRfCycle();
+  if (studioIsWirelessActive() && !busyBench) {
+    maybeStartPendingCoexBle();
+    if (autoEnabled && !coexBlePending && (now - lastAutoTriggerMs >= autoIntervalMs) && isRfCooldownElapsed(350U)) {
+      if (!wifiScanning && !bleScanning) {
+        lastAutoTriggerMs = now;
+        triggerScheduledRfCycle();
+      }
     }
   }
-` : `  if (!busyBench && autoEnabled && (now - lastAutoTriggerMs >= autoIntervalMs)) {
-    if (!wifiScanning && !bleScanning) {
-      lastAutoTriggerMs = now;
-      triggerScheduledRfCycle();
+` : `  if (!busyBench) {
+    maybeStartPendingCoexBle();
+    if (autoEnabled && !coexBlePending && (now - lastAutoTriggerMs >= autoIntervalMs) && isRfCooldownElapsed(350U)) {
+      if (!wifiScanning && !bleScanning) {
+        lastAutoTriggerMs = now;
+        triggerScheduledRfCycle();
+      }
     }
   }
 `}

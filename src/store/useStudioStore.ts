@@ -6,8 +6,10 @@ import {
   type ChartType,
   type ControlConfig,
   type AutoOrManual,
+  type SerialControlLinesMode,
   DEFAULT_BUFFER_SIZE,
   loadWorkspaceFromStorage,
+  parseControlLinesMode,
   saveWorkspaceToStorage,
 } from '../lib/workspace';
 import type { ConnectionStatus } from '../hooks/useWebSerial';
@@ -99,6 +101,7 @@ export interface StudioState {
   baudMode: AutoOrManual;
   bufferSize: number;
   bufferMode: AutoOrManual;
+  controlLinesMode: SerialControlLinesMode;
   bridgeWsUrl: string;
   bridgeToken: string;
   status: ConnectionStatus;
@@ -138,6 +141,7 @@ export interface StudioState {
   setBufferSize: (size: number) => void;
   setBufferSizeAuto: (size: number) => void;
   setBufferMode: (mode: AutoOrManual) => void;
+  setControlLinesMode: (mode: SerialControlLinesMode) => void;
   setBridgeConfig: (wsUrl: string, token: string) => void;
   setStatus: (status: ConnectionStatus) => void;
   setError: (err: string | null) => void;
@@ -176,6 +180,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   baudMode: initialProfile?.baudMode ?? 'auto',
   bufferSize: initialProfile?.bufferSize ?? DEFAULT_BUFFER_SIZE,
   bufferMode: initialProfile?.bufferMode ?? 'auto',
+  controlLinesMode: parseControlLinesMode(initialProfile?.controlLinesMode),
   bridgeWsUrl: initialBridgeConfig.bridgeWsUrl,
   bridgeToken: initialBridgeConfig.bridgeToken,
   status: 'disconnected',
@@ -256,6 +261,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setBufferMode: (bufferMode) => {
     set({ bufferMode });
+    get().saveWorkspace();
+  },
+
+  setControlLinesMode: (mode) => {
+    set({ controlLinesMode: parseControlLinesMode(mode) });
     get().saveWorkspace();
   },
 
@@ -364,6 +374,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       baudMode: s.baudMode,
       bufferSize: s.bufferSize,
       bufferMode: s.bufferMode,
+      controlLinesMode: s.controlLinesMode,
       sourceMode: s.sourceMode,
       controls: s.controls,
       widgetPrefs: s.widgetPrefs,

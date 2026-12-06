@@ -913,13 +913,17 @@ export function buildRfModeCommand(mode: RfMode): { cmd: 'rf_mode'; mode: RfMode
   return { cmd: 'rf_mode', mode };
 }
 
+export const DEFAULT_RF_AUTO_INTERVAL_MS = 1500;
+export const MIN_RF_AUTO_INTERVAL_MS = 1000;
+export const MAX_RF_AUTO_INTERVAL_MS = 60_000;
+
 export function buildRfAutoCommand(
   enabled: boolean,
-  intervalMs = 4000,
+  intervalMs = DEFAULT_RF_AUTO_INTERVAL_MS,
 ): { cmd: 'rf_auto'; enabled: boolean; interval_ms: number } {
   const safe = Number.isFinite(intervalMs)
-    ? Math.max(2000, Math.min(60_000, Math.round(intervalMs)))
-    : 4000;
+    ? Math.max(MIN_RF_AUTO_INTERVAL_MS, Math.min(MAX_RF_AUTO_INTERVAL_MS, Math.round(intervalMs)))
+    : DEFAULT_RF_AUTO_INTERVAL_MS;
   return { cmd: 'rf_auto', enabled: Boolean(enabled), interval_ms: safe };
 }
 

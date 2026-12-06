@@ -73,11 +73,11 @@ Switch between six focused tabs with number keys `1` through `6`. Press `]` to t
 When your board runs an **All-in-One Studio** sketch or prebuilt binary, it answers with an `os_studio` capability announcement (`proto`, `board`, `caps`, `mode`). The Tab Rail displays a pill (`Auto -> All -> Off`) next to the Inspector button, sends a debounced `tab_mode` command when you change tabs, dims unsupported tabs for hardware that lacks a radio (such as ESP32-S2 without BLE, ESP32-H2 without Wi-Fi, or Arduino AVR/STM32 without wireless), and provides a manual `Sync` button when no handshake has arrived yet.
 
 1. **`1 · Telemetry & DSP`**: Multi-column waveform grid (1, 2, or 3 columns), numeric gauges, live FFT plots, and signal metrology readouts.
-2. **`2 · Wireless & RF`**: 2.4 GHz Wi-Fi channel spectrum and RSSI analyzer (`2400` to `2486 MHz`, Ch 1 to 13, `HT20`/`HT40+`/`HT40-` spectral masks, `1/6/11` and `1/5/9/13` channel plan scoring), BLE advertiser scanner, split coexistence view, formula-safe CSV export, and **RF Bench**. RF Bench pairs zero-USB Web Bluetooth NUS GATT tests (`ATT MTU` up to `247 B`, Echo RTT, TX Burst, RX Stream, RFC 3550 jitter) with an opt-in LAN Wi-Fi `iperf`-mini server (`bridge/rfBenchServer.ts`), 2.4 GHz coexistence stress, and RSSI-vs-Throughput Pearson correlation. RF NDJSON envelopes (`{"rf":...}`) stay isolated from Tab 1 telemetry widgets.
+2. **`2 · Wireless & RF`**: 2.4 GHz Wi-Fi channel spectrum and RSSI analyzer (`2400` to `2486 MHz`, Ch 1 to 13, `HT20`/`HT40+`/`HT40-` spectral masks, `1/6/11` and `1/5/9/13` channel plan scoring), BLE advertiser scanner, split coexistence view, formula-safe CSV export, and **RF Bench** (`1500 ms` balanced default auto-scan cadence, `1000 ms` safe floor). Capability-aware controls adapt to the connected board (e.g., ESP8266 and MicroPython Wi-Fi boards hide BLE, Split Coex, and BLE RF Bench; ESP32-H2 hides Wi-Fi views). RF Bench pairs zero-USB Web Bluetooth NUS GATT tests (`ATT MTU` up to `247 B`, Echo RTT, TX Burst, RX Stream, RFC 3550 jitter) with an opt-in LAN Wi-Fi `iperf`-mini server (`bridge/rfBenchServer.ts`), 2.4 GHz coexistence stress, and RSSI-vs-Throughput Pearson correlation. RF NDJSON envelopes (`{"rf":...}`) stay isolated from Tab 1 telemetry widgets.
    <p><img src="screenshot-rf-ble-gatt.png" width="100%" alt="OpenSerial Studio RF Bench running live ESP32-S3 Web Bluetooth GATT Echo RTT"/></p>
 3. **`3 · Virtual Shield`**: Bidirectional hardware-in-the-loop (HIL) breadboard over flat UART NDJSON (`{"vs":...}` RX and `{"vs_in":...}` TX). Renders an HD44780 `16x2` or `20x4` character LCD (array overwrite and cursor `op:"print"` modes), 4-digit 7-segment display, 8-channel LED bank (`led_mask` or RGB `leds`), servo dial (`angle` / `pulse_us`), muted-by-default WebAudio buzzer, 4-key push button pad (`Q/W/E/R`, Active-Low or Active-High pin mask, zero-delay TX, auto-release on `blur`/`visibilitychange`), and a sensor injector (`phys`, `adc12`, `adc10`, `hum`, `dist`, and `echo_us` with Sine, Triangle, or Step waveforms). Ships with four presets (`Lab Starter`, `LCD Menu`, `PWM Actuator`, `IoT Sensor`), `*.shield.json` import/export, and the closed-loop `sim://virtual_shield` simulator.
    <p><img src="screenshot-virtual-shield.png" width="100%" alt="OpenSerial Studio Virtual Shield running live closed-loop LCD, 7-Segment, LED, and Servo HIL on ESP32-S3"/></p>
-4. **`4 · Framebuffer`**: `requestAnimationFrame` canvas reading typed pixel memory (`framebufferStore`) outside the React render path. Supports `80x60`, `160x120`, and `320x240` presets (protocol addresses up to `512x512`), `1x`/`2x`/`4x`/`Fit` zoom, RGB and 64-Core Heatmap views, cursor pixel readout (`X, Y -> #RRGGBB · CoreID`), and PNG export.
+4. **`4 · Framebuffer`**: `requestAnimationFrame` canvas reading typed pixel memory (`framebufferStore`) outside the React render path. Supports `80x60` (auto-selected when an `os_studio` board advertises `framebuffer`, while preserving manual resolution overrides), `160x120`, and `320x240` presets (protocol addresses up to `512x512`), `1x`/`2x`/`4x`/`Fit` zoom, RGB and 64-Core Heatmap views, cursor pixel readout (`X, Y -> #RRGGBB · CoreID`), and PNG export.
 5. **`5 · Console & Sniffer`**: 10,000-line virtualized ring buffer (`@tanstack/react-virtual`), plain and regex search with match stepping, stream filters (`All | RX | TX | MCP`), ASCII and raw HEX byte views, timestamps toggle, autoscroll lock, and `.log` export.
 6. **`6 · Control Panel`**: Drag-and-drop control groups (`@dnd-kit/sortable`) with Button (momentary), Slider (range), Toggle (latched), and Numeric controls. Pin any control to any tab Inspector.
 
@@ -85,6 +85,7 @@ The header switches between `USB` (Web Serial) and `Bridge` (WebSocket). The bot
 
 - **Scalable UI Text:** Adjust interface scale in **Settings -> UI Text Size** (`Compact 15px`, `Default 17px`, `Large 18px`) with live log row re-measurement.
 - **Baud Suggestion Banner:** Flags framing noise after a 1.5 s boot grace window and offers one-click reconnect pills without reopening the port, preventing unwanted ESP32 DTR/RTS resets. Skips binary `0xAA 0x55` pixel streams and native USB CDC (`0x303A`) devices.
+- **Control Lines (DTR / RTS) & Silent-Port Watchdog:** Configure USB serial DTR/RTS handling in **Settings -> Control Lines** (`Auto`, `No Touch`, `ESP Auto-Reset`, `Native USB CDC`). If a newly opened USB UART port delivers 0 bytes for 3 s, the watchdog runs one safe hardware reset and, if still silent, surfaces a **Safe Reset Board** recovery banner. Switching physical ports automatically clears stale telemetry, RF, Virtual Shield, Framebuffer, and Console state.
 
 ### ESP Web Flasher and Runtime NVS Wi-Fi
 
@@ -124,6 +125,18 @@ Click **`</>`** in the top header to generate 13 firmware templates (`src/lib/co
 - **All-in-One: STM32 HAL:** DMA idle-line UART C implementation (`HAL_UARTEx_ReceiveToIdle_DMA`, zero `malloc`) switching between Telemetry, Virtual Shield, and Framebuffer.
 - **All-in-One: MicroPython:** Non-blocking `select.poll()` script for RP2040 Pico, Pico W, and ESP32 that probes `network.WLAN` to advertise `rf_wifi` on Wi-Fi-capable boards.
 - **Focused Templates (8 additional targets):** Arduino/ESP32 JSON (`ArduinoJson` v7, static `rxBuffer[256]`), Arduino Zero-Lib Plotter, STM32 HAL + DMA Telemetry, MicroPython Telemetry, standalone ESP32-S3 Wireless & RF, and standalone Virtual Shield HAL shims (STM32 HAL C, Arduino/ESP32, MicroPython).
+
+### Verification Matrix (Physical Silicon, Toolchains & 11-MCU FIL Simulator)
+
+We distinguish transparently between targets bench-tested on physical hardware, targets compiled to vendor binaries, and targets verified through our host-compiled Firmware-in-the-Loop (FIL) testbench (`tests/v3_8_3_rf_cadence_and_esp8266.test.ts`):
+
+| Verification Tier | Scope & Targets | What Is Verified |
+| :--- | :--- | :--- |
+| **1. Physical Silicon Hardware** (bench-tested) | **ESP32-S3** (Wi-Fi + BLE 5.0 + Native USB CDC/UART), **ESP8266EX** (NodeMCU v2 / CP210x) | Live USB Web Serial streaming, `Zero-RF` cold boot, real on-die `Temp_C` (omitted on sensorless MCUs), live `Wi-Fi 2.4 GHz` & `BLE` scanning, Split Coex cooldown, BLE GATT RF Bench (S3), Virtual Shield HIL, `80×60` Framebuffer, and `esptool-js` Web Flasher. |
+| **2. Official Vendor Toolchains** (`arduino-cli`) | **16 prebuilt firmware targets** (`ESP32`, `ESP32-S3`, `ESP32-C3`, `ESP32-C6`, `ESP32-S2`, `ESP32-H2`, `ESP8266` UART/CDC + standalone RF & Shield) | Full `esp32:esp32` and `esp8266:esp8266` Core compilation to flashable `.bin` artifacts with SHA-256 manifest verification (`scripts/build-firmware.mjs`). |
+| **3. 11-MCU FIL Simulator** (`g++/gcc -Wall -Wextra -Werror` + Python VM) | **6× ESP32-Family** (`ESP32`, `S3`, `C3`, `C6`, `S2`, `H2`), **ESP8266**, **Arduino AVR**, **STM32 HAL**, **2× MicroPython** (Wi-Fi & MCU) | Compiles & executes the generated firmware source against stateful HAL/radio/DMA/UAF-poison mocks wired into the live TypeScript parsers (`os_studio`, hardware `Temp_C` gating, `>= 350 ms` RF coex cooldown, `S2`/`H2` radio clamps, ESP8266 `14 dBm` & zero-UAF SSIDs, STM32 `-0.xxx` sign formatting, Virtual Shield `vs_in`, `80×60` binary pixels). |
+
+*(Hardware targets beyond ESP32-S3 and ESP8266EX are verified via Tiers 2 and 3; live silicon spot checks from contributors are welcome.)*
 
 ### Bridge Daemon, Homelab Server, and MCP Tools
 
@@ -265,7 +278,7 @@ npm run bridge -- --no-mcp --static-dir ./dist --ws-host 127.0.0.1 --ws-port 876
 # Optional flags/env: OPENSERIAL_BRIDGE_TOKEN=<secret> --allow-origin https://openserial-studio.pages.dev --show-all-ports
 
 # Rebuild all 16 prebuilt firmware targets across 7 ESP chip families into public/firmware/
-npm run firmware:build -- --version 3.8.2
+npm run firmware:build -- --version 3.8.3
 
 # Deploy static frontend (including prebuilt firmware binaries) to Cloudflare Pages
 npm run build && npx wrangler pages deploy dist --branch main

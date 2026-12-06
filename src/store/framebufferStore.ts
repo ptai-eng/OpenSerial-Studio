@@ -4,7 +4,7 @@ import {
   type ResolutionPreset,
   RESOLUTION_PRESETS,
   getCoreHeatmapRgb,
-} from '../lib/framebuffer';
+} from '../lib/framebuffer.ts';
 
 export interface FramebufferState {
   resolution: ResolutionPreset;
@@ -20,6 +20,8 @@ export interface FramebufferState {
 }
 
 class FramebufferStore {
+  private userSelectedResolution = false;
+
   public state: FramebufferState = {
     resolution: RESOLUTION_PRESETS[0], // 160x120
     viewMode: 'rgb',
@@ -61,9 +63,43 @@ class FramebufferStore {
     for (const l of this.listeners) l();
   }
 
-  public setResolution(res: ResolutionPreset): void {
+  public setResolution(res: ResolutionPreset, manual = true): void {
+    this.userSelectedResolution = manual;
     this.state.resolution = res;
     this.clear();
+  }
+
+  public applyStudioResolutionPreset(res: ResolutionPreset): boolean {
+    if (this.userSelectedResolution) return false;
+    if (
+      this.state.resolution.width === res.width &&
+      this.state.resolution.height === res.height
+    ) {
+      return false;
+    }
+    this.state.resolution = res;
+    if (this.state.pixelsMap.size > 0) {
+      const kept = new Map<number, PixelData>();
+      const cores = new Set<number>();
+      this.state.pixelsMap.forEach((p) => {
+        if (p.x >= 0 && p.x < res.width && p.y >= 0 && p.y < res.height) {
+          kept.set(p.y * res.width + p.x, p);
+          cores.add(p.coreId);
+        }
+      });
+      this.state.pixelsMap = kept;
+      this.state.activeCores = cores;
+      this.state.pixelCount = kept.size;
+      this.state.activeCoreCount = cores.size;
+    }
+    this.state.isDirty = true;
+    this.notify();
+    return true;
+  }
+
+  public resetStudioResolutionAuto(): void {
+    this.userSelectedResolution = false;
+    this.applyStudioResolutionPreset(RESOLUTION_PRESETS[0]);
   }
 
   public setViewMode(mode: CanvasViewMode): void {

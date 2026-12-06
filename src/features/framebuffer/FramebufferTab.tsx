@@ -56,6 +56,7 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
   // Subscribe to store updates
   useEffect(() => {
     const unsubscribe = framebufferStore.subscribe(() => {
+      setResolution(framebufferStore.state.resolution);
       setPixelCount(framebufferStore.state.pixelCount);
       setActiveCoreCount(framebufferStore.state.activeCoreCount);
       setThroughput(framebufferStore.state.throughput);
