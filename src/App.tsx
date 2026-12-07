@@ -33,6 +33,7 @@ import {
 import { useWebSerial } from './hooks/useWebSerial';
 import { useDataLogger } from './hooks/useDataLogger';
 import { useHotkeys } from './hooks/useHotkeys';
+import { useThemeSync } from './hooks/useThemeSync';
 import { useStudioStore, UI_FONT_SCALE_PX } from './store/useStudioStore';
 import { framebufferStore } from './store/framebufferStore';
 import { useRfStore } from './store/rfStore';
@@ -104,6 +105,7 @@ import {
 import { cn } from './lib/utils';
 
 function App() {
+  useThemeSync();
   useHotkeys();
 
   const {

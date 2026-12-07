@@ -35,7 +35,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'logo.svg'],
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'logo.svg', 'theme-init.js'],
       workbox: {
         globIgnores: ['**/firmware/**'],
         navigateFallbackDenylist: [/^\/api\//, /^\/ws(?:\/|$|\?)/, /^\/firmware\//],
@@ -44,8 +44,8 @@ export default defineConfig({
         name: 'OpenSerial Studio',
         short_name: 'OpenSerial',
         description: 'Universal Hardware Dashboard using Web Serial & Homelab Bridge',
-        theme_color: '#09090b',
-        background_color: '#09090b',
+        theme_color: '#08090b',
+        background_color: '#08090b',
         display: 'standalone',
         icons: [
           {

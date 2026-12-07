@@ -1,0 +1,142 @@
+@theme {
+  --font-sans: 'Geist Variable', 'Inter', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', monospace;
+
+  /* Neutrals: Linear-like cool gray (DARK = default) */
+  --color-bg: #08090b;
+  --color-surface: #0f1114;
+  --color-surface-2: #15181c;
+  --color-surface-hover: #1c2026;
+  --color-inset: #060709;
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-line-strong: rgb(255 255 255 / 0.14);
+  --color-fg: #eef1f5;
+  --color-fg-muted: #a3abb7;
+  --color-fg-subtle: #828b97;
+
+  /* Signal Cyan */
+  --color-accent: #22d3ee;
+  --color-accent-fg: #22d3ee;
+  --color-accent-solid: #22d3ee;
+  --color-on-accent: #031b22;
+  --color-accent-dim: color-mix(in oklab, var(--color-accent) 12%, transparent);
+  --color-accent-border: color-mix(in oklab, var(--color-accent) 30%, transparent);
+
+  /* Semantic Status (base for icon/dot/border, fg for text on tinted fills) */
+  --color-ok: #34d399;
+  --color-ok-fg: #34d399;
+  --color-ok-dim: color-mix(in oklab, var(--color-ok) 12%, transparent);
+  --color-ok-border: color-mix(in oklab, var(--color-ok) 30%, transparent);
+
+  --color-warn: #fbbf24;
+  --color-warn-fg: #fbbf24;
+  --color-warn-dim: color-mix(in oklab, var(--color-warn) 12%, transparent);
+  --color-warn-border: color-mix(in oklab, var(--color-warn) 32%, transparent);
+
+  --color-err: #f87171;
+  --color-err-fg: #fca5a5;
+  --color-err-dim: color-mix(in oklab, var(--color-err) 12%, transparent);
+  --color-err-border: color-mix(in oklab, var(--color-err) 32%, transparent);
+
+  /* 8-color chart & Wi-Fi AP trace palette (pure hex) */
+  --color-chart-1: #22d3ee;
+  --color-chart-2: #34d399;
+  --color-chart-3: #fbbf24;
+  --color-chart-4: #38bdf8;
+  --color-chart-5: #fb7185;
+  --color-chart-6: #2dd4bf;
+  --color-chart-7: #a78bfa;
+  --color-chart-8: #60a5fa;
+
+  /* Canvas 2D tokens (pure hex/rgb, no color-mix) */
+  --color-canvas-bg: #08090b;
+  --color-canvas-plot: #0d0f13;
+  --color-canvas-grid: rgb(255 255 255 / 0.06);
+  --color-canvas-axis: rgb(255 255 255 / 0.14);
+  --color-canvas-label: #828b97;
+
+  /* Elevation */
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 0 0 1px var(--color-line);
+
+  /* Temporary backward-compat aliases (removed at end of Phase 3) */
+  --color-line-hover: var(--color-line-strong);
+  --color-accent-blue: var(--color-accent);
+  --color-accent-green: var(--color-ok);
+}
+
+:root[data-theme='light'] {
+  --color-bg: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-surface-2: #f1f3f6;
+  --color-surface-hover: #e9ecf1;
+  --color-inset: #f3f5f8;
+  --color-line: #e4e7ec;
+  --color-line-strong: #d0d5dd;
+  --color-fg: #0d1117;
+  --color-fg-muted: #4b5563;
+  --color-fg-subtle: #5c6675;
+
+  --color-accent: #0891b2;
+  --color-accent-fg: #0c637a;
+  --color-accent-solid: #0e7490;
+  --color-on-accent: #ffffff;
+
+  --color-ok: #059669;
+  --color-ok-fg: #065f46;
+  --color-warn: #d97706;
+  --color-warn-fg: #92400e;
+  --color-err: #dc2626;
+  --color-err-fg: #991b1b;
+
+  --color-chart-1: #0891b2;
+  --color-chart-2: #059669;
+  --color-chart-3: #b45309;
+  --color-chart-4: #0284c7;
+  --color-chart-5: #e11d48;
+  --color-chart-6: #0d9488;
+  --color-chart-7: #7c3aed;
+  --color-chart-8: #2563eb;
+
+  --color-canvas-bg: #ffffff;
+  --color-canvas-plot: #fafbfc;
+  --color-canvas-grid: #eceff3;
+  --color-canvas-axis: #cbd2dc;
+  --color-canvas-label: #5c6675;
+
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.05);
+  --shadow-pop: 0 12px 32px -8px rgb(16 24 40 / 0.18), 0 0 0 1px var(--color-line);
+}
+
+:root {
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+@custom-variant light (&:where([data-theme=light], [data-theme=light] *));
+
+@media (prefers-contrast: more) {
+  :root {
+    --color-line: rgb(255 255 255 / 0.18);
+    --color-line-strong: rgb(255 255 255 / 0.30);
+    --color-fg-subtle: #a3abb7;
+  }
+
+  :root[data-theme='light'] {
+    --color-line: #b8c0cc;
+    --color-line-strong: #8b95a5;
+    --color-fg-subtle: #4b5563;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

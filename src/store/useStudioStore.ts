@@ -20,9 +20,18 @@ import {
   type StudioModeOverride,
 } from '../lib/studioSync';
 import type { TerminalLogEntry } from '../components/widgets/TerminalLog';
+import {
+  detectInitialThemePref,
+  mergeUiPrefs,
+  resolveTheme,
+  UI_PREFS_STORAGE_KEY,
+  type ResolvedTheme,
+  type ThemePref,
+} from '../lib/theme/themePrefs';
 
 export type SourceMode = 'usb' | 'bridge';
 export type UiFontScale = 'compact' | 'default' | 'large';
+export type { ThemePref, ResolvedTheme };
 
 export const UI_FONT_SCALE_PX: Record<UiFontScale, number> = {
   compact: 15,
@@ -31,7 +40,6 @@ export const UI_FONT_SCALE_PX: Record<UiFontScale, number> = {
 };
 
 const BRIDGE_CONFIG_STORAGE_KEY = 'openserial_studio_bridge_v1';
-const UI_PREFS_STORAGE_KEY = 'openserial_studio_ui_v1';
 
 interface PersistedBridgeConfig {
   bridgeWsUrl: string;
@@ -40,6 +48,7 @@ interface PersistedBridgeConfig {
 
 interface PersistedUiPrefs {
   uiFontScale: UiFontScale;
+  themePref: ThemePref;
 }
 
 function loadBridgeConfigFromStorage(): PersistedBridgeConfig {
@@ -66,26 +75,36 @@ function saveBridgeConfigToStorage(config: PersistedBridgeConfig): void {
   }
 }
 
+function getSystemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return true;
+  }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
 function loadUiPrefsFromStorage(): PersistedUiPrefs {
+  const storage = typeof localStorage !== 'undefined' ? localStorage : null;
+  const themePref = detectInitialThemePref(storage);
   try {
-    if (typeof localStorage === 'undefined') return { uiFontScale: 'default' };
-    const raw = localStorage.getItem(UI_PREFS_STORAGE_KEY);
-    if (!raw) return { uiFontScale: 'default' };
+    if (!storage) return { uiFontScale: 'default', themePref };
+    const raw = storage.getItem(UI_PREFS_STORAGE_KEY);
+    if (!raw) return { uiFontScale: 'default', themePref };
     const parsed = JSON.parse(raw) as Partial<PersistedUiPrefs>;
     const scale = parsed.uiFontScale;
     if (scale === 'compact' || scale === 'default' || scale === 'large') {
-      return { uiFontScale: scale };
+      return { uiFontScale: scale, themePref };
     }
-    return { uiFontScale: 'default' };
+    return { uiFontScale: 'default', themePref };
   } catch {
-    return { uiFontScale: 'default' };
+    return { uiFontScale: 'default', themePref };
   }
 }
 
-function saveUiPrefsToStorage(prefs: PersistedUiPrefs): void {
+function saveUiPrefsPatchToStorage(patch: Partial<PersistedUiPrefs>): void {
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(UI_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    const existing = localStorage.getItem(UI_PREFS_STORAGE_KEY);
+    localStorage.setItem(UI_PREFS_STORAGE_KEY, mergeUiPrefs(existing, patch));
   } catch {
     // Ignore storage quota errors
   }
@@ -97,6 +116,9 @@ export interface StudioState {
   inspectorOpen: boolean;
   sourceMode: SourceMode;
   uiFontScale: UiFontScale;
+  themePref: ThemePref;
+  resolvedTheme: ResolvedTheme;
+  themeVersion: number;
   baudRate: number;
   baudMode: AutoOrManual;
   bufferSize: number;
@@ -127,6 +149,7 @@ export interface StudioState {
   // Modals & UI State
   isCodeGenOpen: boolean;
   isSettingsOpen: boolean;
+  isFlashing: boolean;
   studioDevice: StudioDeviceState | null;
   studioModeOverride: StudioModeOverride;
 
@@ -136,6 +159,9 @@ export interface StudioState {
   setInspectorOpen: (open: boolean) => void;
   setSourceMode: (mode: SourceMode) => void;
   setUiFontScale: (scale: UiFontScale) => void;
+  setThemePref: (pref: ThemePref) => void;
+  syncResolvedTheme: (resolved: ResolvedTheme) => void;
+  setIsFlashing: (flashing: boolean) => void;
   setBaudRate: (rate: number) => void;
   setBaudMode: (mode: AutoOrManual) => void;
   setBufferSize: (size: number) => void;
@@ -170,12 +196,16 @@ export interface StudioState {
 const initialProfile = loadWorkspaceFromStorage();
 const initialBridgeConfig = loadBridgeConfigFromStorage();
 const initialUiPrefs = loadUiPrefsFromStorage();
+const initialResolvedTheme = resolveTheme(initialUiPrefs.themePref, getSystemPrefersDark());
 
 export const useStudioStore = create<StudioState>((set, get) => ({
   activeTab: initialProfile?.activeTab ?? 'telemetry',
   inspectorOpen: initialProfile?.inspectorOpen ?? true,
   sourceMode: initialProfile?.sourceMode ?? 'usb',
   uiFontScale: initialUiPrefs.uiFontScale,
+  themePref: initialUiPrefs.themePref,
+  resolvedTheme: initialResolvedTheme,
+  themeVersion: 0,
   baudRate: initialProfile?.baudRate ?? 115200,
   baudMode: initialProfile?.baudMode ?? 'auto',
   bufferSize: initialProfile?.bufferSize ?? DEFAULT_BUFFER_SIZE,
@@ -203,6 +233,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   isCodeGenOpen: false,
   isSettingsOpen: false,
+  isFlashing: false,
   studioDevice: null,
   studioModeOverride: 'auto',
 
@@ -234,8 +265,28 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setUiFontScale: (uiFontScale) => {
     set({ uiFontScale });
-    saveUiPrefsToStorage({ uiFontScale });
+    saveUiPrefsPatchToStorage({ uiFontScale });
   },
+
+  setThemePref: (themePref) => {
+    const resolved = resolveTheme(themePref, getSystemPrefersDark());
+    set((s) => ({
+      themePref,
+      resolvedTheme: resolved,
+      themeVersion: s.resolvedTheme !== resolved ? s.themeVersion + 1 : s.themeVersion,
+    }));
+    saveUiPrefsPatchToStorage({ themePref });
+  },
+
+  syncResolvedTheme: (resolved) => {
+    set((s) =>
+      s.resolvedTheme === resolved
+        ? s
+        : { resolvedTheme: resolved, themeVersion: s.themeVersion + 1 },
+    );
+  },
+
+  setIsFlashing: (isFlashing) => set({ isFlashing }),
 
   setBaudRate: (rate) => {
     set({ baudRate: rate });
