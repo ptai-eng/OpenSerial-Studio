@@ -455,7 +455,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
     <div className="space-y-4">
       {/* Sub-mode switcher: Wi-Fi LAN iperf-mini vs BLE GATT Web Bluetooth */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center rounded-xl bg-zinc-900 border border-white/10 p-1">
+        <div className="flex items-center rounded-xl bg-surface-2 border border-line p-1">
           <button
             type="button"
             disabled={!uiCaps.hasWifi}
@@ -463,8 +463,8 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
             className={cn(
               'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
               subTab === 'wifi'
-                ? 'bg-zinc-800 text-cyan-300 border border-white/10'
-                : 'text-zinc-400 hover:text-zinc-200 border border-transparent',
+                ? 'bg-surface text-accent-fg border border-line shadow-card'
+                : 'text-fg-muted hover:text-fg border border-transparent',
             )}
           >
             <Wifi className="w-3.5 h-3.5" />
@@ -477,14 +477,14 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
             className={cn(
               'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
               subTab === 'ble'
-                ? 'bg-zinc-800 text-cyan-300 border border-white/10'
-                : 'text-zinc-400 hover:text-zinc-200 border border-transparent',
+                ? 'bg-surface text-accent-fg border border-line shadow-card'
+                : 'text-fg-muted hover:text-fg border border-transparent',
             )}
           >
             <Bluetooth className="w-3.5 h-3.5" />
             BLE GATT (Web Bluetooth)
             {ble.connectionState === 'connected' && (
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              <span className="w-1.5 h-1.5 rounded-full bg-ok" />
             )}
           </button>
         </div>
@@ -492,7 +492,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
         <button
           type="button"
           onClick={() => onOpenCodeGen(uiCaps.recommendedFirmwarePlatform)}
-          className="text-xs text-cyan-300 hover:text-cyan-200 underline underline-offset-4"
+          className="text-xs text-accent-fg hover:underline underline-offset-4"
         >
           Get {uiCaps.firmwareButtonLabel}
         </button>
@@ -501,31 +501,31 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
       {subTab === 'wifi' ? (
         <div className="space-y-4">
           {/* Guided 3-Step Setup: 1. Board Wi-Fi Creds + 2. LAN Bridge Server */}
-          <div className="rounded-xl border border-white/10 bg-[#0c0c0f] p-3.5 space-y-3">
+          <div className="rounded-xl border border-line bg-surface shadow-card p-3.5 space-y-3">
             {/* Step 1: Board Wi-Fi STA Status & Inline USB Provisioning */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-line">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-zinc-900 border border-white/15 font-mono text-[10px] text-zinc-300 shrink-0">
+                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-surface-2 border border-line-strong font-mono text-[10px] text-fg-muted shrink-0">
                   1
                 </span>
                 <KeyRound
                   className={cn(
                     'w-3.5 h-3.5 shrink-0',
-                    wifiSaved || wifi.wifiIp ? 'text-emerald-400' : 'text-amber-400',
+                    wifiSaved || wifi.wifiIp ? 'text-ok' : 'text-warn',
                   )}
                 />
                 {wifiSaved || wifi.wifiIp ? (
-                  <span className="text-zinc-200">
+                  <span className="text-fg">
                     Board Wi-Fi STA:{' '}
-                    <span className="font-mono text-emerald-300">
+                    <span className="font-mono text-ok-fg">
                       {savedSsid || 'Connected'}
                     </span>
                     {wifi.wifiIp ? (
-                      <span className="text-zinc-400 font-mono"> · {wifi.wifiIp}</span>
+                      <span className="text-fg-muted font-mono"> · {wifi.wifiIp}</span>
                     ) : null}
                   </span>
                 ) : (
-                  <span className="text-amber-200/90">
+                  <span className="text-warn-fg">
                     Board Wi-Fi STA not configured — save your 2.4 GHz router SSID/password to board over USB first.
                   </span>
                 )}
@@ -534,7 +534,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setShowWifiProvision((v) => !v)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-zinc-900 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/15 transition-colors"
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-surface-2 text-accent-fg border border-accent-border hover:bg-accent-dim transition-colors"
               >
                 <KeyRound className="w-3 h-3" />
                 {showWifiProvision ? 'Hide Wi-Fi Setup' : wifiSaved ? 'Change Wi-Fi' : 'Configure Wi-Fi (USB)'}
@@ -544,17 +544,17 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
             {showWifiProvision && (
               <div
                 data-testid="rf-bench-wifi-provision-panel"
-                className="rounded-lg bg-zinc-900/70 border border-white/10 p-3 space-y-2.5"
+                className="rounded-lg bg-surface-2 border border-line p-3 space-y-2.5"
               >
                 {sourceMode === 'bridge' || !onWriteRedactedUsb ? (
-                  <p className="text-[11px] text-amber-300/90 leading-relaxed">
-                    Wi-Fi NVS/EEPROM provisioning is restricted to direct <strong className="text-amber-200">USB Web Serial</strong> (blocked over Bridge WebSocket for security). Connect directly via USB or use Web Flasher NVS Provisioning.
+                  <p className="text-[11px] text-warn-fg leading-relaxed">
+                    Wi-Fi NVS/EEPROM provisioning is restricted to direct <strong className="text-fg">USB Web Serial</strong> (blocked over Bridge WebSocket for security). Connect directly via USB or use Web Flasher NVS Provisioning.
                   </p>
                 ) : (
                   <>
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
                       <div className="sm:col-span-4 space-y-1">
-                        <label htmlFor="rf-bench-wifi-ssid" className="text-[11px] font-medium text-zinc-400">
+                        <label htmlFor="rf-bench-wifi-ssid" className="text-[11px] font-medium text-fg-muted">
                           2.4 GHz Wi-Fi SSID
                         </label>
                         <input
@@ -564,11 +564,11 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                           onChange={(e) => setProvSsid(e.target.value)}
                           placeholder={savedSsid || 'MyRouter_2.4G'}
                           maxLength={32}
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-white/10 text-xs font-mono text-zinc-100 focus:outline-none focus:border-cyan-500/50"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-inset border border-line text-xs font-mono text-fg focus:outline-none focus:border-accent"
                         />
                       </div>
                       <div className="sm:col-span-4 space-y-1">
-                        <label htmlFor="rf-bench-wifi-pass" className="text-[11px] font-medium text-zinc-400">
+                        <label htmlFor="rf-bench-wifi-pass" className="text-[11px] font-medium text-fg-muted">
                           Passphrase (8–63 chars, or blank for Open)
                         </label>
                         <div className="relative">
@@ -579,12 +579,12 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                             onChange={(e) => setProvPass(e.target.value)}
                             placeholder="WPA2 passphrase"
                             maxLength={63}
-                            className="w-full pl-2.5 pr-8 py-1.5 rounded-lg bg-zinc-950 border border-white/10 text-xs font-mono text-zinc-100 focus:outline-none focus:border-cyan-500/50"
+                            className="w-full pl-2.5 pr-8 py-1.5 rounded-lg bg-inset border border-line text-xs font-mono text-fg focus:outline-none focus:border-accent"
                           />
                           <button
                             type="button"
                             onClick={() => setProvShowPass((v) => !v)}
-                            className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-fg-subtle hover:text-fg"
                             aria-label={provShowPass ? 'Hide passphrase' : 'Show passphrase'}
                           >
                             {provShowPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
@@ -596,7 +596,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                           type="button"
                           disabled={!isConnected || !provValidation.valid || provBusy}
                           onClick={() => void handleSaveWifiCreds()}
-                          className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                          className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-accent-dim text-accent-fg border border-accent-border hover:bg-accent/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                         >
                           {provBusy ? 'Saving...' : 'Save to Board'}
                         </button>
@@ -604,7 +604,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                           type="button"
                           disabled={!isConnected || provBusy}
                           onClick={() => void handleClearWifiCreds()}
-                          className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-950 text-zinc-400 border border-white/10 hover:text-rose-300 hover:border-rose-500/30 disabled:opacity-40 transition-colors"
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-surface text-fg-muted border border-line hover:text-err-fg hover:border-err-border disabled:opacity-40 transition-colors"
                           title="Clear saved Wi-Fi credentials from board NVS/EEPROM"
                         >
                           Clear
@@ -612,13 +612,13 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                       </div>
                     </div>
                     {!provValidation.valid && provSsid.length > 0 && (
-                      <p className="text-[11px] text-amber-300">{provValidation.error}</p>
+                      <p className="text-[11px] text-warn-fg">{provValidation.error}</p>
                     )}
                     {provFeedback && (
                       <p
                         className={cn(
                           'text-[11px]',
-                          provFeedback.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300',
+                          provFeedback.kind === 'ok' ? 'text-ok-fg' : 'text-err-fg',
                         )}
                       >
                         {provFeedback.msg}
@@ -632,37 +632,37 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
             {/* Step 2: LAN Bridge Server Status & Firewall Hint */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-zinc-900 border border-white/15 font-mono text-[10px] text-zinc-300 shrink-0">
+                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-surface-2 border border-line-strong font-mono text-[10px] text-fg-muted shrink-0">
                   2
                 </span>
                 <ShieldCheck
                   className={cn(
                     'w-4 h-4 shrink-0',
-                    bridgeInfo?.enabled ? 'text-emerald-400' : 'text-zinc-500',
+                    bridgeInfo?.enabled ? 'text-ok' : 'text-fg-subtle',
                   )}
                 />
                 {bridgeInfo?.enabled ? (
-                  <span className="text-zinc-200">
-                    Bridge <span className="font-mono text-emerald-300">--rf-bench</span> active ·
-                    TCP <span className="font-mono text-cyan-300">:{bridgeInfo.tcpPort}</span> / UDP{' '}
-                    <span className="font-mono text-cyan-300">:{bridgeInfo.udpPort}</span>{' '}
-                    <span className="text-zinc-500">(RFC 1918 LAN + loopback only · 64 MB cap)</span>
+                  <span className="text-fg">
+                    Bridge <span className="font-mono text-ok-fg">--rf-bench</span> active ·
+                    TCP <span className="font-mono text-accent-fg">:{bridgeInfo.tcpPort}</span> / UDP{' '}
+                    <span className="font-mono text-accent-fg">:{bridgeInfo.udpPort}</span>{' '}
+                    <span className="text-fg-subtle">(RFC 1918 LAN + loopback only · 64 MB cap)</span>
                   </span>
                 ) : (
-                  <span className="flex flex-wrap items-center gap-1.5 text-zinc-400">
+                  <span className="flex flex-wrap items-center gap-1.5 text-fg-muted">
                     <span>Start LAN iperf-mini server on your PC:</span>
-                    <code className="px-1.5 py-0.5 rounded bg-zinc-900 border border-white/10 text-cyan-300 font-mono text-[11px]">
+                    <code className="px-1.5 py-0.5 rounded bg-inset border border-line text-accent-fg font-mono text-[11px]">
                       {bridgeRfBenchCommand}
                     </code>
                     <button
                       type="button"
                       onClick={handleCopyBridgeCmd}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-900 border border-white/10 text-[11px] text-zinc-300 hover:text-cyan-300 hover:border-cyan-500/30 transition-colors"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-2 border border-line text-[11px] text-fg-muted hover:text-accent-fg hover:border-accent-border transition-colors"
                       title="Copy Bridge --rf-bench command"
                     >
                       {copiedBridgeCmd ? (
                         <>
-                          <Check className="w-3 h-3 text-emerald-400" />
+                          <Check className="w-3 h-3 text-ok" />
                           Copied
                         </>
                       ) : (
@@ -679,7 +679,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setShowFirewallHint((v) => !v)}
-                className="flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-200"
+                className="flex items-center gap-1 text-[11px] text-fg-muted hover:text-fg"
               >
                 <Info className="w-3.5 h-3.5" />
                 {showFirewallHint ? 'Hide LAN & Firewall Guide' : 'LAN & Firewall Guide'}
@@ -688,7 +688,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
 
             {bridgeInfo?.enabled && bridgeInfo.lanHosts.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="text-zinc-500">Detected LAN targets:</span>
+                <span className="text-fg-subtle">Detected LAN targets:</span>
                 {bridgeInfo.lanHosts.map((ip) => (
                   <button
                     key={ip}
@@ -697,8 +697,8 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                     className={cn(
                       'px-2 py-0.5 rounded-md font-mono border transition-colors',
                       wifiHost === ip
-                        ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40'
-                        : 'bg-zinc-900 text-zinc-300 border-white/10 hover:border-cyan-500/30',
+                        ? 'bg-accent-dim text-accent-fg border-accent-border'
+                        : 'bg-surface-2 text-fg-muted border-line hover:border-accent-border hover:text-fg',
                     )}
                   >
                     {ip}
@@ -708,22 +708,22 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
             )}
 
             {showFirewallHint && (
-              <div className="rounded-lg bg-zinc-900/80 border border-white/10 p-3 text-[11px] text-zinc-400 space-y-1.5 leading-relaxed">
+              <div className="rounded-lg bg-surface-2 border border-line p-3 text-[11px] text-fg-muted space-y-1.5 leading-relaxed">
                 <p>
-                  <strong className="text-zinc-200">Windows host:</strong> Binding{' '}
-                  <code className="font-mono text-cyan-300">--rf-bench-host 0.0.0.0</code> triggers a
-                  Windows Defender Firewall prompt — allow <strong className="text-zinc-200">Private networks</strong>{' '}
+                  <strong className="text-fg">Windows host:</strong> Binding{' '}
+                  <code className="font-mono text-accent-fg">--rf-bench-host 0.0.0.0</code> triggers a
+                  Windows Defender Firewall prompt — allow <strong className="text-fg">Private networks</strong>{' '}
                   for <code className="font-mono">node.exe</code> (inbound TCP 8766 / UDP 8767).
                 </p>
                 <p>
-                  <strong className="text-zinc-200">Linux Homelab:</strong> Enable{' '}
-                  <code className="font-mono text-cyan-300">OPENSERIAL_RF_BENCH=1</code> in{' '}
+                  <strong className="text-fg">Linux Homelab:</strong> Enable{' '}
+                  <code className="font-mono text-accent-fg">OPENSERIAL_RF_BENCH=1</code> in{' '}
                   <code className="font-mono">/etc/openserial-studio/bridge.env</code> and allow ONLY your
                   local LAN subnet in <code className="font-mono">ufw</code>/<code className="font-mono">nftables</code>{' '}
                   (Tailscale CGNAT <code className="font-mono">100.64.0.0/10</code> is intentionally rejected).
                 </p>
                 <p>
-                  <strong className="text-zinc-200">Privacy note:</strong> Without{' '}
+                  <strong className="text-fg">Privacy note:</strong> Without{' '}
                   <code className="font-mono">OPENSERIAL_BRIDGE_TOKEN</code>, detected LAN IPs are visible to
                   allowed local/origin browser tabs; with a token configured, unauthenticated{' '}
                   <code className="font-mono">/api/health</code> returns only{' '}
@@ -734,12 +734,12 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
           </div>
 
           {/* Wi-Fi Benchmark Controls */}
-          <div className="rounded-xl border border-white/10 bg-[#0c0c0f] p-4 space-y-3">
+          <div className="rounded-xl border border-line bg-surface shadow-card p-4 space-y-3">
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
               {/* Protocol */}
               <div className="md:col-span-3 space-y-1">
-                <label className="text-[11px] font-medium text-zinc-400">Protocol</label>
-                <div className="grid grid-cols-3 rounded-lg bg-zinc-900 border border-white/10 p-0.5">
+                <label className="text-[11px] font-medium text-fg-muted">Protocol</label>
+                <div className="grid grid-cols-3 rounded-lg bg-surface-2 border border-line p-0.5">
                   {(
                     [
                       { id: 'tcp_tx', label: 'TCP TX' },
@@ -755,8 +755,8 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                       className={cn(
                         'py-1 rounded-md text-[11px] font-medium transition-colors disabled:opacity-50',
                         wifiProto === p.id
-                          ? 'bg-zinc-800 text-cyan-300 border border-white/10'
-                          : 'text-zinc-400 hover:text-zinc-200 border border-transparent',
+                          ? 'bg-surface text-accent-fg border border-line shadow-card'
+                          : 'text-fg-muted hover:text-fg border border-transparent',
                       )}
                     >
                       {p.label}
@@ -770,7 +770,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                 <label
                   htmlFor="rf-bench-host"
                   title="Target LAN IPv4 / IPv6 / Hostname"
-                  className="text-[11px] font-medium text-zinc-400"
+                  className="text-[11px] font-medium text-fg-muted"
                 >
                   Target Host (LAN)
                 </label>
@@ -782,17 +782,17 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   onChange={(e) => setWifiHost(e.target.value)}
                   placeholder="192.168.1.50"
                   className={cn(
-                    'w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border text-xs font-mono text-zinc-100 focus:outline-none',
+                    'w-full px-2.5 py-1.5 rounded-lg bg-inset border text-xs font-mono text-fg focus:outline-none',
                     validWifiHost
-                      ? 'border-white/10 focus:border-cyan-500/50'
-                      : 'border-rose-500/60 focus:border-rose-400',
+                      ? 'border-line focus:border-accent'
+                      : 'border-err focus:border-err',
                   )}
                 />
               </div>
 
               {/* Port */}
               <div className="md:col-span-2 space-y-1">
-                <label htmlFor="rf-bench-port" className="text-[11px] font-medium text-zinc-400">
+                <label htmlFor="rf-bench-port" className="text-[11px] font-medium text-fg-muted">
                   Port
                 </label>
                 <input
@@ -803,13 +803,13 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   max={65535}
                   value={wifiPort}
                   onChange={(e) => setWifiPort(Number(e.target.value) || RF_BENCH_DEFAULT_TCP_PORT)}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs font-mono text-zinc-100 focus:outline-none focus:border-cyan-500/50"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-inset border border-line text-xs font-mono text-fg focus:outline-none focus:border-accent"
                 />
               </div>
 
               {/* Duration */}
               <div className="md:col-span-2 space-y-1">
-                <label htmlFor="rf-bench-dur" className="text-[11px] font-medium text-zinc-400">
+                <label htmlFor="rf-bench-dur" className="text-[11px] font-medium text-fg-muted">
                   Duration
                 </label>
                 <select
@@ -817,7 +817,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   disabled={wifiRunning}
                   value={wifiDurationSec}
                   onChange={(e) => setWifiDurationSec(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs font-mono text-zinc-100 focus:outline-none focus:border-cyan-500/50"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-inset border border-line text-xs font-mono text-fg focus:outline-none focus:border-accent"
                 >
                   <option value={5}>5 s</option>
                   <option value={10}>10 s</option>
@@ -828,7 +828,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
 
               {/* Chunk / PPS */}
               <div className="md:col-span-2 space-y-1">
-                <label htmlFor="rf-bench-chunk" className="text-[11px] font-medium text-zinc-400">
+                <label htmlFor="rf-bench-chunk" className="text-[11px] font-medium text-fg-muted">
                   {wifiProto === 'udp_echo' ? 'UDP Size / PPS' : 'Chunk Bytes'}
                 </label>
                 <div className="flex gap-1.5">
@@ -840,7 +840,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                     max={wifiProto === 'udp_echo' ? 1472 : 16384}
                     value={wifiChunkBytes}
                     onChange={(e) => setWifiChunkBytes(Number(e.target.value) || 1460)}
-                    className="w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs font-mono text-zinc-100 focus:outline-none focus:border-cyan-500/50"
+                    className="w-full px-2 py-1.5 rounded-lg bg-inset border border-line text-xs font-mono text-fg focus:outline-none focus:border-accent"
                   />
                   {wifiProto === 'udp_echo' && (
                     <input
@@ -851,7 +851,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                       max={4000}
                       value={wifiPps}
                       onChange={(e) => setWifiPps(Number(e.target.value) || 50)}
-                      className="w-16 px-2 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs font-mono text-zinc-100 focus:outline-none focus:border-cyan-500/50"
+                      className="w-16 px-2 py-1.5 rounded-lg bg-inset border border-line text-xs font-mono text-fg focus:outline-none focus:border-accent"
                       title="Packets per second"
                     />
                   )}
@@ -859,7 +859,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-line">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -868,8 +868,8 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   className={cn(
                     'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-50',
                     wifiCoex && uiCaps.hasBle
-                      ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
-                      : 'bg-zinc-900 text-zinc-300 border-white/10 hover:bg-zinc-800',
+                      ? 'bg-err-dim text-err-fg border-err-border'
+                      : 'bg-surface-2 text-fg-muted border-line hover:bg-surface-hover hover:text-fg',
                   )}
                   title={
                     uiCaps.hasBle
@@ -881,19 +881,19 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   BLE Coex Stress: {wifiCoex && uiCaps.hasBle ? 'ON' : 'OFF'}
                 </button>
 
-                <span className="text-[11px] font-mono text-zinc-500">
+                <span className="text-[11px] font-mono text-fg-subtle">
                   State:{' '}
                   <span
                     className={cn(
                       wifiPendingAck
-                        ? 'text-amber-300'
+                        ? 'text-warn-fg'
                         : wifi.state === 'running'
-                          ? 'text-cyan-300'
+                          ? 'text-accent-fg'
                           : wifi.state === 'done'
-                            ? 'text-emerald-300'
+                            ? 'text-ok-fg'
                             : wifi.state === 'error' || wifiAckError
-                              ? 'text-rose-400'
-                              : 'text-zinc-400',
+                              ? 'text-err-fg'
+                              : 'text-fg-muted',
                     )}
                   >
                     {wifiPendingAck ? 'STARTING...' : wifi.state.toUpperCase()}
@@ -907,7 +907,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   <button
                     type="button"
                     onClick={handleStopWifiBench}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/40 hover:bg-rose-500/25 transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-err-dim text-err-fg border border-err-border hover:bg-err/20 transition-colors"
                   >
                     {wifiPendingAck ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -921,7 +921,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                     type="button"
                     disabled={!isConnected || !validWifiHost || !uiCaps.hasWifi}
                     onClick={handleStartWifiBench}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-accent-dim text-accent-fg border border-accent-border hover:bg-accent/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   >
                     <Play className="w-3.5 h-3.5" />
                     Start Wi-Fi Bench
@@ -937,7 +937,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                       exportWifiBenchToCsv(wifi.samples, { host: wifi.host || wifiHost }),
                     )
                   }
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800 disabled:opacity-40 transition-colors"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-surface-2 text-fg-muted border border-line hover:bg-surface-hover hover:text-fg disabled:opacity-40 transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
                   CSV
@@ -947,7 +947,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   type="button"
                   disabled={wifi.samples.length === 0 && wifi.scatterHistory.length === 0}
                   onClick={clearWifiAll}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-300 bg-zinc-900 border border-white/10 hover:bg-zinc-800 disabled:opacity-40 transition-colors"
+                  className="p-1.5 rounded-lg text-fg-muted hover:text-err-fg bg-surface-2 border border-line hover:bg-surface-hover disabled:opacity-40 transition-colors"
                   title="Clear Wi-Fi benchmark run & scatter history"
                   aria-label="Clear Wi-Fi benchmark data"
                 >
@@ -959,13 +959,13 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
             {showLoopbackWarning && (
               <div
                 data-testid="rf-bench-loopback-warning"
-                className="rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs text-amber-200/90 flex items-start gap-2"
+                className="rounded-lg bg-warn-dim border border-warn-border px-3 py-2 text-xs text-warn-fg flex items-start gap-2"
               >
-                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                <AlertTriangle className="w-4 h-4 shrink-0 text-warn mt-0.5" />
                 <span>
-                  <strong className="text-amber-100">Loopback host ({wifiHost.trim()}) cannot reach your PC from a microcontroller.</strong>{' '}
-                  Enter your PC&apos;s LAN IPv4 (e.g. <code className="font-mono text-amber-100">192.168.1.x</code>) and run Bridge with{' '}
-                  <code className="font-mono text-amber-100">--rf-bench --rf-bench-host 0.0.0.0</code>.
+                  <strong className="text-fg">Loopback host ({wifiHost.trim()}) cannot reach your PC from a microcontroller.</strong>{' '}
+                  Enter your PC&apos;s LAN IPv4 (e.g. <code className="font-mono text-fg">192.168.1.x</code>) and run Bridge with{' '}
+                  <code className="font-mono text-fg">--rf-bench --rf-bench-host 0.0.0.0</code>.
                 </span>
               </div>
             )}
@@ -973,16 +973,16 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
             {wifiAckError && (
               <div
                 data-testid="rf-bench-ack-error"
-                className="rounded-lg bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-300 flex items-center gap-2"
+                className="rounded-lg bg-err-dim border border-err-border px-3 py-2 text-xs text-err-fg flex items-center gap-2"
               >
-                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <AlertTriangle className="w-4 h-4 shrink-0 text-err" />
                 <span>{wifiAckError}</span>
               </div>
             )}
 
             {wifi.err && (
-              <div className="rounded-lg bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-300 flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
+              <div className="rounded-lg bg-err-dim border border-err-border px-3 py-2 text-xs text-err-fg flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-err" />
                 <span>{wifi.err}</span>
               </div>
             )}
@@ -990,46 +990,46 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
 
           {/* Wi-Fi KPI Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="rounded-xl border border-white/10 bg-[#0c0c0f] p-3">
-              <div className="text-[11px] text-zinc-500 flex items-center justify-between">
+            <div className="rounded-xl border border-line bg-surface shadow-card p-3">
+              <div className="text-[11px] text-fg-subtle flex items-center justify-between">
                 <span>Throughput</span>
-                <Gauge className="w-3.5 h-3.5 text-cyan-400" />
+                <Gauge className="w-3.5 h-3.5 text-accent" />
               </div>
-              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-cyan-300">
+              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-accent-fg">
                 {wifiAvgMbps !== null ? `${wifiAvgMbps.toFixed(2)} Mbps` : '—'}
               </div>
-              <div className="mt-0.5 text-[11px] font-mono text-zinc-500 tabular-nums">
+              <div className="mt-0.5 text-[11px] font-mono text-fg-subtle tabular-nums">
                 Peak {wifiPeakMbps !== null ? `${wifiPeakMbps.toFixed(2)}` : '—'} ·{' '}
                 {formatBytes(wifiTotalBytes)}
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-[#0c0c0f] p-3">
-              <div className="text-[11px] text-zinc-500 flex items-center justify-between">
+            <div className="rounded-xl border border-line bg-surface shadow-card p-3">
+              <div className="text-[11px] text-fg-subtle flex items-center justify-between">
                 <span>Link Signal</span>
-                <Wifi className="w-3.5 h-3.5 text-emerald-400" />
+                <Wifi className="w-3.5 h-3.5 text-ok" />
               </div>
-              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-zinc-100">
+              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-fg">
                 {wifi.lastRssi !== null ? `${wifi.lastRssi} dBm` : '—'}
               </div>
-              <div className="mt-0.5 text-[11px] font-mono text-zinc-500 truncate">
+              <div className="mt-0.5 text-[11px] font-mono text-fg-subtle truncate">
                 {wifi.wifiIp || (isConnected ? 'Awaiting STA' : 'Serial disconnected')}
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-[#0c0c0f] p-3">
-              <div className="text-[11px] text-zinc-500 flex items-center justify-between">
+            <div className="rounded-xl border border-line bg-surface shadow-card p-3">
+              <div className="text-[11px] text-fg-subtle flex items-center justify-between">
                 <span>RTT / Jitter</span>
-                <Activity className="w-3.5 h-3.5 text-amber-400" />
+                <Activity className="w-3.5 h-3.5 text-warn" />
               </div>
-              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-zinc-100">
+              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-fg">
                 {wifi.summary?.rttAvgMs
                   ? `${wifi.summary.rttAvgMs.toFixed(2)} ms`
                   : wifiLast?.rttMs !== null && wifiLast?.rttMs !== undefined
                     ? `${wifiLast.rttMs.toFixed(2)} ms`
                     : '—'}
               </div>
-              <div className="mt-0.5 text-[11px] font-mono text-zinc-500 tabular-nums">
+              <div className="mt-0.5 text-[11px] font-mono text-fg-subtle tabular-nums">
                 P95{' '}
                 {wifi.summary?.rttP95Ms
                   ? `${wifi.summary.rttP95Ms.toFixed(2)} ms`
@@ -1045,36 +1045,36 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-[#0c0c0f] p-3">
-              <div className="text-[11px] text-zinc-500 flex items-center justify-between">
+            <div className="rounded-xl border border-line bg-surface shadow-card p-3">
+              <div className="text-[11px] text-fg-subtle flex items-center justify-between">
                 <span>Loss &amp; Mode</span>
-                <Radio className="w-3.5 h-3.5 text-rose-400" />
+                <Radio className="w-3.5 h-3.5 text-err" />
               </div>
-              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-zinc-100">
+              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-fg">
                 {wifi.summary
                   ? `${wifi.summary.lossPct.toFixed(2)}%`
                   : wifiLast
                     ? `${wifiLast.lossPct.toFixed(2)}%`
                     : '—'}
               </div>
-              <div className="mt-0.5 text-[11px] font-mono text-zinc-500">
+              <div className="mt-0.5 text-[11px] font-mono text-fg-subtle">
                 {wifi.coex ? 'BLE Coex Stress' : 'Wi-Fi Only'} · {wifi.samples.length} pts
               </div>
             </div>
           </div>
 
           {/* Chart Header + Canvas */}
-          <div className="rounded-xl border border-white/10 bg-[#0c0c0f] p-3.5 space-y-2.5">
+          <div className="rounded-xl border border-line bg-surface shadow-card p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center rounded-lg bg-zinc-900 border border-white/10 p-0.5">
+              <div className="flex items-center rounded-lg bg-surface-2 border border-line p-0.5">
                 <button
                   type="button"
                   onClick={() => setWifiChartMode('timeseries')}
                   className={cn(
                     'px-2.5 py-1 rounded-md text-xs font-medium transition-colors',
                     wifiChartMode === 'timeseries'
-                      ? 'bg-zinc-800 text-cyan-300 border border-white/10'
-                      : 'text-zinc-400 hover:text-zinc-200 border border-transparent',
+                      ? 'bg-surface text-accent-fg border border-line shadow-card'
+                      : 'text-fg-muted hover:text-fg border border-transparent',
                   )}
                 >
                   Time-Series
@@ -1085,8 +1085,8 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   className={cn(
                     'px-2.5 py-1 rounded-md text-xs font-medium transition-colors',
                     wifiChartMode === 'scatter'
-                      ? 'bg-zinc-800 text-cyan-300 border border-white/10'
-                      : 'text-zinc-400 hover:text-zinc-200 border border-transparent',
+                      ? 'bg-surface text-accent-fg border border-line shadow-card'
+                      : 'text-fg-muted hover:text-fg border border-transparent',
                   )}
                 >
                   RSSI vs Throughput ({wifi.scatterHistory.length})
@@ -1098,8 +1098,8 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   className={cn(
                     'px-2 py-0.5 rounded-md text-[11px] font-mono border',
                     pearsonBadge.tone === 'ok'
-                      ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                      : 'bg-zinc-900 text-zinc-400 border-white/10',
+                      ? 'bg-ok-dim text-ok-fg border-ok-border'
+                      : 'bg-surface-2 text-fg-muted border-line',
                   )}
                 >
                   {pearsonBadge.text}
@@ -1108,7 +1108,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   <button
                     type="button"
                     onClick={clearWifiRun}
-                    className="text-[11px] text-zinc-500 hover:text-zinc-300"
+                    className="text-[11px] text-fg-subtle hover:text-fg"
                   >
                     Reset Run
                   </button>
@@ -1136,14 +1136,14 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
       ) : (
         /* BLE GATT Web Bluetooth Workbench */
         <div className="space-y-4">
-          <div className="rounded-xl border border-white/10 bg-[#0c0c0f] p-4 space-y-3">
+          <div className="rounded-xl border border-line bg-surface shadow-card p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 {ble.connectionState === 'connected' ? (
                   <button
                     type="button"
                     onClick={webBt.disconnect}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/40 hover:bg-rose-500/25 transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-err-dim text-err-fg border border-err-border hover:bg-err/20 transition-colors"
                   >
                     <Bluetooth className="w-3.5 h-3.5" />
                     Disconnect {ble.deviceName || 'NUS'}
@@ -1153,7 +1153,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                     type="button"
                     disabled={!webBt.isSupported || ble.connectionState === 'connecting'}
                     onClick={handleConnectBle}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-accent-dim text-accent-fg border border-accent-border hover:bg-accent/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   >
                     <Bluetooth className="w-3.5 h-3.5" />
                     {ble.connectionState === 'connecting'
@@ -1166,8 +1166,8 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   className={cn(
                     'px-2.5 py-1 rounded-lg text-[11px] font-mono border',
                     ble.mtuConfirmed
-                      ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                      : 'bg-zinc-900 text-zinc-400 border-white/10',
+                      ? 'bg-ok-dim text-ok-fg border-ok-border'
+                      : 'bg-surface-2 text-fg-muted border-line',
                   )}
                   title="Web Bluetooth JS cannot read ATT MTU directly; ESP32 reports negotiated MTU via OSBM frame."
                 >
@@ -1177,15 +1177,15 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
               </div>
 
               {!webBt.isSupported && (
-                <span className="text-[11px] text-amber-300">
+                <span className="text-[11px] text-warn-fg">
                   Requires Chrome / Edge over HTTPS or localhost
                 </span>
               )}
             </div>
 
             {ble.err && (
-              <div className="rounded-lg bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-300 flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
+              <div className="rounded-lg bg-err-dim border border-err-border px-3 py-2 text-xs text-err-fg flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-err" />
                 <span>{ble.err}</span>
               </div>
             )}
@@ -1193,8 +1193,8 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
             {/* BLE Mode & Clamped Chunk Selector */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end pt-1">
               <div className="md:col-span-4 space-y-1">
-                <label className="text-[11px] font-medium text-zinc-400">GATT Benchmark Mode</label>
-                <div className="grid grid-cols-3 rounded-lg bg-zinc-900 border border-white/10 p-0.5">
+                <label className="text-[11px] font-medium text-fg-muted">GATT Benchmark Mode</label>
+                <div className="grid grid-cols-3 rounded-lg bg-surface-2 border border-line p-0.5">
                   {(
                     [
                       { id: 'echo', label: 'Echo RTT' },
@@ -1210,8 +1210,8 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                       className={cn(
                         'py-1 rounded-md text-[11px] font-medium transition-colors disabled:opacity-50',
                         bleMode === m.id
-                          ? 'bg-zinc-800 text-cyan-300 border border-white/10'
-                          : 'text-zinc-400 hover:text-zinc-200 border border-transparent',
+                          ? 'bg-surface text-accent-fg border border-line shadow-card'
+                          : 'text-fg-muted hover:text-fg border border-transparent',
                       )}
                     >
                       {m.label}
@@ -1221,7 +1221,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
               </div>
 
               <div className="md:col-span-4 space-y-1">
-                <label className="text-[11px] font-medium text-zinc-400">
+                <label className="text-[11px] font-medium text-fg-muted">
                   Chunk Size (clamped ≤ {ble.maxPayload} B)
                 </label>
                 <div className="flex flex-wrap gap-1">
@@ -1242,8 +1242,8 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                         className={cn(
                           'px-2 py-1 rounded-md text-[11px] font-mono border transition-colors disabled:opacity-35 disabled:cursor-not-allowed',
                           active
-                            ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40'
-                            : 'bg-zinc-900 text-zinc-300 border-white/10 hover:border-cyan-500/30',
+                            ? 'bg-accent-dim text-accent-fg border-accent-border'
+                            : 'bg-surface-2 text-fg-muted border-line hover:border-accent-border hover:text-fg',
                         )}
                       >
                         {sz}B
@@ -1254,7 +1254,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
               </div>
 
               <div className="md:col-span-2 space-y-1">
-                <label htmlFor="ble-bench-dur" className="text-[11px] font-medium text-zinc-400">
+                <label htmlFor="ble-bench-dur" className="text-[11px] font-medium text-fg-muted">
                   {bleMode === 'echo' ? 'Echo Pings' : 'Duration'}
                 </label>
                 {bleMode === 'echo' ? (
@@ -1263,7 +1263,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                     disabled={ble.running}
                     value={bleEchoCount}
                     onChange={(e) => setBleEchoCount(Number(e.target.value))}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs font-mono text-zinc-100"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-inset border border-line text-xs font-mono text-fg focus:outline-none focus:border-accent"
                   >
                     <option value={20}>20 pkts</option>
                     <option value={40}>40 pkts</option>
@@ -1276,7 +1276,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                     disabled={ble.running}
                     value={bleDurationSec}
                     onChange={(e) => setBleDurationSec(Number(e.target.value))}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs font-mono text-zinc-100"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-inset border border-line text-xs font-mono text-fg focus:outline-none focus:border-accent"
                   >
                     <option value={5}>5 s</option>
                     <option value={10}>10 s</option>
@@ -1286,7 +1286,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
               </div>
 
               <div className="md:col-span-2 space-y-1">
-                <label htmlFor="ble-bench-pace" className="text-[11px] font-medium text-zinc-400">
+                <label htmlFor="ble-bench-pace" className="text-[11px] font-medium text-fg-muted">
                   Pace (ms)
                 </label>
                 <input
@@ -1297,13 +1297,13 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   max={200}
                   value={blePaceMs}
                   onChange={(e) => setBlePaceMs(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs font-mono text-zinc-100"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-inset border border-line text-xs font-mono text-fg focus:outline-none focus:border-accent"
                 />
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/5">
-              <span className="text-[11px] text-zinc-500">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-line">
+              <span className="text-[11px] text-fg-subtle">
                 {canAutoWakeBle
                   ? `USB link active — BLE GATT advertising auto-enabled on board (${bleBoardLabel})`
                   : `Zero USB cable required — connects directly to ${bleBoardLabel} (Nordic UART Service)`}
@@ -1314,7 +1314,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => void webBt.stopBench()}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/40 hover:bg-rose-500/25 transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-err-dim text-err-fg border border-err-border hover:bg-err/20 transition-colors"
                   >
                     <Square className="w-3.5 h-3.5" />
                     Stop BLE Bench
@@ -1324,7 +1324,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                     type="button"
                     disabled={ble.connectionState !== 'connected'}
                     onClick={handleStartBleBench}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-accent-dim text-accent-fg border border-accent-border hover:bg-accent/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   >
                     <Play className="w-3.5 h-3.5" />
                     Run BLE Bench
@@ -1340,7 +1340,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                       exportBleBenchToCsv(ble.samples, { deviceName: ble.deviceName }),
                     )
                   }
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800 disabled:opacity-40 transition-colors"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-surface-2 text-fg-muted border border-line hover:bg-surface-hover hover:text-fg disabled:opacity-40 transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
                   CSV
@@ -1350,7 +1350,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
                   type="button"
                   disabled={ble.samples.length === 0 && !ble.summary}
                   onClick={clearBleBench}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-300 bg-zinc-900 border border-white/10 hover:bg-zinc-800 disabled:opacity-40 transition-colors"
+                  className="p-1.5 rounded-lg text-fg-muted hover:text-err-fg bg-surface-2 border border-line hover:bg-surface-hover disabled:opacity-40 transition-colors"
                   title="Clear BLE benchmark data"
                   aria-label="Clear BLE benchmark data"
                 >
@@ -1362,33 +1362,33 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
 
           {/* BLE KPI Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="rounded-xl border border-white/10 bg-[#0c0c0f] p-3">
-              <div className="text-[11px] text-zinc-500 flex items-center justify-between">
+            <div className="rounded-xl border border-line bg-surface shadow-card p-3">
+              <div className="text-[11px] text-fg-subtle flex items-center justify-between">
                 <span>Throughput</span>
-                <Gauge className="w-3.5 h-3.5 text-cyan-400" />
+                <Gauge className="w-3.5 h-3.5 text-accent" />
               </div>
-              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-cyan-300">
+              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-accent-fg">
                 {bleAvgKbps !== null ? `${bleAvgKbps.toFixed(2)} kB/s` : '—'}
               </div>
-              <div className="mt-0.5 text-[11px] font-mono text-zinc-500 tabular-nums">
+              <div className="mt-0.5 text-[11px] font-mono text-fg-subtle tabular-nums">
                 Peak {blePeakKbps !== null ? `${blePeakKbps.toFixed(2)}` : '—'} ·{' '}
                 {ble.summary ? formatBytes(ble.summary.totalBytes) : `${effectiveBleChunk} B/pkt`}
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-[#0c0c0f] p-3">
-              <div className="text-[11px] text-zinc-500 flex items-center justify-between">
+            <div className="rounded-xl border border-line bg-surface shadow-card p-3">
+              <div className="text-[11px] text-fg-subtle flex items-center justify-between">
                 <span>Echo RTT</span>
-                <Activity className="w-3.5 h-3.5 text-amber-400" />
+                <Activity className="w-3.5 h-3.5 text-warn" />
               </div>
-              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-zinc-100">
+              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-fg">
                 {ble.summary?.rttAvgMs !== null && ble.summary?.rttAvgMs !== undefined
                   ? `${ble.summary.rttAvgMs.toFixed(1)} ms`
                   : bleLast?.rttMs !== null && bleLast?.rttMs !== undefined
                     ? `${bleLast.rttMs.toFixed(1)} ms`
                     : '—'}
               </div>
-              <div className="mt-0.5 text-[11px] font-mono text-zinc-500 tabular-nums">
+              <div className="mt-0.5 text-[11px] font-mono text-fg-subtle tabular-nums">
                 Min{' '}
                 {ble.summary?.rttMinMs !== null && ble.summary?.rttMinMs !== undefined
                   ? `${ble.summary.rttMinMs.toFixed(1)}`
@@ -1405,36 +1405,36 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-[#0c0c0f] p-3">
-              <div className="text-[11px] text-zinc-500 flex items-center justify-between">
+            <div className="rounded-xl border border-line bg-surface shadow-card p-3">
+              <div className="text-[11px] text-fg-subtle flex items-center justify-between">
                 <span>RFC 3550 Jitter</span>
-                <Activity className="w-3.5 h-3.5 text-emerald-400" />
+                <Activity className="w-3.5 h-3.5 text-ok" />
               </div>
-              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-zinc-100">
+              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-fg">
                 {ble.summary?.jitterMs !== null && ble.summary?.jitterMs !== undefined
                   ? `${ble.summary.jitterMs.toFixed(2)} ms`
                   : bleLast?.jitterMs !== null && bleLast?.jitterMs !== undefined
                     ? `${bleLast.jitterMs.toFixed(2)} ms`
                     : '—'}
               </div>
-              <div className="mt-0.5 text-[11px] font-mono text-zinc-500">
+              <div className="mt-0.5 text-[11px] font-mono text-fg-subtle">
                 MTU {ble.mtu} B · {ble.mode.replace('_', ' ')}
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-[#0c0c0f] p-3">
-              <div className="text-[11px] text-zinc-500 flex items-center justify-between">
+            <div className="rounded-xl border border-line bg-surface shadow-card p-3">
+              <div className="text-[11px] text-fg-subtle flex items-center justify-between">
                 <span>Packet Loss</span>
-                <Bluetooth className="w-3.5 h-3.5 text-cyan-400" />
+                <Bluetooth className="w-3.5 h-3.5 text-accent" />
               </div>
-              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-zinc-100">
+              <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-fg">
                 {ble.summary
                   ? `${ble.summary.lossPct.toFixed(2)}%`
                   : bleLast
                     ? `${bleLast.lossPct.toFixed(2)}%`
                     : '—'}
               </div>
-              <div className="mt-0.5 text-[11px] font-mono text-zinc-500 tabular-nums">
+              <div className="mt-0.5 text-[11px] font-mono text-fg-subtle tabular-nums">
                 {ble.summary
                   ? `Rx ${ble.summary.rxPkts} · Lost ${ble.summary.lostPkts}`
                   : `${ble.samples.length} samples`}
@@ -1442,7 +1442,7 @@ export const RfBenchPanel: React.FC<RfBenchPanelProps> = ({
             </div>
           </div>
 
-          <div className="rounded-xl border border-white/10 bg-[#0c0c0f] p-3.5">
+          <div className="rounded-xl border border-line bg-surface shadow-card p-3.5">
             <RfBenchCanvas
               mode="timeseries"
               series={bleSeries}

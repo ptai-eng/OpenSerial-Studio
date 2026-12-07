@@ -343,17 +343,17 @@ export const WifiSpectrumCanvas: React.FC<WifiSpectrumCanvasProps> = ({
 
       {hover && (
         <div
-          className="pointer-events-none absolute top-2 right-3 rounded-lg border border-white/10 bg-zinc-950/95 px-2.5 py-1.5 text-[11px] font-mono text-zinc-200 shadow-lg"
+          className="pointer-events-none absolute top-2 right-3 rounded-lg border border-line bg-surface/95 px-2.5 py-1.5 text-[11px] font-mono text-fg shadow-pop"
         >
-          <span className="text-cyan-400">{hover.freqMhz.toFixed(1)} MHz</span>
-          <span className="text-zinc-500"> · Ch {hover.nearestCh}</span>
+          <span className="text-accent-fg">{hover.freqMhz.toFixed(1)} MHz</span>
+          <span className="text-fg-subtle"> · Ch {hover.nearestCh}</span>
           {hover.ap && (
             <>
-              <span className="text-zinc-600"> · </span>
-              <span className="text-zinc-100 font-semibold">
+              <span className="text-fg-subtle"> · </span>
+              <span className="text-fg font-semibold">
                 {hover.ap.ssid || '<hidden>'}
               </span>
-              <span className="text-zinc-400">
+              <span className="text-fg-muted">
                 {' '}
                 ({hover.ap.rssi} dBm ·{' '}
                 {hover.ap.bw === 40

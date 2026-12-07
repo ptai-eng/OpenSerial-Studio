@@ -350,7 +350,7 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
   ]);
 
   return (
-    <div ref={containerRef} className="w-full h-[220px] rounded-xl overflow-hidden border border-white/10 bg-zinc-950">
+    <div ref={containerRef} className="w-full h-[220px] rounded-xl overflow-hidden border border-line bg-canvas-bg">
       <canvas ref={canvasRef} className="block w-full h-full" />
     </div>
   );
