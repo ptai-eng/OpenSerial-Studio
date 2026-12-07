@@ -571,22 +571,22 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
     isFlashing && (progress.phase === 'fetching' || progress.phase === 'connecting');
 
   return (
-    <div className="space-y-5 text-zinc-200">
+    <div className="space-y-5 text-fg">
       {/* Top Compatibility Banner (non-Chromium / insecure context fallback) */}
       {!webSerialSupported && (
         <div
           role="alert"
-          className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 flex items-start gap-3"
+          className="rounded-xl border border-warn-border bg-warn-dim px-4 py-3 text-xs text-warn-fg flex items-start gap-3"
         >
-          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <p className="font-semibold text-amber-100">
+            <p className="font-semibold text-fg">
               Web Serial API is unavailable in this browser/context
             </p>
-            <p className="text-amber-200/80">
+            <p className="text-fg-muted">
               1-Click browser flashing requires desktop Chrome, Edge, or Opera over{' '}
-              <code className="font-mono text-amber-100">https://</code> or{' '}
-              <code className="font-mono text-amber-100">http://localhost</code>. You can still download
+              <code className="font-mono text-fg">https://</code> or{' '}
+              <code className="font-mono text-fg">http://localhost</code>. You can still download
               prebuilt <code className="font-mono">.bin</code> files below or copy firmware source from the code tabs.
             </p>
           </div>
@@ -595,10 +595,10 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
 
       {/* Bridge active port notice */}
       {isBridgeMode && flasherSession?.bridgeActivePort && (
-        <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-2.5 text-xs text-cyan-200 flex items-center justify-between gap-3">
+        <div className="rounded-xl border border-accent-border bg-accent-dim px-4 py-2.5 text-xs text-accent-fg flex items-center justify-between gap-3">
           <span>
             Homelab Bridge currently holds{' '}
-            <code className="font-mono font-semibold text-cyan-100">
+            <code className="font-mono font-semibold text-fg">
               {flasherSession.bridgeActivePort}
             </code>
             . Flashing releases the Bridge COM lock automatically before requesting the USB port.
@@ -607,7 +607,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
             type="button"
             disabled={isFlashing}
             onClick={() => flasherSession.releaseBridgePort()}
-            className="shrink-0 px-2.5 py-1 rounded-lg border border-cyan-400/30 bg-cyan-950/60 text-cyan-200 hover:bg-cyan-900/60 text-[11px] font-medium disabled:opacity-50"
+            className="shrink-0 px-2.5 py-1 rounded-lg border border-accent-border bg-surface text-accent-fg hover:bg-surface-hover text-[11px] font-medium disabled:opacity-50 transition-colors"
           >
             Release Bridge Lock
           </button>
@@ -615,11 +615,11 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
       )}
 
       {/* Section 1: Firmware Source Selection */}
-      <div className="rounded-2xl border border-white/10 bg-zinc-900/50 p-4 sm:p-5 space-y-4">
+      <div className="rounded-2xl border border-line bg-surface shadow-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Zap className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-sm font-semibold text-zinc-100">
+            <Zap className="w-4 h-4 text-accent" />
+            <h3 className="text-sm font-semibold text-fg">
               1. Select Firmware Image
             </h3>
           </div>
@@ -627,7 +627,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
           <div
             role="tablist"
             aria-label="Firmware deploy source"
-            className="inline-flex flex-wrap rounded-lg border border-white/10 bg-zinc-950 p-0.5 text-xs gap-0.5"
+            className="inline-flex flex-wrap rounded-lg border border-line bg-surface-2 p-0.5 text-xs gap-0.5"
           >
             <button
               type="button"
@@ -638,8 +638,8 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               onClick={() => setSourceTab('prebuilt')}
               className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${
                 sourceTab === 'prebuilt'
-                  ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
-                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                  ? 'bg-accent-dim text-accent-fg border border-accent-border'
+                  : 'text-fg-muted hover:text-fg border border-transparent'
               }`}
             >
               Prebuilt ESP
@@ -653,8 +653,8 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               onClick={() => setSourceTab('local')}
               className={`px-2.5 py-1.5 rounded-md font-medium transition-colors inline-flex items-center gap-1.5 ${
                 sourceTab === 'local'
-                  ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
-                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                  ? 'bg-accent-dim text-accent-fg border border-accent-border'
+                  : 'text-fg-muted hover:text-fg border border-transparent'
               }`}
             >
               <Upload className="w-3 h-3" />
@@ -669,8 +669,8 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               onClick={() => setSourceTab('micropython')}
               className={`px-2.5 py-1.5 rounded-md font-medium transition-colors inline-flex items-center gap-1.5 ${
                 sourceTab === 'micropython'
-                  ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
-                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                  ? 'bg-accent-dim text-accent-fg border border-accent-border'
+                  : 'text-fg-muted hover:text-fg border border-transparent'
               }`}
             >
               <Terminal className="w-3 h-3" />
@@ -685,8 +685,8 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               onClick={() => setSourceTab('avr')}
               className={`px-2.5 py-1.5 rounded-md font-medium transition-colors inline-flex items-center gap-1.5 ${
                 sourceTab === 'avr'
-                  ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
-                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                  ? 'bg-accent-dim text-accent-fg border border-accent-border'
+                  : 'text-fg-muted hover:text-fg border border-transparent'
               }`}
             >
               <Cpu className="w-3 h-3" />
@@ -697,8 +697,8 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
 
         {sourceTab === 'prebuilt' ? (
           manifestLoading ? (
-            <div className="flex items-center gap-2.5 text-xs text-zinc-400 py-6 justify-center">
-              <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
+            <div className="flex items-center gap-2.5 text-xs text-fg-muted py-6 justify-center">
+              <Loader2 className="w-4 h-4 animate-spin text-accent" />
               Loading prebuilt reference firmware manifest...
             </div>
           ) : manifest && familyTargets.length > 0 ? (
@@ -712,25 +712,25 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     onClick={() => selectFamily('all_in_one')}
                     className={`sm:col-span-2 text-left rounded-xl border p-3.5 transition-all ${
                       family === 'all_in_one'
-                        ? 'border-cyan-400/60 bg-cyan-500/10 shadow-[0_0_0_1px_rgba(34,211,238,0.18)]'
-                        : 'border-white/10 bg-zinc-950/70 hover:border-white/20'
+                        ? 'border-accent bg-accent-dim ring-1 ring-accent-border'
+                        : 'border-line bg-inset hover:border-line-strong'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-zinc-100">
+                        <span className="text-xs font-semibold text-fg">
                           All-in-One Studio (Recommended — All Tabs)
                         </span>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-ok-dim border border-ok-border text-ok-fg">
                           Auto-Sync · No Re-Flash
                         </span>
                       </div>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-900 border border-cyan-500/30 text-cyan-300">
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-2 border border-accent-border text-accent-fg">
                         {allInOneChipCount} ESP Chips
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] text-zinc-400 leading-relaxed">
-                      Unified firmware with runtime <code className="font-mono text-zinc-300">tab_mode</code>{' '}
+                    <p className="mt-1 text-[11px] text-fg-muted leading-relaxed">
+                      Unified firmware with runtime <code className="font-mono text-fg">tab_mode</code>{' '}
                       switching across Telemetry (50 Hz), Wireless &amp; RF, Virtual Shield HAL, and 80x60 Framebuffer.
                     </p>
                   </button>
@@ -743,19 +743,19 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     onClick={() => selectFamily('rf_lab')}
                     className={`text-left rounded-xl border p-3.5 transition-all ${
                       family === 'rf_lab'
-                        ? 'border-cyan-400/50 bg-cyan-500/10'
-                        : 'border-white/10 bg-zinc-950/70 hover:border-white/20'
+                        ? 'border-accent bg-accent-dim'
+                        : 'border-line bg-inset hover:border-line-strong'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-zinc-100">
+                      <span className="text-xs font-semibold text-fg">
                         ESP32-S3 RF Lab (Tab #2)
                       </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-900 border border-white/10 text-cyan-300">
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-2 border border-line text-accent-fg">
                         Wi-Fi + BLE + NVS
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] text-zinc-400 leading-relaxed">
+                    <p className="mt-1 text-[11px] text-fg-muted leading-relaxed">
                       2.4 GHz AP Scanner, BLE GATT bench, LAN iperf-mini client & Runtime NVS Wi-Fi.
                     </p>
                   </button>
@@ -768,19 +768,19 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     onClick={() => selectFamily('virtual_shield')}
                     className={`text-left rounded-xl border p-3.5 transition-all ${
                       family === 'virtual_shield'
-                        ? 'border-cyan-400/50 bg-cyan-500/10'
-                        : 'border-white/10 bg-zinc-950/70 hover:border-white/20'
+                        ? 'border-accent bg-accent-dim'
+                        : 'border-line bg-inset hover:border-line-strong'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-zinc-100">
+                      <span className="text-xs font-semibold text-fg">
                         ESP32-S3 Virtual Shield (Tab #3)
                       </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-900 border border-white/10 text-emerald-300">
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-2 border border-line text-ok-fg">
                         LCD + Servo HAL
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] text-zinc-400 leading-relaxed">
+                    <p className="mt-1 text-[11px] text-fg-muted leading-relaxed">
                       Closed-loop 16x2 LCD, 7-Segment, RGB LED, Servo & Button HAL simulator firmware.
                     </p>
                   </button>
@@ -788,13 +788,13 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               </div>
 
               {/* Target Chip Selector (Auto-Detect Default + Manual Inspection Override) */}
-              <div className="rounded-xl border border-white/10 bg-zinc-950/70 p-3 space-y-2.5">
+              <div className="rounded-xl border border-line bg-inset p-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
-                    <Cpu className="w-3.5 h-3.5 text-cyan-400" />
+                  <div className="flex items-center gap-2 text-xs font-medium text-fg">
+                    <Cpu className="w-3.5 h-3.5 text-accent" />
                     Target ESP Chip
                   </div>
-                  <span className="text-[11px] text-zinc-400">
+                  <span className="text-[11px] text-fg-muted">
                     {selectedChip === 'AUTO'
                       ? 'Auto-detects connected ROM chip & flashes exact binary offsets'
                       : `Manual selection: ${selectedChip}`}
@@ -808,8 +808,8 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     onClick={() => setSelectedChip('AUTO')}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium border transition-colors ${
                       selectedChip === 'AUTO'
-                        ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-300'
-                        : 'border-white/10 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                        ? 'border-accent bg-accent-dim text-accent-fg'
+                        : 'border-line bg-surface-2 text-fg-muted hover:text-fg'
                     }`}
                   >
                     Auto-Detect Chip
@@ -822,8 +822,8 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                       onClick={() => setSelectedChip(chip)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium border transition-colors ${
                         selectedChip === chip
-                          ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-300'
-                          : 'border-white/10 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                          ? 'border-accent bg-accent-dim text-accent-fg'
+                          : 'border-line bg-surface-2 text-fg-muted hover:text-fg'
                       }`}
                     >
                       {chip}
@@ -833,19 +833,19 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               </div>
 
               {/* USB Interface Variant Selector + Auto-suggestion */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-white/10 bg-zinc-950/70 p-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-line bg-inset p-3">
                 <div className="space-y-0.5">
-                  <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
-                    <Usb className="w-3.5 h-3.5 text-cyan-400" />
+                  <div className="flex items-center gap-2 text-xs font-medium text-fg">
+                    <Usb className="w-3.5 h-3.5 text-accent" />
                     USB Port Mode ({selectedChip === 'AUTO' ? 'Auto-Detect' : selectedChip})
                   </div>
-                  <p className="text-[11px] text-zinc-400">
+                  <p className="text-[11px] text-fg-muted">
                     {!hasNativeUsbForSelection ? (
                       <span>
                         Selected chip uses external USB-UART bridge (RX/TX) — UART Bridge mode is active.
                       </span>
                     ) : flasherSession?.usbPortInfo?.usbVendorId === 0x303a ? (
-                      <span className="text-cyan-300">
+                      <span className="text-accent-fg">
                         Auto-detected Espressif Native USB (VID 0x303A) — Native USB CDC recommended.
                       </span>
                     ) : flasherSession?.usbPortInfo?.usbVendorId ? (
@@ -864,7 +864,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                   </p>
                 </div>
 
-                <div className="inline-flex rounded-lg border border-white/10 bg-zinc-900 p-0.5 text-xs shrink-0">
+                <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5 text-xs shrink-0">
                   <button
                     type="button"
                     disabled={isFlashing}
@@ -874,8 +874,8 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     }}
                     className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
                       usbVariant === 'uart' || !hasNativeUsbForSelection
-                        ? 'bg-zinc-800 text-cyan-300 border border-cyan-500/30'
-                        : 'text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-surface text-accent-fg border border-accent-border shadow-card'
+                        : 'text-fg-muted hover:text-fg border border-transparent'
                     }`}
                   >
                     UART USB (Bridge)
@@ -889,8 +889,8 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     }}
                     className={`px-3 py-1.5 rounded-md font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                       usbVariant === 'native_usb' && hasNativeUsbForSelection
-                        ? 'bg-zinc-800 text-cyan-300 border border-cyan-500/30'
-                        : 'text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-surface text-accent-fg border border-accent-border shadow-card'
+                        : 'text-fg-muted hover:text-fg border border-transparent'
                     }`}
                   >
                     Native USB (CDC)
@@ -900,15 +900,15 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
 
               {/* Verified Build Specs & Multi-Part Offset Table */}
               {activeTarget ? (
-                <div className="rounded-xl border border-white/10 bg-zinc-950/60 p-3 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
-                    <span className="flex items-center gap-1.5 text-zinc-300 font-medium">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                <div className="rounded-xl border border-line bg-inset p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-muted">
+                    <span className="flex items-center gap-1.5 text-fg font-medium">
+                      <ShieldCheck className="w-3.5 h-3.5 text-ok" />
                       {activeTarget.chip === 'ESP8266'
                         ? 'SHA-256 Verified Single-Image Flash (0x0)'
                         : 'SHA-256 Verified Multi-Part Flash (Preserves NVS at 0x9000)'}
                     </span>
-                    <span className="font-mono text-zinc-400">
+                    <span className="font-mono text-fg-muted">
                       v{activeTarget.version} · {activeTarget.chip} · {activeTarget.flashMode.toUpperCase()} ·{' '}
                       {activeTarget.flashSize} · {activeTarget.partitionScheme}
                     </span>
@@ -916,11 +916,11 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
 
                   {activeTarget.caps && activeTarget.caps.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                      <span className="text-zinc-500">Capabilities:</span>
+                      <span className="text-fg-subtle">Capabilities:</span>
                       {activeTarget.caps.map((cap) => (
                         <span
                           key={cap}
-                          className="rounded bg-cyan-500/10 border border-cyan-500/25 px-1.5 py-0.5 text-cyan-300"
+                          className="rounded bg-accent-dim border border-accent-border px-1.5 py-0.5 text-accent-fg"
                         >
                           {cap}
                         </span>
@@ -934,23 +934,23 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                       return (
                         <div
                           key={part.url}
-                          className="flex items-center justify-between gap-2 rounded-lg bg-zinc-900/70 border border-white/5 px-2.5 py-1.5"
+                          className="flex items-center justify-between gap-2 rounded-lg bg-surface-2 border border-line px-2.5 py-1.5"
                         >
                           <div className="min-w-0 truncate">
-                            <span className="text-cyan-300 font-semibold">
+                            <span className="text-accent-fg font-semibold">
                               0x{part.offset.toString(16)}
                             </span>{' '}
-                            <span className="text-zinc-300 truncate" title={name}>
+                            <span className="text-fg truncate" title={name}>
                               {name}
                             </span>
                           </div>
-                          <div className="flex items-center gap-2 shrink-0 text-zinc-400">
+                          <div className="flex items-center gap-2 shrink-0 text-fg-muted">
                             <span>{formatByteSize(part.size)}</span>
                             <a
                               href={part.url}
                               download={name}
                               title={`Download ${name}`}
-                              className="text-zinc-400 hover:text-cyan-300 transition-colors"
+                              className="text-fg-muted hover:text-accent-fg transition-colors"
                             >
                               <Download className="w-3.5 h-3.5" />
                             </a>
@@ -961,44 +961,44 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3 space-y-2 text-[11px] text-zinc-300">
+                <div className="rounded-xl border border-accent-border bg-accent-dim p-3 space-y-2 text-[11px] text-fg-muted">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 font-medium text-cyan-200">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="flex items-center gap-1.5 font-medium text-accent-fg">
+                      <ShieldCheck className="w-3.5 h-3.5 text-ok" />
                       1-Click ROM Auto-Detect + SHA-256 Verification
                     </span>
-                    <span className="font-mono text-zinc-400">
+                    <span className="font-mono text-fg-muted">
                       {availableChipsForFamily.length} chip{availableChipsForFamily.length === 1 ? '' : 's'} ready
                     </span>
                   </div>
-                  <p className="text-zinc-400 leading-relaxed">
-                    Clicking <strong className="text-zinc-200">Flash Firmware</strong> reads the exact chip ID over Web Serial and downloads the verified segments for{' '}
-                    <span className="font-mono text-zinc-300">{availableChipsForFamily.join(' · ')}</span>. Click any chip pill above to inspect or download its raw <code className="font-mono">.bin</code> files.
+                  <p className="text-fg-muted leading-relaxed">
+                    Clicking <strong className="text-fg">Flash Firmware</strong> reads the exact chip ID over Web Serial and downloads the verified segments for{' '}
+                    <span className="font-mono text-fg">{availableChipsForFamily.join(' · ')}</span>. Click any chip pill above to inspect or download its raw <code className="font-mono">.bin</code> files.
                   </p>
                 </div>
               )}
             </div>
           ) : (
-            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-4 space-y-2.5 text-xs">
+            <div className="rounded-xl border border-warn-border bg-warn-dim p-4 space-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-amber-200">
+                <span className="font-semibold text-warn-fg">
                   Prebuilt Firmware Not Available Here
                 </span>
                 <button
                   type="button"
                   onClick={() => void loadManifest()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-white/10 bg-zinc-900 text-zinc-300 hover:text-white text-[11px]"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-line bg-surface-2 text-fg-muted hover:text-fg text-[11px]"
                 >
                   <RefreshCw className="w-3 h-3" />
                   Retry
                 </button>
               </div>
-              <p className="text-zinc-300 leading-relaxed">{manifestReason}</p>
+              <p className="text-fg-muted leading-relaxed">{manifestReason}</p>
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setSourceTab('local')}
-                  className="px-3 py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-medium text-[11px] hover:bg-cyan-500/25"
+                  className="px-3 py-1.5 rounded-lg bg-accent-dim border border-accent-border text-accent-fg font-medium text-[11px] hover:bg-accent/20"
                 >
                   Switch to Local .bin Picker
                 </button>
@@ -1006,9 +1006,9 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onSwitchToCodeTab('esp32_all')}
-                    className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-zinc-300 font-medium text-[11px] hover:text-white inline-flex items-center gap-1.5"
+                    className="px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-fg-muted font-medium text-[11px] hover:text-fg inline-flex items-center gap-1.5"
                   >
-                    <FileCode2 className="w-3.5 h-3.5 text-cyan-400" />
+                    <FileCode2 className="w-3.5 h-3.5 text-accent" />
                     Open Sketch Source
                   </button>
                 )}
@@ -1017,22 +1017,22 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
           )
         ) : sourceTab === 'local' ? (
           /* Local .bin Picker */
-          <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/70 p-4">
-            <label className="w-full cursor-pointer rounded-xl border border-dashed border-white/20 hover:border-cyan-400/50 bg-zinc-900/50 px-4 py-3 text-xs flex items-center justify-between gap-3 transition-colors">
+          <div className="space-y-3 rounded-xl border border-line bg-inset p-4">
+            <label className="w-full cursor-pointer rounded-xl border border-dashed border-line-strong hover:border-accent bg-surface px-4 py-3 text-xs flex items-center justify-between gap-3 transition-colors">
               <div className="flex items-center gap-2.5 min-w-0">
-                <Upload className="w-4 h-4 text-cyan-400 shrink-0" />
+                <Upload className="w-4 h-4 text-accent shrink-0" />
                 <div className="min-w-0">
-                  <div className="font-medium text-zinc-100 truncate">
+                  <div className="font-medium text-fg truncate">
                     {localFileName || 'Choose compiled .bin binary (ESP32 / S2 / S3 / C3 / C6 / H2 / ESP8266)...'}
                   </div>
-                  <div className="text-[11px] text-zinc-400">
+                  <div className="text-[11px] text-fg-muted">
                     {localFileBytes
                       ? `${formatByteSize(localFileBytes.byteLength)} (${localFileBytes.byteLength.toLocaleString()} bytes)`
                       : 'Validates 0xE9 magic header before flashing'}
                   </div>
                 </div>
               </div>
-              <span className="px-2.5 py-1 rounded-md bg-zinc-800 border border-white/10 text-zinc-200 text-[11px] shrink-0">
+              <span className="px-2.5 py-1 rounded-md bg-surface-2 border border-line text-fg text-[11px] shrink-0">
                 Browse
               </span>
               <input
@@ -1046,7 +1046,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor="wf-local-chip" className="block text-[11px] font-medium text-zinc-400">
+                <label htmlFor="wf-local-chip" className="block text-[11px] font-medium text-fg-muted">
                   Target Chip Guard
                 </label>
                 <select
@@ -1054,7 +1054,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                   disabled={isFlashing}
                   value={localChipGuard}
                   onChange={(e) => setLocalChipGuard(e.target.value as ExpectedChipGuard)}
-                  className="w-full rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-mono text-zinc-100 focus:outline-none focus:border-cyan-400"
+                  className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-xs font-mono text-fg focus:outline-none focus:border-accent"
                 >
                   <option value="ANY">Auto-detect (Any ESP)</option>
                   {SUPPORTED_ESP_CHIPS.map((chip) => (
@@ -1066,7 +1066,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="wf-local-offset" className="block text-[11px] font-medium text-zinc-400">
+                <label htmlFor="wf-local-offset" className="block text-[11px] font-medium text-fg-muted">
                   Flash Address
                 </label>
                 <select
@@ -1074,7 +1074,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                   disabled={isFlashing}
                   value={localOffsetHex}
                   onChange={(e) => setLocalOffsetHex(e.target.value as '0x10000' | '0x1000' | '0x0')}
-                  className="w-full rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-mono text-zinc-100 focus:outline-none focus:border-cyan-400"
+                  className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-xs font-mono text-fg focus:outline-none focus:border-accent"
                 >
                   <option value="0x10000">0x10000 (ESP32 App Only · NVS Safe)</option>
                   <option value="0x1000">0x1000 (ESP32 / S2 Bootloader)</option>
@@ -1086,16 +1086,16 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
             {localInspection && (
               <div className="space-y-1.5 text-xs">
                 {localInspection.valid ? (
-                  <div className="flex items-center gap-2 text-emerald-300">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <div className="flex items-center gap-2 text-ok-fg">
+                    <CheckCircle2 className="w-4 h-4 text-ok shrink-0" />
                     <span>
                       Valid ESP image header (<code className="font-mono">0xE9</code>) ready for{' '}
                       {localOffsetHex} ({localChipGuard === 'ANY' ? 'Auto-detect' : localChipGuard}).
                     </span>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2 text-rose-400">
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <div className="flex items-center gap-2 text-err-fg">
+                    <AlertTriangle className="w-4 h-4 text-err shrink-0" />
                     <span>{localInspection.error}</span>
                   </div>
                 )}
@@ -1109,10 +1109,10 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                   return (
                     <div
                       key={warn}
-                      className="flex flex-wrap items-start justify-between gap-2 text-amber-300 text-[11px]"
+                      className="flex flex-wrap items-start justify-between gap-2 text-warn-fg text-[11px]"
                     >
                       <div className="flex items-start gap-2 min-w-0 flex-1">
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <AlertTriangle className="w-3.5 h-3.5 text-warn shrink-0 mt-0.5" />
                         <span>{warn}</span>
                       </div>
                       {localInspection.suggestedOffset !== localOffsetNum && (
@@ -1120,7 +1120,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                           type="button"
                           disabled={isFlashing}
                           onClick={() => setLocalOffsetHex(suggestedHex)}
-                          className="shrink-0 rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-200 hover:bg-amber-500/25"
+                          className="shrink-0 rounded border border-warn-border bg-warn-dim px-2 py-0.5 font-mono text-[10px] text-warn-fg hover:bg-warn/20"
                         >
                           Use {suggestedHex}
                         </button>
@@ -1175,8 +1175,8 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
         )}
 
         {/* Flash Controls Row */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-white/5">
-          <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-line">
+          <div className="flex flex-wrap items-center gap-4 text-xs text-fg-muted">
             {isEspSourceTab && (
               <>
                 <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -1185,7 +1185,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     disabled={isFlashing}
                     checked={eraseAll}
                     onChange={(e) => setEraseAll(e.target.checked)}
-                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                    className="rounded border-line-strong bg-inset accent-accent focus:ring-accent"
                   />
                   <span>Erase Flash (Clean Install)</span>
                 </label>
@@ -1196,19 +1196,19 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     disabled={isFlashing}
                     checked={reopenAfter}
                     onChange={(e) => setReopenAfter(e.target.checked)}
-                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                    className="rounded border-line-strong bg-inset accent-accent focus:ring-accent"
                   />
                   <span>Auto-reconnect USB after reset</span>
                 </label>
 
                 <div className="flex items-center gap-1.5">
-                  <span className="text-zinc-400">Baud:</span>
+                  <span className="text-fg-muted">Baud:</span>
                   <select
                     aria-label="Flash upload baud rate"
                     disabled={isFlashing}
                     value={uploadBaud}
                     onChange={(e) => setUploadBaud(Number(e.target.value))}
-                    className="rounded-md border border-white/10 bg-zinc-950 px-2 py-1 text-xs font-mono text-zinc-200 focus:outline-none focus:border-cyan-400"
+                    className="rounded-md border border-line bg-inset px-2 py-1 text-xs font-mono text-fg focus:outline-none focus:border-accent"
                   >
                     <option value={921600}>921600</option>
                     <option value={460800}>460800</option>
@@ -1226,7 +1226,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     disabled={isFlashing}
                     checked={mpyVerifyCrc}
                     onChange={(e) => setMpyVerifyCrc(e.target.checked)}
-                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                    className="rounded border-line-strong bg-inset accent-accent focus:ring-accent"
                   />
                   <span>Verify CRC-32 on MCU</span>
                 </label>
@@ -1237,7 +1237,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     disabled={isFlashing}
                     checked={mpySoftReboot}
                     onChange={(e) => setMpySoftReboot(e.target.checked)}
-                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                    className="rounded border-line-strong bg-inset accent-accent focus:ring-accent"
                   />
                   <span>Soft reboot (Ctrl+D)</span>
                 </label>
@@ -1248,19 +1248,19 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     disabled={isFlashing}
                     checked={reopenAfter}
                     onChange={(e) => setReopenAfter(e.target.checked)}
-                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                    className="rounded border-line-strong bg-inset accent-accent focus:ring-accent"
                   />
                   <span>Auto-reconnect USB</span>
                 </label>
 
                 <div className="flex items-center gap-1.5">
-                  <span className="text-zinc-400">Baud:</span>
+                  <span className="text-fg-muted">Baud:</span>
                   <select
                     aria-label="MicroPython REPL baud rate"
                     disabled={isFlashing}
                     value={mpyBaud}
                     onChange={(e) => setMpyBaud(Number(e.target.value))}
-                    className="rounded-md border border-white/10 bg-zinc-950 px-2 py-1 text-xs font-mono text-zinc-200 focus:outline-none focus:border-cyan-400"
+                    className="rounded-md border border-line bg-inset px-2 py-1 text-xs font-mono text-fg focus:outline-none focus:border-accent"
                   >
                     <option value={115200}>115200</option>
                     <option value={9600}>9600</option>
@@ -1277,7 +1277,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     disabled={isFlashing}
                     checked={avrVerifyAfterWrite}
                     onChange={(e) => setAvrVerifyAfterWrite(e.target.checked)}
-                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                    className="rounded border-line-strong bg-inset accent-accent focus:ring-accent"
                   />
                   <span>Verify flash after write</span>
                 </label>
@@ -1288,7 +1288,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     disabled={isFlashing}
                     checked={reopenAfter}
                     onChange={(e) => setReopenAfter(e.target.checked)}
-                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                    className="rounded border-line-strong bg-inset accent-accent focus:ring-accent"
                   />
                   <span>Auto-reconnect USB at 115200 bps</span>
                 </label>
@@ -1302,7 +1302,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                 type="button"
                 disabled={abortRequested}
                 onClick={handleAbortPreWrite}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-50 text-rose-200 font-semibold text-xs px-3 py-2.5 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-err-border bg-err-dim hover:bg-err/20 disabled:opacity-50 text-err-fg font-semibold text-xs px-3 py-2.5 transition-colors"
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
                 {abortRequested ? 'Aborting...' : 'Abort'}
@@ -1313,7 +1313,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               data-testid="flash-primary-cta"
               disabled={!canFlash}
               onClick={() => void handleFlash()}
-              className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-semibold text-xs px-4 py-2.5 transition-colors"
+              className="inline-flex items-center gap-2 rounded-xl bg-accent-solid hover:bg-accent disabled:bg-surface-2 disabled:text-fg-subtle text-on-accent font-semibold text-xs px-4 py-2.5 transition-colors"
             >
               {isFlashing ? (
                 <>
@@ -1346,27 +1346,27 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
 
         {/* Progress Bar + Reconnect Gesture CTA */}
         {(progress.phase !== 'idle' || needsUserReconnect || detectedChipBadge) && (
-          <div className="rounded-xl border border-white/10 bg-zinc-950/80 p-3 space-y-2.5">
+          <div className="rounded-xl border border-line bg-inset p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`font-medium truncate ${
                     progress.phase === 'error'
-                      ? 'text-rose-400'
+                      ? 'text-err-fg'
                       : progress.phase === 'done'
-                        ? 'text-emerald-400'
-                        : 'text-cyan-300'
+                        ? 'text-ok-fg'
+                        : 'text-accent-fg'
                   }`}
                 >
                   {progress.message}
                 </span>
                 {detectedChipBadge && (
-                  <span className="shrink-0 rounded bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                  <span className="shrink-0 rounded bg-ok-dim border border-ok-border px-1.5 py-0.5 font-mono text-[10px] text-ok-fg">
                     {detectedChipBadge}
                   </span>
                 )}
               </div>
-              <span className="font-mono text-zinc-300 shrink-0">{progress.overallPct}%</span>
+              <span className="font-mono text-fg shrink-0">{progress.overallPct}%</span>
             </div>
 
             <div
@@ -1374,15 +1374,15 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={progress.overallPct}
-              className="w-full h-2 rounded-full bg-zinc-900 overflow-hidden"
+              className="w-full h-2 rounded-full bg-surface-2 overflow-hidden"
             >
               <div
                 className={`h-full transition-all duration-150 ${
                   progress.phase === 'error'
-                    ? 'bg-rose-500'
+                    ? 'bg-err'
                     : progress.phase === 'done'
-                      ? 'bg-emerald-400'
-                      : 'bg-cyan-400'
+                      ? 'bg-ok'
+                      : 'bg-accent'
                 }`}
                 style={{ width: `${progress.overallPct}%` }}
               />
@@ -1390,13 +1390,13 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
 
             {needsUserReconnect && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <span className="text-[11px] text-cyan-200">
+                <span className="text-[11px] text-accent-fg">
                   Native USB CDC re-enumerated cleanly after reset. Re-select the COM port to connect.
                 </span>
                 <button
                   type="button"
                   onClick={() => void handleManualReconnect()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/30 px-3 py-1.5 text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-ok-dim border border-ok-border text-ok-fg hover:bg-ok/20 px-3 py-1.5 text-xs font-semibold transition-colors"
                 >
                   <PlugZap className="w-3.5 h-3.5" />
                   {isEspSourceTab ? 'Reconnect & Provision Wi-Fi' : 'Reconnect USB Port'}
@@ -1408,20 +1408,20 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
 
         {/* Flash Console Log (bounded, non-secret) */}
         {logs.length > 0 && (
-          <div className="rounded-xl border border-white/10 bg-[#070709] p-3 max-h-36 overflow-y-auto font-mono text-[11px] text-zinc-400 space-y-0.5">
+          <div className="rounded-xl border border-line bg-inset p-3 max-h-36 overflow-y-auto font-mono text-[11px] text-fg-muted space-y-0.5">
             {logs.map((line, idx) => (
               <div
                 key={`${idx}-${line.slice(0, 16)}`}
                 className={
                   line.startsWith('[error]')
-                    ? 'text-rose-400'
+                    ? 'text-err-fg'
                     : line.startsWith('[warn]')
-                      ? 'text-amber-300'
+                      ? 'text-warn-fg'
                       : line.startsWith('[ready]') ||
                           line.startsWith('[sha256]') ||
                           line.startsWith('[verify]')
-                        ? 'text-emerald-400'
-                        : 'text-zinc-400'
+                        ? 'text-ok-fg'
+                        : 'text-fg-muted'
                 }
               >
                 {line}
@@ -1434,15 +1434,15 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
 
       {/* Section 2: Zero-Recompile Runtime NVS Wi-Fi Provisioning (ESP targets only) */}
       {isEspSourceTab && (
-      <div className="rounded-2xl border border-white/10 bg-zinc-900/50 p-4 sm:p-5 space-y-4">
+      <div className="rounded-2xl border border-line bg-surface shadow-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Wifi className="w-4 h-4 text-cyan-400" />
+            <Wifi className="w-4 h-4 text-accent" />
             <div>
-              <h3 className="text-sm font-semibold text-zinc-100">
+              <h3 className="text-sm font-semibold text-fg">
                 2. Runtime NVS Wi-Fi Provisioning (Zero Recompile · USB Only)
               </h3>
-              <p className="text-[11px] text-zinc-400">
+              <p className="text-[11px] text-fg-muted">
                 Writes Wi-Fi STA credentials to NVS (<code className="font-mono">0x9000</code>, key{' '}
                 <code className="font-mono">os_wifi</code>) over local USB Web Serial for OpenSerial
                 All-in-One / RF firmware. Redacted in Console &amp; HEX logs; blocked over Bridge WebSocket.
@@ -1452,16 +1452,16 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
 
           <div className="text-[11px] font-mono">
             {wifiSaved === true ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 text-emerald-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-ok-dim border border-ok-border px-2.5 py-1 text-ok-fg">
                 <CheckCircle2 className="w-3 h-3" />
                 Saved: {savedSsid || '(configured)'}
               </span>
             ) : wifiSaved === false ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-zinc-800 border border-white/10 px-2.5 py-1 text-zinc-400">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-2 border border-line px-2.5 py-1 text-fg-muted">
                 No NVS Wi-Fi Saved
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-zinc-900 border border-white/10 px-2.5 py-1 text-zinc-500">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-2 border border-line px-2.5 py-1 text-fg-subtle">
                 {isUsbConnected ? 'Awaiting rf_status...' : 'USB Disconnected'}
               </span>
             )}
@@ -1469,23 +1469,23 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
         </div>
 
         {isBleOnlyH2Target && (
-          <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2.5 text-xs text-amber-200">
-            <strong>ESP32-H2 Notice:</strong> This SoC supports BLE + IEEE 802.15.4 only (no Wi-Fi
+          <div className="rounded-xl border border-warn-border bg-warn-dim px-3.5 py-2.5 text-xs text-warn-fg">
+            <strong className="text-fg">ESP32-H2 Notice:</strong> This SoC supports BLE + IEEE 802.15.4 only (no Wi-Fi
             radio). Saving NVS Wi-Fi credentials is optional and unused by ESP32-H2 firmware.
           </div>
         )}
 
         {isBridgeMode ? (
-          <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2.5 text-xs text-amber-200">
+          <div className="rounded-xl border border-warn-border bg-warn-dim px-3.5 py-2.5 text-xs text-warn-fg">
             Wi-Fi NVS provisioning is disabled while connected via Homelab Bridge WebSocket to keep
             credentials strictly local to physical USB Web Serial. Switch transport to{' '}
-            <strong className="text-amber-100">USB</strong> in the header to provision.
+            <strong className="text-fg">USB</strong> in the header to provision.
           </div>
         ) : (
           <form onSubmit={(e) => void handleProvisionWifi(e)} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor="wf-wifi-ssid" className="block text-[11px] font-medium text-zinc-300">
+                <label htmlFor="wf-wifi-ssid" className="block text-[11px] font-medium text-fg-muted">
                   Wi-Fi SSID (1–32 UTF-8 bytes)
                 </label>
                 <input
@@ -1497,12 +1497,12 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                   disabled={wifiSending || isFlashing}
                   value={wifiSsid}
                   onChange={(e) => setWifiSsid(e.target.value)}
-                  className="w-full rounded-lg border border-white/10 bg-zinc-950 px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-cyan-400"
+                  className="w-full rounded-lg border border-line bg-inset px-3 py-2 text-xs font-mono text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
                 />
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="wf-wifi-pass" className="block text-[11px] font-medium text-zinc-300">
+                <label htmlFor="wf-wifi-pass" className="block text-[11px] font-medium text-fg-muted">
                   Password (blank for Open AP, or 8–63 bytes)
                 </label>
                 <div className="relative">
@@ -1515,13 +1515,13 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     disabled={wifiSending || isFlashing}
                     value={wifiPass}
                     onChange={(e) => setWifiPass(e.target.value)}
-                    className="w-full rounded-lg border border-white/10 bg-zinc-950 pl-3 pr-9 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-cyan-400"
+                    className="w-full rounded-lg border border-line bg-inset pl-3 pr-9 py-2 text-xs font-mono text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
                   />
                   <button
                     type="button"
                     aria-label={showPass ? 'Hide Wi-Fi password' : 'Show Wi-Fi password'}
                     onClick={() => setShowPass((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-fg-subtle hover:text-fg"
                   >
                     {showPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>
@@ -1530,7 +1530,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
             </div>
 
             {(wifiSsid.length > 0 || wifiPass.length > 0) && !wifiValidation.valid && (
-              <p className="text-[11px] text-rose-400">{wifiValidation.error}</p>
+              <p className="text-[11px] text-err-fg">{wifiValidation.error}</p>
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -1538,7 +1538,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                 <button
                   type="submit"
                   disabled={!isUsbConnected || !wifiValidation.valid || wifiSending || isFlashing}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-40 disabled:cursor-not-allowed px-3.5 py-2 text-xs font-semibold transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent-dim border border-accent-border text-accent-fg hover:bg-accent/20 disabled:opacity-40 disabled:cursor-not-allowed px-3.5 py-2 text-xs font-semibold transition-colors"
                 >
                   {wifiSending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wifi className="w-3.5 h-3.5" />}
                   Save Wi-Fi to NVS
@@ -1548,7 +1548,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                   type="button"
                   disabled={!isUsbConnected || wifiSending || isFlashing}
                   onClick={() => void handleClearWifiNvs()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 border border-white/10 text-zinc-300 hover:text-rose-300 hover:border-rose-500/30 disabled:opacity-40 disabled:cursor-not-allowed px-3 py-2 text-xs font-medium transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 border border-line text-fg-muted hover:text-err-fg hover:border-err-border disabled:opacity-40 disabled:cursor-not-allowed px-3 py-2 text-xs font-medium transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Clear NVS Wi-Fi
@@ -1560,7 +1560,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                   type="button"
                   disabled={isFlashing}
                   onClick={() => void handleManualReconnect()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/30 bg-zinc-950 text-cyan-300 hover:bg-cyan-500/10 px-3 py-1.5 text-xs font-medium"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-accent-border bg-surface-2 text-accent-fg hover:bg-accent-dim px-3 py-1.5 text-xs font-medium transition-colors"
                 >
                   <PlugZap className="w-3.5 h-3.5" />
                   Connect USB Port
@@ -1571,7 +1571,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
             {wifiStatusMsg && (
               <p
                 className={`text-xs ${
-                  wifiStatusMsg.kind === 'ok' ? 'text-emerald-400' : 'text-rose-400'
+                  wifiStatusMsg.kind === 'ok' ? 'text-ok-fg' : 'text-err-fg'
                 }`}
               >
                 {wifiStatusMsg.text}

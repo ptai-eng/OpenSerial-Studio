@@ -84,22 +84,22 @@ export const WebFlasherModal: React.FC<WebFlasherModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-bg/75 backdrop-blur-sm p-4"
       onClick={handleSafeClose}
     >
       <div
-        className="bg-zinc-950 border border-white/10 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+        className="bg-surface border border-line rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-pop overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-white/5 bg-zinc-900/50">
+        <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-line bg-surface-2/60">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Zap className="w-5 h-5 text-cyan-400 shrink-0" />
+            <Zap className="w-5 h-5 text-accent shrink-0" />
             <div className="min-w-0">
-              <h2 className="text-lg font-bold text-zinc-100 truncate">
+              <h2 className="text-lg font-bold text-fg truncate">
                 Web Flasher &amp; Device Deploy
               </h2>
-              <p className="text-xs text-zinc-400 truncate">
+              <p className="text-xs text-fg-muted truncate">
                 Flash 7 ESP chips, deploy MicroPython (.py) via Raw REPL, or flash Arduino AVR (.hex) via STK500 over Web Serial
               </p>
             </div>
@@ -119,10 +119,10 @@ export const WebFlasherModal: React.FC<WebFlasherModalProps> = ({
                         : 'esp32_all',
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 bg-zinc-900 text-zinc-300 hover:text-zinc-100 hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-line bg-surface-2 text-fg-muted hover:text-fg hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium transition-colors"
                 title="Open Auto Firmware Code Generator"
               >
-                <Code2 className="w-3.5 h-3.5 text-accent-blue" />
+                <Code2 className="w-3.5 h-3.5 text-accent" />
                 <span className="hidden sm:inline">Code Generator</span>
               </button>
             )}
@@ -132,7 +132,7 @@ export const WebFlasherModal: React.FC<WebFlasherModalProps> = ({
               disabled={isFlashing}
               onClick={handleSafeClose}
               title={isFlashing ? 'Cannot close while flashing firmware' : 'Close flasher modal'}
-              className="text-zinc-500 hover:text-zinc-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors p-1"
+              className="text-fg-subtle hover:text-fg disabled:opacity-40 disabled:cursor-not-allowed transition-colors p-1"
             >
               <X className="w-5 h-5" />
             </button>
@@ -140,11 +140,11 @@ export const WebFlasherModal: React.FC<WebFlasherModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-auto p-6 relative bg-[#0d0d0f]">
+        <div className="flex-1 overflow-auto p-6 relative bg-bg">
           <Suspense
             fallback={
-              <div className="flex items-center justify-center gap-2 py-12 text-xs text-zinc-400">
-                <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
+              <div className="flex items-center justify-center gap-2 py-12 text-xs text-fg-muted">
+                <Loader2 className="w-4 h-4 animate-spin text-accent" />
                 Loading ESP Web Flasher UI...
               </div>
             }
