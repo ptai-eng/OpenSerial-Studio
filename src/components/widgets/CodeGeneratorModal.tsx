@@ -19,6 +19,7 @@ import {
 } from '../../lib/codegen';
 import { copyTextToClipboard } from '../../lib/clipboard';
 import { useVirtualShieldStore } from '../../store/virtualShieldStore';
+import type { FlashSourceTab } from '../../features/flasher/WebFlasherModal';
 
 interface CodeGeneratorModalProps {
   isOpen: boolean;
@@ -26,7 +27,7 @@ interface CodeGeneratorModalProps {
   widgetKeys: string[];
   controls: ControlSpec[];
   initialPlatform?: CodegenPlatform;
-  onOpenWebFlasher?: () => void;
+  onOpenWebFlasher?: (tab?: FlashSourceTab) => void;
 }
 
 const PLATFORM_TABS: Array<{ id: CodegenPlatform; label: string; ext: string; subtitle: string; filenamePrefix?: string }> = [
@@ -251,17 +252,56 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
         {/* Body Content */}
         <div className="flex-1 overflow-auto p-6 relative group bg-[#0d0d0f]">
           {(activeTab === 'esp32_all' || activeTab === 'esp8266_all' || activeTab === 'esp32_rf' || activeTab === 'shield_arduino') && onOpenWebFlasher && (
-            <div className="mb-4 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div
+              data-testid="codegen-flasher-banner"
+              className="mb-4 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+            >
               <span className="text-cyan-100">
                 Skip Arduino IDE? Flash compiled ESP32 / ESP8266 binaries &amp; configure NVS Wi-Fi directly in Chrome/Edge.
               </span>
               <button
                 type="button"
-                onClick={onOpenWebFlasher}
+                onClick={() => onOpenWebFlasher('prebuilt')}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 px-3 py-1.5 text-xs font-semibold"
               >
                 <Zap className="w-3.5 h-3.5" />
                 Open Web Flasher
+              </button>
+            </div>
+          )}
+          {(activeTab === 'micropython_all' || activeTab === 'micropython' || activeTab === 'shield_micropython') && onOpenWebFlasher && (
+            <div
+              data-testid="codegen-flasher-banner"
+              className="mb-4 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+            >
+              <span className="text-cyan-100">
+                Deploy directly to RP2040 Pico / ESP32 MicroPython via Raw REPL with atomic CRC-32 verification and soft reboot.
+              </span>
+              <button
+                type="button"
+                onClick={() => onOpenWebFlasher('micropython')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 px-3 py-1.5 text-xs font-semibold"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                Deploy via Raw REPL
+              </button>
+            </div>
+          )}
+          {(activeTab === 'avr_all' || activeTab === 'arduino' || activeTab === 'plotter') && onOpenWebFlasher && (
+            <div
+              data-testid="codegen-flasher-banner"
+              className="mb-4 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+            >
+              <span className="text-cyan-100">
+                Already exported a compiled <code className="font-mono">.hex</code>? Flash directly to Arduino Uno, Nano, Pro Mini, or Mega 2560 via browser STK500.
+              </span>
+              <button
+                type="button"
+                onClick={() => onOpenWebFlasher('avr')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 px-3 py-1.5 text-xs font-semibold"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                Flash .hex via STK500
               </button>
             </div>
           )}

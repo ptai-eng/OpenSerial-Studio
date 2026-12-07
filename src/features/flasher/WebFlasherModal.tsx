@@ -12,6 +12,8 @@ import type { SourceMode } from '../../store/useStudioStore';
 
 const WebFlasherPanel = lazy(() => import('./WebFlasherPanel'));
 
+export type FlashSourceTab = 'prebuilt' | 'local' | 'micropython' | 'avr';
+
 export interface FlasherModalSession {
   status: ConnectionStatus;
   sourceMode: SourceMode;
@@ -32,6 +34,7 @@ interface WebFlasherModalProps {
   isOpen: boolean;
   onClose: () => void;
   flasherSession?: FlasherModalSession;
+  initialSourceTab?: FlashSourceTab;
   onOpenCodeTab?: (platform: CodegenPlatform) => void;
 }
 
@@ -39,6 +42,7 @@ export const WebFlasherModal: React.FC<WebFlasherModalProps> = ({
   isOpen,
   onClose,
   flasherSession,
+  initialSourceTab,
   onOpenCodeTab,
 }) => {
   const [isFlashing, setIsFlashing] = useState(false);
@@ -93,10 +97,10 @@ export const WebFlasherModal: React.FC<WebFlasherModalProps> = ({
             <Zap className="w-5 h-5 text-cyan-400 shrink-0" />
             <div className="min-w-0">
               <h2 className="text-lg font-bold text-zinc-100 truncate">
-                ESP Web Flasher &amp; NVS Wi-Fi
+                Web Flasher &amp; Device Deploy
               </h2>
               <p className="text-xs text-zinc-400 truncate">
-                Auto-detect &amp; flash All-in-One Studio across 7 ESP chips, or flash local .bin images over Web Serial
+                Flash 7 ESP chips, deploy MicroPython (.py) via Raw REPL, or flash Arduino AVR (.hex) via STK500 over Web Serial
               </p>
             </div>
           </div>
@@ -106,7 +110,15 @@ export const WebFlasherModal: React.FC<WebFlasherModalProps> = ({
               <button
                 type="button"
                 disabled={isFlashing}
-                onClick={() => handleSwitchToCode('esp32_all')}
+                onClick={() =>
+                  handleSwitchToCode(
+                    initialSourceTab === 'micropython'
+                      ? 'micropython_all'
+                      : initialSourceTab === 'avr'
+                        ? 'avr_all'
+                        : 'esp32_all',
+                  )
+                }
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 bg-zinc-900 text-zinc-300 hover:text-zinc-100 hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium transition-colors"
                 title="Open Auto Firmware Code Generator"
               >
@@ -139,6 +151,7 @@ export const WebFlasherModal: React.FC<WebFlasherModalProps> = ({
           >
             <WebFlasherPanel
               flasherSession={flasherSession}
+              initialSourceTab={initialSourceTab}
               isFlashing={isFlashing}
               onFlashingChange={setIsFlashing}
               onSwitchToCodeTab={onOpenCodeTab ? handleSwitchToCode : undefined}

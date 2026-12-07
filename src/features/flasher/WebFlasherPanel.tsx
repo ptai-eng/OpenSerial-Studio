@@ -12,14 +12,34 @@ import {
   RefreshCw,
   ShieldCheck,
   Square,
+  Terminal,
   Trash2,
   Upload,
   Usb,
   Wifi,
   Zap,
 } from 'lucide-react';
-import type { FlasherModalSession } from './WebFlasherModal';
-import type { CodegenPlatform } from '../../lib/codegen';
+import type { FlasherModalSession, FlashSourceTab } from './WebFlasherModal';
+import {
+  generateMicroPythonAllInOneCode,
+  generateMicroPythonCode,
+  generateVirtualShieldMicroPythonCode,
+  type CodegenPlatform,
+} from '../../lib/codegen';
+import {
+  deployMicroPythonScript,
+  normalizeMicroPythonScript,
+  validateMicroPythonTargetPath,
+  type MicroPythonPresetId,
+} from '../../lib/microPythonDeployer';
+import {
+  flashAvrHexImage,
+  getAvrBoardProfile,
+  inspectAvrHexForBoard,
+  type AvrBoardId,
+} from '../../lib/avrStk500Flasher';
+import { MicroPythonDeployTab } from './MicroPythonDeployTab';
+import { AvrHexFlashTab } from './AvrHexFlashTab';
 import {
   ESP32_S3_APP_OFFSET,
   ESP32_S3_BOOTLOADER_OFFSET,
@@ -48,12 +68,11 @@ import { useRfStore } from '../../store/rfStore';
 
 interface WebFlasherPanelProps {
   flasherSession?: FlasherModalSession;
+  initialSourceTab?: FlashSourceTab;
   isFlashing: boolean;
   onFlashingChange: (flashing: boolean) => void;
   onSwitchToCodeTab?: (platform: CodegenPlatform) => void;
 }
-
-type FlashSourceTab = 'prebuilt' | 'local';
 
 const MAX_FLASH_LOGS = 200;
 
@@ -74,6 +93,7 @@ function formatByteSize(bytes: number): string {
 
 export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
   flasherSession,
+  initialSourceTab,
   isFlashing,
   onFlashingChange,
   onSwitchToCodeTab,
@@ -87,7 +107,12 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
   const [manifestReason, setManifestReason] = useState<string>('');
 
   // Flash configuration state
-  const [sourceTab, setSourceTab] = useState<FlashSourceTab>('prebuilt');
+  const [sourceTab, setSourceTab] = useState<FlashSourceTab>(initialSourceTab ?? 'prebuilt');
+  useEffect(() => {
+    if (initialSourceTab) {
+      setSourceTab(initialSourceTab);
+    }
+  }, [initialSourceTab]);
   const [family, setFamily] = useState<FirmwareFamily>('all_in_one');
   const [selectedChip, setSelectedChip] = useState<'AUTO' | SupportedEspChip>('AUTO');
   const suggestedVariant = useMemo(
@@ -108,6 +133,21 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
   const [localFileBytes, setLocalFileBytes] = useState<Uint8Array | null>(null);
   const [localOffsetHex, setLocalOffsetHex] = useState<'0x10000' | '0x1000' | '0x0'>('0x10000');
   const [localChipGuard, setLocalChipGuard] = useState<ExpectedChipGuard>('ANY');
+
+  // MicroPython Raw REPL deploy state
+  const [mpyPreset, setMpyPreset] = useState<MicroPythonPresetId>('all_in_one');
+  const [mpyCustomFileName, setMpyCustomFileName] = useState('');
+  const [mpyCustomText, setMpyCustomText] = useState('');
+  const [mpyTargetFileName, setMpyTargetFileName] = useState('main.py');
+  const [mpyBaud, setMpyBaud] = useState<number>(115200);
+  const [mpyVerifyCrc, setMpyVerifyCrc] = useState(true);
+  const [mpySoftReboot, setMpySoftReboot] = useState(true);
+
+  // Arduino AVR STK500 (.hex) state
+  const [avrBoardId, setAvrBoardId] = useState<AvrBoardId>('uno');
+  const [avrHexFileName, setAvrHexFileName] = useState('');
+  const [avrHexText, setAvrHexText] = useState('');
+  const [avrVerifyAfterWrite, setAvrVerifyAfterWrite] = useState(true);
 
   // Flash execution options & state
   const [uploadBaud, setUploadBaud] = useState<number>(921600);
@@ -237,6 +277,35 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
     setNeedsUserReconnect(false);
   };
 
+  const mpyScriptText = useMemo(() => {
+    if (mpyPreset === 'all_in_one') return generateMicroPythonAllInOneCode();
+    if (mpyPreset === 'virtual_shield') return generateVirtualShieldMicroPythonCode();
+    if (mpyPreset === 'telemetry') {
+      return generateMicroPythonCode(
+        ['Signal_V', 'Temp_C'],
+        [
+          { id: 'LED_1', type: 'button' },
+          { id: 'PWM_1', type: 'slider' },
+        ],
+      );
+    }
+    return mpyCustomText;
+  }, [mpyPreset, mpyCustomText]);
+
+  const mpyPathValidation = useMemo(
+    () => validateMicroPythonTargetPath(mpyTargetFileName),
+    [mpyTargetFileName],
+  );
+  const mpyScriptValidation = useMemo(
+    () => normalizeMicroPythonScript(mpyScriptText),
+    [mpyScriptText],
+  );
+
+  const avrInspection = useMemo(
+    () => (avrHexText ? inspectAvrHexForBoard(avrHexText, avrBoardId) : null),
+    [avrHexText, avrBoardId],
+  );
+
   const canFlashPrebuilt =
     Boolean(manifest && familyTargets.length > 0) &&
     (selectedChip === 'AUTO' || Boolean(activeTarget));
@@ -248,6 +317,8 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
     if (!flasherSession || !webSerialSupported || isFlashing) return;
     if (sourceTab === 'prebuilt' && !canFlashPrebuilt) return;
     if (sourceTab === 'local' && (!localFileBytes || !localInspection?.valid)) return;
+    if (sourceTab === 'micropython' && (!mpyPathValidation.valid || !mpyScriptValidation.valid)) return;
+    if (sourceTab === 'avr' && (!avrHexText || !avrInspection?.valid)) return;
 
     setLogs([]);
     setNeedsUserReconnect(false);
@@ -270,6 +341,48 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
           partLabel: '',
           message: 'Port selection cancelled.',
         });
+        return;
+      }
+
+      if (sourceTab === 'micropython') {
+        const result = await deployMicroPythonScript({
+          scriptText: mpyScriptText,
+          targetFileName: mpyTargetFileName,
+          port: acquired.port,
+          baudRate: mpyBaud,
+          softReboot: mpySoftReboot,
+          reopenAfter,
+          verifyCrc32: mpyVerifyCrc,
+          releasePortFromFlash: flasherSession.releasePortFromFlash,
+          onProgress: setProgress,
+          onLog: appendLog,
+          signal: controller.signal,
+        });
+        if (result.ok) {
+          setDetectedChipBadge(result.platformInfo || result.chipName || 'MicroPython');
+          setNeedsUserReconnect(result.needsUserReconnect);
+        }
+        return;
+      }
+
+      if (sourceTab === 'avr') {
+        const result = await flashAvrHexImage({
+          hexText: avrHexText,
+          fileName: avrHexFileName || undefined,
+          boardId: avrBoardId,
+          port: acquired.port,
+          verifyAfterWrite: avrVerifyAfterWrite,
+          reopenAfter,
+          reconnectBaud: 115200,
+          releasePortFromFlash: flasherSession.releasePortFromFlash,
+          onProgress: setProgress,
+          onLog: appendLog,
+          signal: controller.signal,
+        });
+        if (result.ok) {
+          setDetectedChipBadge(result.chipName || getAvrBoardProfile(avrBoardId).mcuName);
+          setNeedsUserReconnect(result.needsUserReconnect);
+        }
         return;
       }
 
@@ -446,7 +559,13 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
     !isFlashing &&
     (sourceTab === 'prebuilt'
       ? canFlashPrebuilt
-      : Boolean(localFileBytes && localInspection?.valid));
+      : sourceTab === 'local'
+        ? Boolean(localFileBytes && localInspection?.valid)
+        : sourceTab === 'micropython'
+          ? Boolean(mpyPathValidation.valid && mpyScriptValidation.valid)
+          : Boolean(avrHexText && avrInspection?.valid));
+
+  const isEspSourceTab = sourceTab === 'prebuilt' || sourceTab === 'local';
 
   const canAbortPreWrite =
     isFlashing && (progress.phase === 'fetching' || progress.phase === 'connecting');
@@ -505,31 +624,73 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
             </h3>
           </div>
 
-          <div className="inline-flex rounded-lg border border-white/10 bg-zinc-950 p-0.5 text-xs">
+          <div
+            role="tablist"
+            aria-label="Firmware deploy source"
+            className="inline-flex flex-wrap rounded-lg border border-white/10 bg-zinc-950 p-0.5 text-xs gap-0.5"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={sourceTab === 'prebuilt'}
+              data-testid="flash-tab-prebuilt"
               disabled={isFlashing}
               onClick={() => setSourceTab('prebuilt')}
-              className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
+              className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${
                 sourceTab === 'prebuilt'
                   ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
               }`}
             >
-              Prebuilt Firmware (All ESP)
+              Prebuilt ESP
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={sourceTab === 'local'}
+              data-testid="flash-tab-local"
               disabled={isFlashing}
               onClick={() => setSourceTab('local')}
-              className={`px-3 py-1.5 rounded-md font-medium transition-colors flex items-center gap-1.5 ${
+              className={`px-2.5 py-1.5 rounded-md font-medium transition-colors inline-flex items-center gap-1.5 ${
                 sourceTab === 'local'
                   ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
               }`}
             >
               <Upload className="w-3 h-3" />
-              Local .bin (All ESP)
+              Local .bin (ESP)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceTab === 'micropython'}
+              data-testid="flash-tab-micropython"
+              disabled={isFlashing}
+              onClick={() => setSourceTab('micropython')}
+              className={`px-2.5 py-1.5 rounded-md font-medium transition-colors inline-flex items-center gap-1.5 ${
+                sourceTab === 'micropython'
+                  ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+              }`}
+            >
+              <Terminal className="w-3 h-3" />
+              MicroPython (.py)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceTab === 'avr'}
+              data-testid="flash-tab-avr"
+              disabled={isFlashing}
+              onClick={() => setSourceTab('avr')}
+              className={`px-2.5 py-1.5 rounded-md font-medium transition-colors inline-flex items-center gap-1.5 ${
+                sourceTab === 'avr'
+                  ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+              }`}
+            >
+              <Cpu className="w-3 h-3" />
+              Arduino AVR (.hex)
             </button>
           </div>
         </div>
@@ -854,7 +1015,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               </div>
             </div>
           )
-        ) : (
+        ) : sourceTab === 'local' ? (
           /* Local .bin Picker */
           <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/70 p-4">
             <label className="w-full cursor-pointer rounded-xl border border-dashed border-white/20 hover:border-cyan-400/50 bg-zinc-900/50 px-4 py-3 text-xs flex items-center justify-between gap-3 transition-colors">
@@ -970,47 +1131,169 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               </div>
             )}
           </div>
+        ) : sourceTab === 'micropython' ? (
+          <MicroPythonDeployTab
+            preset={mpyPreset}
+            onPresetChange={(next) => {
+              setMpyPreset(next);
+              setProgress(INITIAL_PROGRESS);
+              setNeedsUserReconnect(false);
+            }}
+            customFileName={mpyCustomFileName}
+            onCustomFileLoaded={(fileName, text) => {
+              setMpyCustomFileName(fileName);
+              setMpyCustomText(text);
+              setProgress(INITIAL_PROGRESS);
+              setNeedsUserReconnect(false);
+            }}
+            targetFileName={mpyTargetFileName}
+            onTargetFileNameChange={setMpyTargetFileName}
+            pathValidation={mpyPathValidation}
+            scriptValidation={mpyScriptValidation}
+            isFlashing={isFlashing}
+            onSwitchToCodeTab={onSwitchToCodeTab}
+          />
+        ) : (
+          <AvrHexFlashTab
+            boardId={avrBoardId}
+            onBoardIdChange={(next) => {
+              setAvrBoardId(next);
+              setProgress(INITIAL_PROGRESS);
+              setNeedsUserReconnect(false);
+            }}
+            hexFileName={avrHexFileName}
+            onHexFileLoaded={(fileName, text) => {
+              setAvrHexFileName(fileName);
+              setAvrHexText(text);
+              setProgress(INITIAL_PROGRESS);
+              setNeedsUserReconnect(false);
+            }}
+            inspection={avrInspection}
+            isFlashing={isFlashing}
+            onSwitchToCodeTab={onSwitchToCodeTab}
+          />
         )}
 
         {/* Flash Controls Row */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-white/5">
           <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                disabled={isFlashing}
-                checked={eraseAll}
-                onChange={(e) => setEraseAll(e.target.checked)}
-                className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
-              />
-              <span>Erase Flash (Clean Install)</span>
-            </label>
+            {isEspSourceTab && (
+              <>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={isFlashing}
+                    checked={eraseAll}
+                    onChange={(e) => setEraseAll(e.target.checked)}
+                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                  />
+                  <span>Erase Flash (Clean Install)</span>
+                </label>
 
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                disabled={isFlashing}
-                checked={reopenAfter}
-                onChange={(e) => setReopenAfter(e.target.checked)}
-                className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
-              />
-              <span>Auto-reconnect USB after reset</span>
-            </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={isFlashing}
+                    checked={reopenAfter}
+                    onChange={(e) => setReopenAfter(e.target.checked)}
+                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                  />
+                  <span>Auto-reconnect USB after reset</span>
+                </label>
 
-            <div className="flex items-center gap-1.5">
-              <span className="text-zinc-400">Baud:</span>
-              <select
-                aria-label="Flash upload baud rate"
-                disabled={isFlashing}
-                value={uploadBaud}
-                onChange={(e) => setUploadBaud(Number(e.target.value))}
-                className="rounded-md border border-white/10 bg-zinc-950 px-2 py-1 text-xs font-mono text-zinc-200 focus:outline-none focus:border-cyan-400"
-              >
-                <option value={921600}>921600</option>
-                <option value={460800}>460800</option>
-                <option value={115200}>115200</option>
-              </select>
-            </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-zinc-400">Baud:</span>
+                  <select
+                    aria-label="Flash upload baud rate"
+                    disabled={isFlashing}
+                    value={uploadBaud}
+                    onChange={(e) => setUploadBaud(Number(e.target.value))}
+                    className="rounded-md border border-white/10 bg-zinc-950 px-2 py-1 text-xs font-mono text-zinc-200 focus:outline-none focus:border-cyan-400"
+                  >
+                    <option value={921600}>921600</option>
+                    <option value={460800}>460800</option>
+                    <option value={115200}>115200</option>
+                  </select>
+                </div>
+              </>
+            )}
+
+            {sourceTab === 'micropython' && (
+              <>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={isFlashing}
+                    checked={mpyVerifyCrc}
+                    onChange={(e) => setMpyVerifyCrc(e.target.checked)}
+                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                  />
+                  <span>Verify CRC-32 on MCU</span>
+                </label>
+
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={isFlashing}
+                    checked={mpySoftReboot}
+                    onChange={(e) => setMpySoftReboot(e.target.checked)}
+                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                  />
+                  <span>Soft reboot (Ctrl+D)</span>
+                </label>
+
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={isFlashing}
+                    checked={reopenAfter}
+                    onChange={(e) => setReopenAfter(e.target.checked)}
+                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                  />
+                  <span>Auto-reconnect USB</span>
+                </label>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-zinc-400">Baud:</span>
+                  <select
+                    aria-label="MicroPython REPL baud rate"
+                    disabled={isFlashing}
+                    value={mpyBaud}
+                    onChange={(e) => setMpyBaud(Number(e.target.value))}
+                    className="rounded-md border border-white/10 bg-zinc-950 px-2 py-1 text-xs font-mono text-zinc-200 focus:outline-none focus:border-cyan-400"
+                  >
+                    <option value={115200}>115200</option>
+                    <option value={9600}>9600</option>
+                  </select>
+                </div>
+              </>
+            )}
+
+            {sourceTab === 'avr' && (
+              <>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={isFlashing}
+                    checked={avrVerifyAfterWrite}
+                    onChange={(e) => setAvrVerifyAfterWrite(e.target.checked)}
+                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                  />
+                  <span>Verify flash after write</span>
+                </label>
+
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={isFlashing}
+                    checked={reopenAfter}
+                    onChange={(e) => setReopenAfter(e.target.checked)}
+                    className="rounded border-white/20 bg-zinc-950 text-cyan-400 focus:ring-cyan-500"
+                  />
+                  <span>Auto-reconnect USB at 115200 bps</span>
+                </label>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -1027,6 +1310,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
             )}
             <button
               type="button"
+              data-testid="flash-primary-cta"
               disabled={!canFlash}
               onClick={() => void handleFlash()}
               className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-semibold text-xs px-4 py-2.5 transition-colors"
@@ -1034,7 +1318,21 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
               {isFlashing ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Flashing Firmware...
+                  {sourceTab === 'micropython'
+                    ? 'Deploying Script...'
+                    : sourceTab === 'avr'
+                      ? 'Flashing AVR...'
+                      : 'Flashing Firmware...'}
+                </>
+              ) : sourceTab === 'micropython' ? (
+                <>
+                  <Terminal className="w-4 h-4" />
+                  Deploy MicroPython Script
+                </>
+              ) : sourceTab === 'avr' ? (
+                <>
+                  <Cpu className="w-4 h-4" />
+                  Flash AVR Firmware
                 </>
               ) : (
                 <>
@@ -1101,7 +1399,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/30 px-3 py-1.5 text-xs font-semibold"
                 >
                   <PlugZap className="w-3.5 h-3.5" />
-                  Reconnect & Provision Wi-Fi
+                  {isEspSourceTab ? 'Reconnect & Provision Wi-Fi' : 'Reconnect USB Port'}
                 </button>
               </div>
             )}
@@ -1119,7 +1417,9 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
                     ? 'text-rose-400'
                     : line.startsWith('[warn]')
                       ? 'text-amber-300'
-                      : line.startsWith('[ready]') || line.startsWith('[sha256]')
+                      : line.startsWith('[ready]') ||
+                          line.startsWith('[sha256]') ||
+                          line.startsWith('[verify]')
                         ? 'text-emerald-400'
                         : 'text-zinc-400'
                 }
@@ -1132,7 +1432,8 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
         )}
       </div>
 
-      {/* Section 2: Zero-Recompile Runtime NVS Wi-Fi Provisioning */}
+      {/* Section 2: Zero-Recompile Runtime NVS Wi-Fi Provisioning (ESP targets only) */}
+      {isEspSourceTab && (
       <div className="rounded-2xl border border-white/10 bg-zinc-900/50 p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1279,6 +1580,7 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
           </form>
         )}
       </div>
+      )}
     </div>
   );
 };

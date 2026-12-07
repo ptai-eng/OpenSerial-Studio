@@ -12,7 +12,7 @@ import { VirtualShieldTab } from './features/shield/VirtualShieldTab';
 import { Inspector } from './features/inspector/Inspector';
 import type { CodegenPlatform } from './lib/codegen';
 import { CodeGeneratorModal } from './components/widgets/CodeGeneratorModal';
-import { WebFlasherModal } from './features/flasher/WebFlasherModal';
+import { WebFlasherModal, type FlashSourceTab } from './features/flasher/WebFlasherModal';
 import { SettingsModal } from './components/widgets/SettingsModal';
 import {
   BaudSuggestionBanner,
@@ -181,6 +181,7 @@ function App() {
   const isCodeGenOpen = useStudioStore((s) => s.isCodeGenOpen);
   const openCodeGen = useStudioStore((s) => s.openCodeGen);
   const [isFlasherOpen, setIsFlasherOpen] = useState(false);
+  const [flasherInitialTab, setFlasherInitialTab] = useState<FlashSourceTab>('prebuilt');
   const [codeGenPlatform, setCodeGenPlatform] = useState<CodegenPlatform | undefined>(undefined);
   const openCodeGenWithPlatform = useCallback(
     (platform?: CodegenPlatform) => {
@@ -190,11 +191,15 @@ function App() {
     },
     [openCodeGen],
   );
-  const openWebFlasherModal = useCallback(() => {
-    openCodeGen(false);
-    setCodeGenPlatform(undefined);
-    setIsFlasherOpen(true);
-  }, [openCodeGen]);
+  const openWebFlasherModal = useCallback(
+    (tab?: FlashSourceTab) => {
+      openCodeGen(false);
+      setCodeGenPlatform(undefined);
+      setFlasherInitialTab(tab ?? 'prebuilt');
+      setIsFlasherOpen(true);
+    },
+    [openCodeGen],
+  );
   const isSettingsOpen = useStudioStore((s) => s.isSettingsOpen);
   const openSettings = useStudioStore((s) => s.openSettings);
 
@@ -1312,7 +1317,7 @@ function App() {
         }
         onDisconnect={disconnect}
         onOpenCodeGen={() => openCodeGenWithPlatform(undefined)}
-        onOpenWebFlasher={openWebFlasherModal}
+        onOpenWebFlasher={() => openWebFlasherModal('prebuilt')}
         onOpenSettings={() => openSettings(true)}
         isRecording={isRecording}
         onStartRecording={startRecording}
@@ -1461,7 +1466,7 @@ function App() {
                 <button
                   type="button"
                   data-testid="brownout-flasher-btn"
-                  onClick={openWebFlasherModal}
+                  onClick={() => openWebFlasherModal('prebuilt')}
                   className="px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-400/30 font-medium whitespace-nowrap transition-colors"
                 >
                   Open Flasher
@@ -1743,6 +1748,7 @@ function App() {
         isOpen={isFlasherOpen}
         onClose={() => setIsFlasherOpen(false)}
         flasherSession={flasherSession}
+        initialSourceTab={flasherInitialTab}
         onOpenCodeTab={openCodeGenWithPlatform}
       />
       <SettingsModal

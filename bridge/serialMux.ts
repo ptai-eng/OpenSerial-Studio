@@ -42,6 +42,22 @@ import {
 } from '../src/lib/dsp.ts';
 import { StatefulBinaryDemuxer } from '../src/lib/framebuffer.ts';
 import { redactSensitiveSerialText } from '../src/lib/firmwareManifest.ts';
+import {
+  parseStudioAnnouncement,
+  type StudioDeviceState,
+} from '../src/lib/studioSync.ts';
+import {
+  applyVirtualShieldPatch,
+  createInitialShieldOutputState,
+  parseVirtualShieldEvent,
+  type VirtualShieldOutputState,
+} from '../src/lib/virtualShield.ts';
+import {
+  applyRfBatch,
+  createInitialRfDataState,
+  parseRfEvent,
+  type RfDataState,
+} from '../src/lib/rf.ts';
 
 export interface SerialPortInfo {
   path: string;
@@ -84,6 +100,59 @@ export interface MultiplexerStatus {
   rfBench?: RfBenchServerStatus;
 }
 
+export interface ConsoleLogEntry {
+  timestamp: number;
+  direction: 'rx' | 'tx';
+  origin?: 'web' | 'mcp';
+  text: string;
+}
+
+export interface VirtualShieldTelemetrySummary {
+  lcdRows: string[];
+  lcdBacklight: boolean;
+  seg7: string;
+  leds: boolean[];
+  rgb: [number, number, number];
+  servoDeg: number;
+  buzzer: {
+    freq: number;
+    on: boolean;
+  };
+  rxPacketCount: number;
+  lastRxAtMs: number | null;
+}
+
+export interface RfTelemetrySummary {
+  mode: RfDataState['mode'];
+  scanning: boolean;
+  autoScan: boolean;
+  wifiSaved: boolean | null;
+  savedSsid: string;
+  completedScans: number;
+  totalRfEvents: number;
+  wifiApCount: number;
+  bleDeviceCount: number;
+  topWifiAps: Array<{
+    ssid: string;
+    bssid: string;
+    ch: number;
+    bw: number;
+    rssi: number;
+    auth: string;
+    stale: boolean;
+  }>;
+  topBleDevices: Array<{
+    mac: string;
+    name: string;
+    rssi: number;
+    advType: string;
+    packetCount: number;
+    stale: boolean;
+  }>;
+  wifiApsTruncated: boolean;
+  bleDevicesTruncated: boolean;
+}
+
 export interface TelemetrySummaryResponse {
   activePort: string | null;
   status: string;
@@ -94,10 +163,19 @@ export interface TelemetrySummaryResponse {
     sampleCount: number;
   }>;
   recentFrames?: ParsedTelemetryFrame[];
+  studioDevice: StudioDeviceState | null;
+  virtualShield: VirtualShieldTelemetrySummary | null;
+  rf: RfTelemetrySummary | null;
+  recentLogs: ConsoleLogEntry[];
   coverage: {
     completeness: 'complete' | 'partial';
     bufferedFrames: number;
     droppedFrames: number;
+    bufferedLogs: number;
+    droppedLogs: number;
+    hasStudioDevice: boolean;
+    hasVirtualShield: boolean;
+    hasRfState: boolean;
   };
   residual_unknowns: string[];
   _meta: {
@@ -132,6 +210,11 @@ export class SerialMultiplexer {
   private frameBuffer: ParsedTelemetryFrame[] = [];
   private widgetsMap: Map<string, WidgetConfig> = new Map();
   private rawBytesBuffer: Uint8Array[] = [];
+  private studioDevice: StudioDeviceState | null = null;
+  private virtualShieldState: VirtualShieldOutputState | null = null;
+  private rfState: RfDataState | null = null;
+  private consoleLogs: ConsoleLogEntry[] = [];
+  private droppedConsoleLogs = 0;
 
   private totalFramesReceived = 0;
   private totalCommandsSent = 0;
@@ -149,6 +232,8 @@ export class SerialMultiplexer {
   private static readonly MAX_CLIENT_BUFFERED_BYTES = 1024 * 1024;
   private static readonly MAX_BRIDGE_WIDGETS = 256;
   private static readonly MAX_INCOMING_LINE_CHARS = 8192;
+  private static readonly MAX_CONSOLE_LOGS = 200;
+  private static readonly MAX_CONSOLE_LOG_CHARS = 512;
 
   public wsPort: number;
   public wsHost: string;
@@ -586,6 +671,7 @@ export class SerialMultiplexer {
     this.disconnect();
     const seq = this.connectSeq;
     this.demuxer.reset();
+    this.resetSessionDomainState();
 
     if (normalizedPort.startsWith('sim://')) {
       const scenario = normalizedPort.slice('sim://'.length);
@@ -788,6 +874,13 @@ export class SerialMultiplexer {
         ? `${redactedCommand.slice(0, SerialMultiplexer.MAX_TX_ECHO_CHARS)}…`
         : redactedCommand;
 
+    this.appendConsoleLog({
+      timestamp: now,
+      direction: 'tx',
+      origin,
+      text: echoText,
+    });
+
     // Broadcast TX notification to all Web UI clients
     this.broadcast({
       type: 'tx_echo',
@@ -821,10 +914,19 @@ export class SerialMultiplexer {
       bytes.length > 128 ? bytes.subarray(0, 128) : bytes;
     const hex = toHexString(previewBytes);
     const suffix = bytes.length > 128 ? ` … (+${bytes.length - 128}B)` : '';
+    const hexText = `[HEX] ${hex}${suffix}`;
+
+    this.appendConsoleLog({
+      timestamp: now,
+      direction: 'tx',
+      origin,
+      text: hexText,
+    });
+
     this.broadcast({
       type: 'tx_echo',
       origin,
-      text: `[HEX] ${hex}${suffix}`,
+      text: hexText,
       rawHex: hex,
       timestamp: now,
     });
@@ -832,10 +934,49 @@ export class SerialMultiplexer {
     return true;
   }
 
+  private resetSessionDomainState(): void {
+    this.frameBuffer = [];
+    this.widgetsMap = new Map();
+    this.rawBytesBuffer = [];
+    this.studioDevice = null;
+    this.virtualShieldState = null;
+    this.rfState = null;
+    this.consoleLogs = [];
+    this.droppedConsoleLogs = 0;
+    this.droppedFrames = 0;
+  }
+
+  private appendConsoleLog(entry: ConsoleLogEntry): void {
+    const scrubbed = redactSensitiveSerialText(entry.text);
+    const boundedText =
+      scrubbed.length > SerialMultiplexer.MAX_CONSOLE_LOG_CHARS
+        ? `${scrubbed.slice(0, SerialMultiplexer.MAX_CONSOLE_LOG_CHARS)}…`
+        : scrubbed;
+
+    this.consoleLogs.push({
+      ...entry,
+      text: boundedText,
+    });
+
+    if (this.consoleLogs.length > SerialMultiplexer.MAX_CONSOLE_LOGS) {
+      const evictCount = this.consoleLogs.length - SerialMultiplexer.MAX_CONSOLE_LOGS;
+      this.consoleLogs = this.consoleLogs.slice(evictCount);
+      this.droppedConsoleLogs += evictCount;
+    }
+  }
+
+  /**
+   * Public ingestion entry point for tests or stream adapters feeding a single serial line.
+   */
+  public ingestIncomingLine(data: string, rawBytes?: Uint8Array): void {
+    this.handleIncomingData(data, rawBytes);
+  }
+
   /**
    * Ingests line of telemetry from physical UART or simulator.
    */
   private handleIncomingData(data: string, rawBytes?: Uint8Array): void {
+    const now = Date.now();
     this.totalFramesReceived++;
 
     if (rawBytes) {
@@ -849,6 +990,31 @@ export class SerialMultiplexer {
       data.length > SerialMultiplexer.MAX_INCOMING_LINE_CHARS
         ? data.slice(0, SerialMultiplexer.MAX_INCOMING_LINE_CHARS)
         : data;
+
+    if (safeLine.trim().length > 0) {
+      this.appendConsoleLog({
+        timestamp: now,
+        direction: 'rx',
+        text: safeLine,
+      });
+    }
+
+    const studioAnnouncement = parseStudioAnnouncement(safeLine, now);
+    if (studioAnnouncement) {
+      this.studioDevice = studioAnnouncement;
+    } else {
+      const vsPatch = parseVirtualShieldEvent(safeLine);
+      if (vsPatch) {
+        const baseShield = this.virtualShieldState ?? createInitialShieldOutputState('16x2');
+        this.virtualShieldState = applyVirtualShieldPatch(baseShield, vsPatch, '16x2', now);
+      } else {
+        const rfEvent = parseRfEvent(safeLine);
+        if (rfEvent) {
+          const baseRf = this.rfState ?? createInitialRfDataState();
+          this.rfState = applyRfBatch(baseRf, [rfEvent], now);
+        }
+      }
+    }
 
     const frame = parseSerialPayloadDetailed(safeLine);
     if (frame) {
@@ -871,12 +1037,13 @@ export class SerialMultiplexer {
       line: safeLine,
       rawHex: rawBytes ? toHexString(rawBytes) : undefined,
       frame,
-      timestamp: Date.now(),
+      timestamp: now,
     });
   }
 
   /**
-   * Computes comprehensive telemetry and DSP metrics according to rea-tool-design contract.
+   * Computes comprehensive telemetry, RF, Virtual Shield, Studio Auto-Sync, console logs,
+   * and DSP metrics according to rea-tool-design contract.
    */
   public getTelemetry(detail: 'summary' | 'complete' = 'summary'): TelemetrySummaryResponse {
     const channels: TelemetrySummaryResponse['channels'] = {};
@@ -897,21 +1064,100 @@ export class SerialMultiplexer {
     }
 
     const recentFrames = detail === 'complete' ? this.frameBuffer.slice(-20) : this.frameBuffer.slice(-5);
+    const logLimit = detail === 'complete' ? 50 : 10;
+    const recentLogs = this.consoleLogs.slice(-logLimit);
+
+    const virtualShield: VirtualShieldTelemetrySummary | null = this.virtualShieldState
+      ? {
+          lcdRows: [...this.virtualShieldState.lcdRows],
+          lcdBacklight: this.virtualShieldState.lcdBacklight,
+          seg7: this.virtualShieldState.seg7,
+          leds: [...this.virtualShieldState.leds],
+          rgb: [...this.virtualShieldState.rgb] as [number, number, number],
+          servoDeg: this.virtualShieldState.servoDeg,
+          buzzer: { ...this.virtualShieldState.buzzer },
+          rxPacketCount: this.virtualShieldState.rxPacketCount,
+          lastRxAtMs: this.virtualShieldState.lastRxAtMs,
+        }
+      : null;
+
+    let rf: RfTelemetrySummary | null = null;
+    if (this.rfState) {
+      const rfItemLimit = detail === 'complete' ? 40 : 10;
+      const allAps = Object.values(this.rfState.wifiAps).sort((a, b) => b.rssi - a.rssi);
+      const allBle = Object.values(this.rfState.bleDevices).sort((a, b) => b.rssi - a.rssi);
+      rf = {
+        mode: this.rfState.mode,
+        scanning: this.rfState.scanning,
+        autoScan: this.rfState.autoScan,
+        wifiSaved: this.rfState.wifiSaved,
+        savedSsid: this.rfState.savedSsid,
+        completedScans: this.rfState.completedScans,
+        totalRfEvents: this.rfState.totalRfEvents,
+        wifiApCount: allAps.length,
+        bleDeviceCount: allBle.length,
+        topWifiAps: allAps.slice(0, rfItemLimit).map((ap) => ({
+          ssid: ap.ssid,
+          bssid: ap.bssid,
+          ch: ap.ch,
+          bw: ap.bw,
+          rssi: ap.rssi,
+          auth: ap.auth,
+          stale: ap.stale,
+        })),
+        topBleDevices: allBle.slice(0, rfItemLimit).map((dev) => ({
+          mac: dev.mac,
+          name: dev.name,
+          rssi: dev.rssi,
+          advType: dev.advType,
+          packetCount: dev.packetCount,
+          stale: dev.stale,
+        })),
+        wifiApsTruncated: allAps.length > rfItemLimit,
+        bleDevicesTruncated: allBle.length > rfItemLimit,
+      };
+    }
+
+    const residualUnknowns: string[] = [];
+    if (this.status !== 'connected') {
+      residualUnknowns.push('Device not currently connected; metrics reflect retained historical samples');
+    }
+    if (this.droppedFrames > 0) {
+      residualUnknowns.push(
+        `${this.droppedFrames} telemetry frames evicted from fixed-capacity ring buffer`,
+      );
+    }
+    if (this.consoleLogs.length > recentLogs.length || this.droppedConsoleLogs > 0) {
+      residualUnknowns.push(
+        `Console logs truncated (${recentLogs.length} returned of ${this.consoleLogs.length} buffered, ${this.droppedConsoleLogs} evicted); request detail="complete" for wider history`,
+      );
+    }
+    if (rf && (rf.wifiApsTruncated || rf.bleDevicesTruncated)) {
+      residualUnknowns.push(
+        'RF AP/BLE tables truncated in summary view; request detail="complete" for up to 40 entries each',
+      );
+    }
 
     return {
       activePort: this.activePort,
       status: this.status,
       channels,
       recentFrames,
+      studioDevice: this.studioDevice ? { ...this.studioDevice, caps: [...this.studioDevice.caps] } : null,
+      virtualShield,
+      rf,
+      recentLogs,
       coverage: {
         completeness: this.status === 'connected' ? 'complete' : 'partial',
         bufferedFrames: this.frameBuffer.length,
         droppedFrames: this.droppedFrames,
+        bufferedLogs: this.consoleLogs.length,
+        droppedLogs: this.droppedConsoleLogs,
+        hasStudioDevice: this.studioDevice !== null,
+        hasVirtualShield: virtualShield !== null,
+        hasRfState: rf !== null,
       },
-      residual_unknowns:
-        this.status !== 'connected'
-          ? ['Device not currently connected; metrics reflect retained historical samples']
-          : [],
+      residual_unknowns: residualUnknowns,
       _meta: {
         provenance: {
           untrusted_content: true,
