@@ -32,7 +32,7 @@ export const StatusBar: React.FC = () => {
 
   const kbPerSec = (rates.bytesPerSec / 1024).toFixed(1);
   const effectiveBridgeUrl = redactBridgeUrl(
-    resolveEffectiveBridgeWsUrl(bridgeWsUrl, typeof window !== 'undefined' ? window.location : null)
+    resolveEffectiveBridgeWsUrl(bridgeWsUrl, typeof window !== 'undefined' ? window.location : null),
   );
 
   // Compute active port or source label
@@ -59,8 +59,8 @@ export const StatusBar: React.FC = () => {
   return (
     <div
       className={cn(
-        'h-7 border-t border-white/[0.08] bg-[#09090b] px-3 flex items-center justify-between text-[0.6875rem] font-mono text-zinc-400 select-none z-20 transition-colors shrink-0',
-        error ? 'bg-red-950/40 text-red-300' : ''
+        'h-7 border-t border-line bg-bg px-3 flex items-center justify-between text-[0.6875rem] font-mono text-fg-muted select-none z-20 transition-colors shrink-0',
+        error ? 'bg-err-dim text-err-fg border-err-border' : '',
       )}
     >
       {/* Left: Port, Baud, Protocol, Rates */}
@@ -70,44 +70,44 @@ export const StatusBar: React.FC = () => {
             className={cn(
               'w-2 h-2 rounded-full',
               status === 'connected'
-                ? 'bg-emerald-400'
+                ? 'bg-ok'
                 : status === 'connecting'
-                ? 'bg-amber-400 animate-pulse'
-                : status === 'released_for_flash'
-                ? 'bg-amber-400'
-                : status === 'error'
-                ? 'bg-red-400'
-                : 'bg-zinc-600'
+                  ? 'bg-warn animate-pulse'
+                  : status === 'released_for_flash'
+                    ? 'bg-warn'
+                    : status === 'error'
+                      ? 'bg-err'
+                      : 'bg-fg-subtle',
             )}
           />
           <span
-            className="text-zinc-200 font-medium truncate max-w-[10rem] sm:max-w-[15rem]"
+            className="text-fg font-medium truncate max-w-[10rem] sm:max-w-[15rem]"
             title={sourceTitle}
           >
             {sourceLabel}
           </span>
         </div>
 
-        <span className="text-zinc-600">·</span>
-        <span className="shrink-0">{baudRate} bps</span>
+        <span className="text-fg-subtle">·</span>
+        <span className="shrink-0 tabular-nums">{baudRate} bps</span>
 
-        <span className="text-zinc-600">·</span>
-        <span className="shrink-0 text-zinc-300">
+        <span className="text-fg-subtle">·</span>
+        <span className="shrink-0 text-fg">
           {activeProtocol ? activeProtocol.toUpperCase() : 'RAW'}
         </span>
 
-        <span className="text-zinc-600 hidden sm:inline">·</span>
-        <span className="shrink-0 hidden sm:inline text-cyan-400">
+        <span className="text-fg-subtle hidden sm:inline">·</span>
+        <span className="shrink-0 hidden sm:inline text-accent-fg tabular-nums">
           {rates.linesPerSec} lines/s
         </span>
 
-        <span className="text-zinc-600 hidden sm:inline">·</span>
-        <span className="shrink-0 hidden sm:inline text-zinc-300">
+        <span className="text-fg-subtle hidden sm:inline">·</span>
+        <span className="shrink-0 hidden sm:inline text-fg tabular-nums">
           {kbPerSec} kB/s
         </span>
 
-        <span className="text-zinc-600 hidden md:inline">·</span>
-        <span className="shrink-0 hidden md:inline text-zinc-500">0 dropped</span>
+        <span className="text-fg-subtle hidden md:inline">·</span>
+        <span className="shrink-0 hidden md:inline text-fg-subtle">0 dropped</span>
       </div>
 
       {/* Right: Last RX Line (Click to jump to Console) */}
@@ -117,9 +117,9 @@ export const StatusBar: React.FC = () => {
             type="button"
             onClick={() => setActiveTab('console')}
             title="Click to view full log in Console"
-            className="flex items-center gap-1.5 truncate max-w-[12.5rem] sm:max-w-[20rem] md:max-w-[30rem] text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 px-1.5 py-0.5 rounded transition-colors text-left"
+            className="flex items-center gap-1.5 truncate max-w-[12.5rem] sm:max-w-[20rem] md:max-w-[30rem] text-fg-muted hover:text-fg hover:bg-surface-hover px-1.5 py-0.5 rounded transition-colors text-left cursor-pointer"
           >
-            <span className="text-zinc-600 shrink-0">RX:</span>
+            <span className="text-fg-subtle shrink-0">RX:</span>
             <span className="truncate">{formatConsoleAsciiText(lastRxLine)}</span>
           </button>
         ) : rates.bytesPerSec > 0 ? (
@@ -127,12 +127,12 @@ export const StatusBar: React.FC = () => {
             type="button"
             onClick={() => setActiveTab('framebuffer')}
             title="Receiving binary Framebuffer stream — click to open Framebuffer"
-            className="flex items-center gap-1.5 truncate text-cyan-400/90 hover:text-cyan-300 hover:bg-zinc-900 px-1.5 py-0.5 rounded transition-colors text-left"
+            className="flex items-center gap-1.5 truncate text-accent-fg hover:bg-surface-hover px-1.5 py-0.5 rounded transition-colors text-left cursor-pointer"
           >
             <span className="truncate">Binary stream ({kbPerSec} kB/s)</span>
           </button>
         ) : (
-          <span className="text-zinc-600 italic">No incoming data</span>
+          <span className="text-fg-subtle italic">No incoming data</span>
         )}
       </div>
     </div>

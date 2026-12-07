@@ -206,10 +206,11 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
       {/* 2. Grouped Sortable Controls List */}
       {controls.length === 0 ? (
         <EmptyState
+          icon={SlidersHorizontal}
           badge="Virtual Hardware Controls"
           title="No Controls Configured"
           description="Create sliders, buttons, toggles, or numeric inputs above to transmit parameter updates to your MCU without flashing new code."
-          codeSnippet={`// Generated MCU command when clicked:\n{"LED_1": 1}\n\n// Generated MCU command when slider moved:\n{"KP_GAIN": 12.5}`}
+          code={`// Generated MCU command when clicked:\n{"LED_1": 1}\n\n// Generated MCU command when slider moved:\n{"KP_GAIN": 12.5}`}
         />
       ) : (
         <DndContext

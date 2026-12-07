@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { RotateCcw, LayoutGrid, Columns2, Square, Zap, Loader2 } from 'lucide-react';
+import { Activity, RotateCcw, LayoutGrid, Columns2, Square, Zap, Loader2 } from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
 import { ChartWidget } from '../../components/widgets/ChartWidget';
 import { TextWidget } from '../../components/widgets/TextWidget';
@@ -134,12 +134,13 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
       {/* Main Content Area */}
       {widgetList.length === 0 ? (
         <EmptyState
+          icon={Activity}
           badge="Telemetry Stream"
           title="No Telemetry Frames Received"
           description="Connect your MCU via USB (Web Serial) or Bridge and transmit JSON, Arduino Serial Plotter, or raw CSV packets."
-          codeSnippet={`// 1. JSON Telemetry\n{"Signal_V": 3.14, "Vibration_g": 0.85}\n\n// 2. Arduino Serial Plotter\nTemp:24.5,Humid:60.2,Vbat:3.8\n\n// 3. Raw CSV Stream\n12.4,55.1,1024`}
-          actionLabel="Open Firmware Code Generator"
-          onAction={onOpenCodeGen}
+          code={`// 1. JSON Telemetry\n{"Signal_V": 3.14, "Vibration_g": 0.85}\n\n// 2. Arduino Serial Plotter\nTemp:24.5,Humid:60.2,Vbat:3.8\n\n// 3. Raw CSV Stream\n12.4,55.1,1024`}
+          actions={[{ label: 'Open Firmware Code Generator', onClick: onOpenCodeGen, variant: 'primary' }]}
+          hint={{ kbd: 'Ctrl K', text: 'to open Command Palette' }}
         />
       ) : (
         <div

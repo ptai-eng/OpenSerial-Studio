@@ -22,7 +22,7 @@
         }
       }
     }
-  } catch (e) {
+  } catch {
     // Keep system fallback if storage is inaccessible or JSON is malformed
   }
   var sysDark =

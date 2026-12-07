@@ -1,5 +1,6 @@
 ﻿import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
+  Camera,
   Sparkles,
   Layers,
   Download,
@@ -152,12 +153,12 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
     return (
       <div className="flex flex-col h-full overflow-y-auto p-4 justify-center">
         <EmptyState
+          icon={Camera}
           badge="8-Byte Pixel Framebuffer"
           title="No Framebuffer Pixels Ingested"
           description="Connect your MCU via USB or Bridge and send binary 8-byte pixel packets [0xAA, 0x55, X, Y, R, G, B, CoreID] or JSON pixel streams over UART."
-          codeSnippet={`// Binary Packet Format (8 bytes):\n[0xAA, 0x55, X_COORD, Y_COORD, R, G, B, CORE_ID]\n\n// Fast C++ Macro:\n#define SEND_PIXEL(x, y, r, g, b, core) \\\n  uint8_t pkt[8] = {0xAA, 0x55, (uint8_t)(x), (uint8_t)(y), (r), (g), (b), (core)}; \\\n  Serial.write(pkt, 8);`}
-          actionLabel="Open Firmware Code Generator"
-          onAction={onOpenCodeGen}
+          code={`// Binary Packet Format (8 bytes):\n[0xAA, 0x55, X_COORD, Y_COORD, R, G, B, CORE_ID]\n\n// Fast C++ Macro:\n#define SEND_PIXEL(x, y, r, g, b, core) \\\n  uint8_t pkt[8] = {0xAA, 0x55, (uint8_t)(x), (uint8_t)(y), (r), (g), (b), (core)}; \\\n  Serial.write(pkt, 8);`}
+          actions={[{ label: 'Open Firmware Code Generator', onClick: onOpenCodeGen, variant: 'primary' }]}
         />
       </div>
     );

@@ -12,11 +12,19 @@ import {
   Lock,
   RefreshCw,
   Zap,
+  Search,
+  Sun,
+  Moon,
+  Monitor,
 } from 'lucide-react';
 import type { ConnectionStatus, TransportMode } from '../../hooks/useWebSerial';
-import { useStudioStore, type SourceMode } from '../../store/useStudioStore';
+import { useStudioStore, type SourceMode, type ThemePref } from '../../store/useStudioStore';
 import { redactBridgeUrl, resolveEffectiveBridgeWsUrl } from '../../lib/bridgeUrl';
 import { cn } from '../../lib/utils';
+import { Segmented, type SegmentedOption } from '../ui/Segmented';
+import { IconButton } from '../ui/IconButton';
+import { Kbd } from '../ui/Kbd';
+import { Menu, type MenuItem } from '../ui/Menu';
 
 interface HeaderProps {
   status: ConnectionStatus;
@@ -31,11 +39,20 @@ interface HeaderProps {
   onOpenCodeGen: () => void;
   onOpenWebFlasher?: () => void;
   onOpenSettings: () => void;
+  onOpenCommandPalette?: () => void;
   isRecording?: boolean;
   onStartRecording?: () => void;
   onStopRecording?: () => void;
   onExportCSV?: () => void;
   logCount?: number;
+}
+
+function formatCompactBaud(baud: number): string {
+  if (baud >= 1000 && baud % 100 === 0) {
+    const k = baud / 1000;
+    return `${Number.isInteger(k) ? k : k.toFixed(1)}k`;
+  }
+  return String(baud);
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -51,6 +68,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenCodeGen,
   onOpenWebFlasher,
   onOpenSettings,
+  onOpenCommandPalette,
   isRecording,
   onStartRecording,
   onStopRecording,
@@ -60,9 +78,15 @@ export const Header: React.FC<HeaderProps> = ({
   const sourceMode = useStudioStore((s) => s.sourceMode);
   const setSourceMode = useStudioStore((s) => s.setSourceMode);
   const bridgeWsUrl = useStudioStore((s) => s.bridgeWsUrl);
+  const baudRate = useStudioStore((s) => s.baudRate);
+  const studioDevice = useStudioStore((s) => s.studioDevice);
+  const usbDeviceLabel = useStudioStore((s) => s.usbDeviceLabel);
+  const themePref = useStudioStore((s) => s.themePref);
+  const resolvedTheme = useStudioStore((s) => s.resolvedTheme);
+  const setThemePref = useStudioStore((s) => s.setThemePref);
 
   const effectiveBridgeUrl = redactBridgeUrl(
-    resolveEffectiveBridgeWsUrl(bridgeWsUrl, typeof window !== 'undefined' ? window.location : null)
+    resolveEffectiveBridgeWsUrl(bridgeWsUrl, typeof window !== 'undefined' ? window.location : null),
   );
   const availablePorts: any[] = Array.isArray(bridgeStatus?.availablePorts)
     ? bridgeStatus.availablePorts
@@ -73,84 +97,153 @@ export const Header: React.FC<HeaderProps> = ({
     onSelectTransportMode(mode === 'bridge' ? 'bridge' : 'usb');
   };
 
+  const showBridgePortControls =
+    sourceMode === 'bridge' && (status === 'connected' || status === 'released_for_flash');
+
+  const sourceOptions: SegmentedOption<SourceMode>[] = [
+    {
+      value: 'usb',
+      label: 'USB',
+      icon: <Plug className="w-3.5 h-3.5" />,
+      title: 'Direct Browser Web Serial — USB ports plugged into THIS computer (Chrome/Edge)',
+    },
+    {
+      value: 'bridge',
+      label: 'Bridge',
+      icon: <Radio className="w-3.5 h-3.5" />,
+      title: `WebSocket Bridge — USB ports plugged into the Bridge host (${effectiveBridgeUrl})`,
+    },
+  ];
+
+  const themeMenuItems: MenuItem[] = [
+    {
+      id: 'light',
+      label: 'Light',
+      icon: <Sun className="w-3.5 h-3.5" />,
+      checked: themePref === 'light',
+      testId: 'theme-opt-light',
+      onSelect: () => setThemePref('light'),
+    },
+    {
+      id: 'dark',
+      label: 'Dark',
+      icon: <Moon className="w-3.5 h-3.5" />,
+      checked: themePref === 'dark',
+      testId: 'theme-opt-dark',
+      onSelect: () => setThemePref('dark'),
+    },
+    {
+      id: 'system',
+      label: 'System',
+      icon: <Monitor className="w-3.5 h-3.5" />,
+      checked: themePref === 'system',
+      testId: 'theme-opt-system',
+      onSelect: () => setThemePref('system'),
+    },
+  ];
+
+  const ThemeIcon =
+    themePref === 'system' ? Monitor : resolvedTheme === 'light' ? Sun : Moon;
+  const themeLabelMap: Record<ThemePref, string> = {
+    light: 'Light',
+    dark: 'Dark',
+    system: `System (${resolvedTheme === 'dark' ? 'Dark' : 'Light'})`,
+  };
+
+  const isConnectedLike = status === 'connected' || status === 'released_for_flash';
+  const statusDotClass =
+    status === 'connected'
+      ? 'bg-ok'
+      : status === 'connecting'
+        ? 'bg-warn animate-pulse'
+        : status === 'released_for_flash'
+          ? 'bg-warn'
+          : status === 'error'
+            ? 'bg-err'
+            : 'bg-fg-subtle';
+
+  const shortStatusLabel =
+    status === 'connected'
+      ? transportMode === 'bridge'
+        ? 'Bridge'
+        : formatCompactBaud(baudRate)
+      : status === 'connecting'
+        ? 'Connecting'
+        : status === 'released_for_flash'
+          ? 'Flashing'
+          : status === 'error'
+            ? 'Error'
+            : 'Idle';
+
+  const statusTooltip =
+    status === 'connected'
+      ? transportMode === 'bridge'
+        ? `Bridge connected: ${bridgeStatus?.activePort || effectiveBridgeUrl} @ ${baudRate} bps`
+        : `${studioDevice?.board || usbDeviceLabel || 'USB Serial'} @ ${baudRate} bps`
+      : status === 'released_for_flash'
+        ? 'Bridge port temporarily released for firmware flashing'
+        : status === 'connecting'
+          ? 'Opening serial connection...'
+          : status === 'error'
+            ? 'Serial connection error'
+            : `Idle (${sourceMode === 'bridge' ? 'Bridge' : 'USB'} · ${baudRate} bps)`;
+
   return (
-    <header className="h-14 border-b border-white/[0.08] bg-[#09090b] px-4 flex items-center justify-between gap-2 select-none z-30 shrink-0">
+    <header className="h-14 border-b border-line bg-bg px-3 lg:px-4 flex items-center justify-between gap-2 select-none z-30 shrink-0">
       {/* Brand & Logo */}
       <div className="flex items-center gap-2.5 shrink-0">
-        <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-white/10 flex items-center justify-center shrink-0">
-          <Activity className="w-4 h-4 text-cyan-400" />
+        <div className="w-8 h-8 rounded-lg bg-surface border border-line shadow-card flex items-center justify-center shrink-0">
+          <Activity className="w-4 h-4 text-accent" aria-hidden="true" />
         </div>
         <div className="flex items-baseline gap-1.5 whitespace-nowrap">
-          <span className="font-semibold text-sm text-zinc-100 tracking-tight">OpenSerial</span>
-          <span className="text-xs text-zinc-500 font-mono">Studio</span>
+          <span className="font-semibold text-sm text-fg tracking-tight">OpenSerial</span>
+          <span className="text-xs text-fg-subtle font-mono">Studio</span>
         </div>
       </div>
 
       {/* Middle: Unified Source Selector [USB | Bridge] & Bridge Port Controls */}
-      <div className="flex items-center gap-2 min-w-0 overflow-hidden">
-        <div className="flex items-center bg-[#111113] border border-white/[0.08] rounded-lg p-0.5 text-xs shrink-0">
-          <button
-            type="button"
-            onClick={() => handleSourceChange('usb')}
-            className={cn(
-              'flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors whitespace-nowrap',
-              sourceMode === 'usb'
-                ? 'bg-zinc-800 text-zinc-100 font-medium'
-                : 'text-zinc-400 hover:text-zinc-200'
-            )}
-            title="Direct Browser Web Serial — USB ports plugged into THIS computer (Chrome/Edge)"
-          >
-            <Plug className="w-3.5 h-3.5 text-cyan-400" />
-            <span>USB</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSourceChange('bridge')}
-            className={cn(
-              'flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors whitespace-nowrap',
-              sourceMode === 'bridge'
-                ? 'bg-zinc-800 text-zinc-100 font-medium'
-                : 'text-zinc-400 hover:text-zinc-200'
-            )}
-            title={`WebSocket Bridge — USB ports plugged into the Bridge host (${effectiveBridgeUrl})`}
-          >
-            <Radio className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Bridge</span>
-          </button>
-        </div>
+      <div className="flex items-center gap-2 min-w-0">
+        <Segmented
+          aria-label="Serial transport source"
+          options={sourceOptions}
+          value={sourceMode}
+          onChange={handleSourceChange}
+          size="sm"
+        />
 
         {/* Bridge Port Dropdown & Flash Release */}
-        {sourceMode === 'bridge' && (status === 'connected' || status === 'released_for_flash') && (
-          <div className="flex items-center gap-1 bg-[#111113] border border-white/[0.08] rounded-lg p-0.5 min-w-0">
+        {showBridgePortControls && (
+          <div className="flex items-center gap-1 bg-surface border border-line rounded-lg p-0.5 min-w-0 shadow-card">
             <select
+              aria-label="Bridge serial port"
               value={bridgeStatus?.activePort || ''}
               onChange={(e) => {
                 if (e.target.value) onSelectBridgePort?.(e.target.value);
               }}
-              className="bg-transparent text-zinc-200 text-xs px-2 py-1 font-mono focus:outline-none min-w-0 max-w-[7rem] lg:max-w-[10.5rem] xl:max-w-[14rem] truncate"
+              className="bg-transparent text-fg text-xs px-2 py-1 font-mono focus:outline-none min-w-0 max-w-[6.75rem] lg:max-w-[9.5rem] xl:max-w-[13rem] truncate"
             >
               {!bridgeStatus?.activePort && (
-                <option value="" disabled className="bg-zinc-900 text-zinc-500">
+                <option value="" disabled className="bg-surface text-fg-subtle">
                   {availablePorts.length > 0 ? 'Select bridge port...' : 'No bridge ports'}
                 </option>
               )}
               {availablePorts.map((p: any) => (
-                <option key={p.path} value={p.path} title={p.path} className="bg-zinc-900">
+                <option key={p.path} value={p.path} title={p.path} className="bg-surface text-fg">
                   {p.label || p.path}
                 </option>
               ))}
             </select>
 
             {onRefreshBridgePorts && (
-              <button
-                type="button"
+              <IconButton
+                aria-label="Refresh serial ports on Bridge host"
+                size="sm"
+                variant="ghost"
                 onClick={onRefreshBridgePorts}
-                className="p-1 text-zinc-400 hover:text-cyan-400 rounded transition-colors shrink-0"
-                title="Refresh serial ports on Bridge host"
+                className="h-6 w-6"
               >
-                <RefreshCw className="w-3 h-3" />
-              </button>
+                <RefreshCw className="w-3 h-3" aria-hidden="true" />
+              </IconButton>
             )}
 
             <button
@@ -165,10 +258,10 @@ export const Header: React.FC<HeaderProps> = ({
               }}
               disabled={!bridgeStatus?.activePort && status !== 'released_for_flash'}
               className={cn(
-                'flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors disabled:opacity-40 whitespace-nowrap shrink-0',
+                'flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer',
                 status === 'released_for_flash'
-                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-warn-dim text-warn-fg border border-warn-border'
+                  : 'text-fg-muted hover:text-fg hover:bg-surface-hover',
               )}
               title={
                 status === 'released_for_flash'
@@ -178,14 +271,14 @@ export const Header: React.FC<HeaderProps> = ({
             >
               {status === 'released_for_flash' ? (
                 <>
-                  <Lock className="w-3 h-3 text-amber-400" />
+                  <Lock className="w-3 h-3 text-warn" aria-hidden="true" />
                   <span>Resume</span>
                 </>
               ) : (
                 <>
-                  <Unlock className="w-3 h-3 text-zinc-400" />
-                  <span className="hidden xl:inline">Flash Unlock</span>
-                  <span className="xl:hidden">Unlock</span>
+                  <Unlock className="w-3 h-3 text-fg-subtle" aria-hidden="true" />
+                  <span className="hidden 2xl:inline">Flash Unlock</span>
+                  <span className="2xl:hidden">Unlock</span>
                 </>
               )}
             </button>
@@ -193,74 +286,89 @@ export const Header: React.FC<HeaderProps> = ({
         )}
       </div>
 
-      {/* Right Controls: Status Pill, Connect/Disconnect, REC/CSV, CodeGen, Settings */}
-      <div className="flex items-center gap-2 shrink-0">
-        {/* Connection Status Pill */}
-        <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#111113] border border-white/[0.08] whitespace-nowrap">
-          <span
-            className={cn(
-              'w-2 h-2 rounded-full transition-colors shrink-0',
-              status === 'connected'
-                ? 'bg-emerald-400'
-                : status === 'connecting'
-                ? 'bg-amber-400 animate-pulse'
-                : status === 'released_for_flash'
-                ? 'bg-amber-400'
-                : status === 'error'
-                ? 'bg-red-400'
-                : 'bg-zinc-600'
+      {/* Right Controls: Command Palette Trigger, Connection Capsule, REC/CSV, Tools, Theme, Settings */}
+      <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
+        {/* Responsive Ctrl+K Trigger */}
+        <button
+          type="button"
+          data-testid="command-palette-trigger"
+          onClick={onOpenCommandPalette}
+          aria-label="Search commands"
+          title="Command Palette (Ctrl+K)"
+          className={cn(
+            'h-8 rounded-lg border border-line bg-surface hover:bg-surface-hover hover:border-line-strong text-fg-muted hover:text-fg transition-colors inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-card',
+            showBridgePortControls ? 'px-2' : 'px-2 xl:px-2.5',
+          )}
+        >
+          <Search className="w-3.5 h-3.5 text-fg-subtle shrink-0" aria-hidden="true" />
+          {!showBridgePortControls && (
+            <span className="hidden xl:inline text-xs text-fg-subtle pr-2">Search commands…</span>
+          )}
+          <Kbd keys="Ctrl K" className="hidden md:inline-flex" />
+        </button>
+
+        {/* Connection Capsule */}
+        <div
+          data-testid="connection-capsule"
+          title={statusTooltip}
+          className="inline-flex items-center rounded-lg bg-surface border border-line p-0.5 gap-1 shadow-card shrink-0"
+        >
+          <div className="hidden lg:flex items-center gap-1.5 pl-2 pr-1.5 whitespace-nowrap">
+            <span className={cn('w-2 h-2 rounded-full transition-colors shrink-0', statusDotClass)} />
+            <span className="text-[0.6875rem] font-mono font-medium text-fg-muted">
+              {shortStatusLabel}
+            </span>
+            {status === 'connected' && studioDevice?.board && (
+              <span className="hidden 2xl:inline text-[0.6875rem] font-mono text-fg-subtle max-w-[7rem] truncate">
+                · {studioDevice.board}
+              </span>
             )}
-          />
-          <span className="text-[0.6875rem] font-mono uppercase tracking-wider text-zinc-400">
-            {status === 'connected'
-              ? transportMode === 'bridge'
-                ? 'Bridge'
-                : 'Connected'
-              : status === 'connecting'
-              ? 'Connecting'
-              : status === 'released_for_flash'
-              ? 'Flashing'
-              : status === 'error'
-              ? 'Error'
-              : 'Idle'}
-          </span>
+          </div>
+
+          {!isConnectedLike ? (
+            <button
+              type="button"
+              onClick={onConnect}
+              disabled={status === 'connecting'}
+              className="inline-flex items-center gap-1.5 h-7 px-2.5 bg-accent-solid hover:brightness-110 text-on-accent rounded-md font-semibold text-xs transition-all disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              {sourceMode === 'bridge' ? (
+                <Radio className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Plug className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>
+                {sourceMode === 'bridge' ? (
+                  <>
+                    <span className="hidden xl:inline">Connect Bridge</span>
+                    <span className="xl:hidden">Connect</span>
+                  </>
+                ) : (
+                  'Connect'
+                )}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onDisconnect}
+              className="inline-flex items-center gap-1.5 h-7 px-2.5 bg-err-dim hover:bg-err/20 text-err-fg border border-err-border rounded-md font-semibold text-xs transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <span>Disconnect</span>
+            </button>
+          )}
         </div>
 
-        {/* Connect / Disconnect Action */}
-        {status !== 'connected' && status !== 'released_for_flash' ? (
-          <button
-            type="button"
-            onClick={onConnect}
-            disabled={status === 'connecting'}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-100 hover:bg-white text-zinc-950 rounded-lg font-semibold text-xs transition-colors disabled:opacity-50 whitespace-nowrap"
-          >
-            {sourceMode === 'bridge' ? (
-              <Radio className="w-3.5 h-3.5" />
-            ) : (
-              <Plug className="w-3.5 h-3.5" />
-            )}
-            <span>{sourceMode === 'bridge' ? 'Connect Bridge' : 'Connect'}</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onDisconnect}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded-lg font-semibold text-xs transition-colors whitespace-nowrap"
-          >
-            <span>Disconnect</span>
-          </button>
-        )}
-
         {/* Recording Controls */}
-        <div className="flex items-center bg-[#111113] border border-white/[0.08] rounded-lg p-0.5 whitespace-nowrap">
+        <div className="flex items-center bg-surface border border-line rounded-lg p-0.5 whitespace-nowrap shadow-card">
           {!isRecording ? (
             <button
               type="button"
               onClick={onStartRecording}
               title="Start recording telemetry"
-              className="flex items-center gap-1 px-2 py-1 text-xs text-zinc-400 hover:text-emerald-400 transition-colors"
+              className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-fg-muted hover:text-ok-fg hover:bg-surface-hover transition-colors cursor-pointer"
             >
-              <Play className="w-3 h-3 text-emerald-400" />
+              <Play className="w-3 h-3 text-ok" aria-hidden="true" />
               <span>REC</span>
             </button>
           ) : (
@@ -268,62 +376,76 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={onStopRecording}
               title="Stop recording"
-              className="flex items-center gap-1 px-2 py-1 text-xs text-red-400 transition-colors animate-pulse"
+              className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-err-fg bg-err-dim transition-colors animate-pulse cursor-pointer"
             >
-              <Square className="w-3 h-3 fill-current" />
+              <Square className="w-3 h-3 fill-current" aria-hidden="true" />
               <span>STOP ({logCount})</span>
             </button>
           )}
 
-          <div className="w-px h-3.5 bg-white/10" />
+          <div className="w-px h-3.5 bg-line mx-0.5" />
 
           <button
             type="button"
             onClick={onExportCSV}
             disabled={!logCount}
             title="Export CSV"
-            className="flex items-center gap-1 px-2 py-1 text-xs text-zinc-400 hover:text-zinc-200 disabled:opacity-40 transition-colors"
+            className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-fg-muted hover:text-fg hover:bg-surface-hover disabled:opacity-40 transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
-            <Download className="w-3 h-3" />
+            <Download className="w-3 h-3" aria-hidden="true" />
             <span>CSV</span>
           </button>
         </div>
 
-        <div className="w-px h-4 bg-white/10" />
+        <div className="w-px h-4 bg-line hidden sm:block" />
 
-        {/* ESP Web Flasher, Code Generator & Settings */}
+        {/* Flasher, CodeGen, Theme Toggle & Settings */}
         {onOpenWebFlasher && (
           <button
             type="button"
             onClick={onOpenWebFlasher}
-            aria-label="Open ESP Web Flasher"
-            className="h-8 px-2.5 rounded-lg border border-white/[0.08] bg-[#111113] hover:bg-zinc-900 hover:border-cyan-400/40 text-zinc-200 hover:text-cyan-300 text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0"
-            title="ESP Web Flasher & NVS Wi-Fi Provisioning"
+            aria-label="Open Web Flasher"
+            className="h-8 px-2.5 rounded-lg border border-line bg-surface hover:bg-surface-hover hover:border-accent-border text-fg hover:text-accent-fg text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 shadow-card cursor-pointer"
+            title="Web Flasher (ESP / MicroPython / Arduino AVR)"
           >
-            <Zap className="w-3.5 h-3.5 text-cyan-400" />
+            <Zap className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
             <span className="hidden md:inline">Flasher</span>
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={onOpenCodeGen}
+        <IconButton
           aria-label="Open Auto Firmware Code Generator"
-          className="p-1.5 text-zinc-400 hover:text-cyan-400 hover:bg-zinc-900 rounded-lg transition-colors"
           title="Auto Firmware Code Generator"
+          onClick={onOpenCodeGen}
         >
-          <Code2 className="w-4 h-4" />
-        </button>
+          <Code2 className="w-4 h-4" aria-hidden="true" />
+        </IconButton>
 
-        <button
-          type="button"
-          onClick={onOpenSettings}
+        <Menu
+          ariaLabel="Theme preference"
+          items={themeMenuItems}
+          trigger={({ open, toggle, triggerRef, ariaProps }) => (
+            <IconButton
+              ref={triggerRef}
+              data-testid="theme-toggle-btn"
+              aria-label={`Theme: ${themeLabelMap[themePref]}`}
+              title={`Theme: ${themeLabelMap[themePref]}`}
+              active={open}
+              onClick={toggle}
+              {...ariaProps}
+            >
+              <ThemeIcon className="w-4 h-4" aria-hidden="true" />
+            </IconButton>
+          )}
+        />
+
+        <IconButton
           aria-label="Open Settings"
-          className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 rounded-lg transition-colors"
           title="Settings & Workspace Profile"
+          onClick={onOpenSettings}
         >
-          <Settings className="w-4 h-4" />
-        </button>
+          <Settings className="w-4 h-4" aria-hidden="true" />
+        </IconButton>
       </div>
     </header>
   );
