@@ -60,38 +60,38 @@ export const ControlCard: React.FC<ControlCardProps> = ({
       ref={setNodeRef}
       style={style}
       className={cn(
-        'group relative bg-[#111113] border rounded-xl transition-all shadow-sm',
+        'group relative bg-surface border rounded-xl transition-all shadow-card',
         isDragging
-          ? 'border-cyan-400/50 shadow-lg bg-zinc-900 opacity-90'
-          : 'border-white/[0.08] hover:border-white/20'
+          ? 'border-accent shadow-pop bg-surface-2 opacity-90'
+          : 'border-line hover:border-line-strong'
       )}
     >
       {/* Card Header: Drag handle, label/type, pin badge, settings & delete buttons */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-white/[0.04] bg-zinc-950/40 rounded-t-xl select-none">
+      <div className="flex items-center justify-between px-3 py-2 border-b border-line bg-surface-2/60 rounded-t-xl select-none">
         <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
             {...attributes}
             {...listeners}
-            className="cursor-grab active:cursor-grabbing p-1 text-zinc-600 hover:text-zinc-300 transition-colors"
+            className="cursor-grab active:cursor-grabbing p-1 text-fg-subtle hover:text-fg transition-colors"
             title="Drag to reorder"
           >
             <GripVertical className="w-3.5 h-3.5" />
           </button>
 
-          <span className="text-[0.625rem] font-mono uppercase px-1.5 py-0.2 rounded bg-zinc-900 text-zinc-400 border border-white/5">
+          <span className="text-[0.625rem] font-mono uppercase px-1.5 py-0.2 rounded bg-surface text-fg-muted border border-line">
             {control.type}
           </span>
 
-          <span className="text-xs font-mono font-medium text-zinc-200 truncate">
+          <span className="text-xs font-mono font-medium text-fg truncate">
             {control.label}
           </span>
         </div>
 
         <div className="flex items-center gap-1">
           {control.pinTo && control.pinTo.length > 0 && (
-            <span className="hidden sm:inline-flex items-center gap-1 text-[0.625rem] font-mono text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 px-1.5 py-0.2 rounded">
-              <Pin className="w-2.5 h-2.5 text-cyan-400" />
+            <span className="hidden sm:inline-flex items-center gap-1 text-[0.625rem] font-mono text-accent-fg bg-accent-dim border border-accent-border px-1.5 py-0.2 rounded">
+              <Pin className="w-2.5 h-2.5 text-accent" />
               <span>{control.pinTo.join(', ')}</span>
             </span>
           )}
@@ -100,8 +100,10 @@ export const ControlCard: React.FC<ControlCardProps> = ({
             type="button"
             onClick={() => setShowConfig(!showConfig)}
             className={cn(
-              'p-1 text-zinc-500 hover:text-zinc-200 rounded transition-colors',
-              showConfig && 'text-cyan-400 bg-zinc-800'
+              'p-1 rounded transition-colors',
+              showConfig
+                ? 'text-accent-fg bg-accent-dim'
+                : 'text-fg-subtle hover:text-fg hover:bg-surface-hover'
             )}
             title="Configure Control"
           >
@@ -111,7 +113,7 @@ export const ControlCard: React.FC<ControlCardProps> = ({
           <button
             type="button"
             onClick={() => onDelete(control.id)}
-            className="p-1 text-zinc-600 hover:text-red-400 rounded transition-colors"
+            className="p-1 text-fg-subtle hover:text-err-fg hover:bg-err-dim rounded transition-colors"
             title="Delete Control"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -167,35 +169,35 @@ export const ControlCard: React.FC<ControlCardProps> = ({
 
       {/* Collapsible Configuration Drawer */}
       {showConfig && (
-        <div className="px-3 pb-3 pt-1 border-t border-white/[0.04] bg-zinc-950/60 rounded-b-xl text-xs space-y-2.5">
+        <div className="px-3 pb-3 pt-2 border-t border-line bg-surface-2/60 rounded-b-xl text-xs space-y-2.5">
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="text-[0.625rem] font-mono text-zinc-500 uppercase block mb-1">
+              <label className="text-[0.625rem] font-mono text-fg-subtle uppercase block mb-1">
                 Display Label
               </label>
               <input
                 type="text"
                 value={control.label}
                 onChange={(e) => onUpdate(control.id, { label: e.target.value })}
-                className="w-full bg-[#09090b] border border-white/10 rounded px-2 py-1 text-xs text-zinc-200 focus:outline-none focus:border-cyan-400"
+                className="w-full bg-inset border border-line rounded px-2 py-1 text-xs text-fg focus:outline-none focus:border-accent"
               />
             </div>
             <div>
-              <label className="text-[0.625rem] font-mono text-zinc-500 uppercase block mb-1">
+              <label className="text-[0.625rem] font-mono text-fg-subtle uppercase block mb-1">
                 Group
               </label>
               <input
                 type="text"
                 value={control.group || 'General'}
                 onChange={(e) => onUpdate(control.id, { group: e.target.value })}
-                className="w-full bg-[#09090b] border border-white/10 rounded px-2 py-1 text-xs text-zinc-200 focus:outline-none focus:border-cyan-400"
+                className="w-full bg-inset border border-line rounded px-2 py-1 text-xs text-fg focus:outline-none focus:border-accent"
               />
             </div>
           </div>
 
           {/* Pin to Tabs */}
           <div>
-            <label className="text-[0.625rem] font-mono text-zinc-500 uppercase block mb-1">
+            <label className="text-[0.625rem] font-mono text-fg-subtle uppercase block mb-1">
               Pin to Inspector in Tabs:
             </label>
             <div className="flex flex-wrap gap-1.5">
@@ -209,8 +211,8 @@ export const ControlCard: React.FC<ControlCardProps> = ({
                     className={cn(
                       'px-2 py-0.5 rounded text-[0.6875rem] font-mono transition-colors border',
                       isPinned
-                        ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
-                        : 'bg-zinc-900 text-zinc-500 border-white/5 hover:border-white/10 hover:text-zinc-300'
+                        ? 'bg-accent-dim text-accent-fg border-accent-border'
+                        : 'bg-surface text-fg-muted border-line hover:border-line-strong hover:text-fg'
                     )}
                   >
                     {isPinned ? '✓ ' : '+ '}

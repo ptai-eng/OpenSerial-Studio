@@ -38,18 +38,18 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
   return (
     <div className="flex flex-col h-full overflow-y-auto p-4 space-y-4">
       {/* Telemetry Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-white/[0.06]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-line">
         <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+          <span className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
             Telemetry Channels
           </span>
           {activeProtocol && (
-            <span className="px-2 py-0.5 rounded text-[0.6875rem] font-mono font-semibold uppercase bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+            <span className="px-2 py-0.5 rounded text-[0.6875rem] font-mono font-semibold uppercase bg-accent-dim text-accent-fg border border-accent-border">
               {activeProtocol}
             </span>
           )}
           <span
-            className="px-2 py-0.5 rounded text-[0.6875rem] font-mono text-zinc-400 bg-zinc-900 border border-white/5"
+            className="px-2 py-0.5 rounded text-[0.6875rem] font-mono text-fg-muted bg-surface-2 border border-line"
             title={
               bufferMode === 'auto'
                 ? 'Auto FFT Window Size (adjusts automatically from measured sample rate Fs)'
@@ -58,7 +58,7 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
           >
             {bufferMode === 'auto' ? `Auto · N = ${bufferSize}` : `N = ${bufferSize}`}
           </span>
-          <span className="px-2 py-0.5 rounded text-[0.6875rem] font-mono text-zinc-500 bg-zinc-900 border border-white/5">
+          <span className="px-2 py-0.5 rounded text-[0.6875rem] font-mono text-fg-subtle bg-surface-2 border border-line">
             {baudRate} bps
           </span>
           {canAutoScanBaud && onAutoScanBaud && (
@@ -67,7 +67,7 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
               disabled={isScanningBaud}
               onClick={onAutoScanBaud}
               title="Automatically probe standard baud rates on the connected USB port"
-              className="flex items-center gap-1 px-2 py-0.5 rounded text-[0.6875rem] font-mono font-medium bg-cyan-500/10 hover:bg-cyan-500/20 disabled:opacity-60 text-cyan-300 border border-cyan-500/25 transition-colors"
+              className="flex items-center gap-1 px-2 py-0.5 rounded text-[0.6875rem] font-mono font-medium bg-accent-dim hover:bg-accent/20 disabled:opacity-60 text-accent-fg border border-accent-border transition-colors"
             >
               {isScanningBaud ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -81,13 +81,13 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
 
         <div className="flex items-center gap-2">
           {/* Column Layout Selector */}
-          <div className="flex items-center bg-[#111113] border border-white/[0.08] rounded-lg p-0.5">
+          <div className="flex items-center bg-surface border border-line rounded-lg p-0.5">
             <button
               type="button"
               onClick={() => setColumns(1)}
               className={cn(
                 'p-1 rounded text-xs transition-colors',
-                columns === 1 ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                columns === 1 ? 'bg-surface-hover text-fg' : 'text-fg-subtle hover:text-fg'
               )}
               title="Single Column View"
             >
@@ -98,7 +98,7 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
               onClick={() => setColumns(2)}
               className={cn(
                 'p-1 rounded text-xs transition-colors',
-                columns === 2 ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                columns === 2 ? 'bg-surface-hover text-fg' : 'text-fg-subtle hover:text-fg'
               )}
               title="Two Columns View"
             >
@@ -109,7 +109,7 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
               onClick={() => setColumns(3)}
               className={cn(
                 'p-1 rounded text-xs transition-colors',
-                columns === 3 ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                columns === 3 ? 'bg-surface-hover text-fg' : 'text-fg-subtle hover:text-fg'
               )}
               title="Three Columns View"
             >
@@ -122,7 +122,7 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
               type="button"
               onClick={onClearDashboard}
               title="Clear captured waveforms"
-              className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono text-zinc-400 hover:text-zinc-100 bg-[#111113] hover:bg-zinc-800 border border-white/[0.08] rounded-lg transition-colors"
+              className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono text-fg-muted hover:text-fg bg-surface hover:bg-surface-hover border border-line rounded-lg transition-colors"
             >
               <RotateCcw className="w-3 h-3" />
               <span>Clear</span>

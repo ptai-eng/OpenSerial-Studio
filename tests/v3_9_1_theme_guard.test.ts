@@ -8,7 +8,7 @@ import path from 'node:path';
  * Scans all src/**\/*.tsx files for hardcoded Tailwind palette utilities and arbitrary hex classes.
  * Ratcheted down across Phase 3a..3e and locked to MAX_ALLOWED = 0 at the end of Phase 3e.
  */
-const MAX_ALLOWED = 766;
+const MAX_ALLOWED = 660;
 
 const HARDWARE_EXEMPT_FILES = new Set([
   'CharacterLcd.tsx',
@@ -104,6 +104,12 @@ test('v3.9.1 theme guard: hardcoded palette classes stay within ratcheting budge
     'src/components/controls/NumericControl.tsx',
     'src/components/controls/SliderControl.tsx',
     'src/components/controls/ToggleControl.tsx',
+    'src/features/telemetry/TelemetryTab.tsx',
+    'src/features/console/ConsoleTab.tsx',
+    'src/features/console/LogList.tsx',
+    'src/features/controls/ControlsTab.tsx',
+    'src/features/controls/ControlCard.tsx',
+    'src/features/inspector/Inspector.tsx',
   ];
 
   for (const f of zeroFiles) {

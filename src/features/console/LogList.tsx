@@ -62,7 +62,7 @@ export const LogList: React.FC<LogListProps> = ({
 
   if (items.length === 0) {
     return (
-      <div className="flex-1 flex items-center justify-center text-zinc-600 font-mono text-xs select-none">
+      <div className="flex-1 flex items-center justify-center bg-inset text-fg-subtle font-mono text-xs select-none">
         No log entries to display
       </div>
     );
@@ -73,7 +73,7 @@ export const LogList: React.FC<LogListProps> = ({
   return (
     <div
       ref={parentRef}
-      className="flex-1 h-full overflow-y-auto overflow-x-auto bg-[#09090b] font-mono text-xs leading-5 select-text scrollbar-thin scrollbar-thumb-zinc-800"
+      className="flex-1 h-full overflow-y-auto overflow-x-auto bg-inset font-mono text-xs leading-5 select-text"
     >
       <div
         className="w-full relative"
@@ -98,21 +98,21 @@ export const LogList: React.FC<LogListProps> = ({
               data-index={virtualRow.index}
               ref={rowVirtualizer.measureElement}
               className={cn(
-                'absolute top-0 left-0 w-full flex items-baseline hover:bg-zinc-900/60 px-2 py-0.5 border-b border-white/[0.02] transition-colors',
-                isFocused && 'bg-cyan-950/40 border-cyan-500/30'
+                'absolute top-0 left-0 w-full flex items-baseline hover:bg-surface-hover/70 px-2 py-0.5 border-b border-line/40 transition-colors',
+                isFocused && 'bg-accent-dim border-accent-border'
               )}
               style={{
                 transform: `translateY(${virtualRow.start}px)`,
               }}
             >
               {/* Line Gutter */}
-              <span className="w-12 shrink-0 text-right pr-3 text-[0.6875rem] text-zinc-600 select-none tabular-nums">
+              <span className="w-12 shrink-0 text-right pr-3 text-[0.6875rem] text-fg-subtle select-none tabular-nums">
                 {virtualRow.index + 1}
               </span>
 
               {/* Timestamp */}
               {showTimestamps && (
-                <span className="shrink-0 text-[0.6875rem] text-zinc-500 pr-3 select-none tabular-nums">
+                <span className="shrink-0 text-[0.6875rem] text-fg-subtle pr-3 select-none tabular-nums">
                   {formatLogTimestamp(Date.now())}
                 </span>
               )}
@@ -120,13 +120,13 @@ export const LogList: React.FC<LogListProps> = ({
               {/* Tag / Origin Prefix */}
               <span className="shrink-0 pr-2 select-none">
                 {item.isMcpTx ? (
-                  <span className="px-1.5 py-0.2 rounded text-[0.625rem] font-semibold bg-zinc-800 text-zinc-300 border border-white/10">
+                  <span className="px-1.5 py-0.2 rounded text-[0.625rem] font-semibold bg-chart-7/15 text-chart-7 border border-chart-7/35">
                     MCP TX
                   </span>
                 ) : item.isTx ? (
-                  <span className="text-cyan-400 font-semibold text-[0.6875rem]">TX &gt;</span>
+                  <span className="text-accent-fg font-semibold text-[0.6875rem]">TX &gt;</span>
                 ) : (
-                  <span className="text-zinc-500 font-medium text-[0.6875rem]">RX &lt;</span>
+                  <span className="text-fg-subtle font-medium text-[0.6875rem]">RX &lt;</span>
                 )}
               </span>
 
@@ -134,7 +134,7 @@ export const LogList: React.FC<LogListProps> = ({
               <span
                 className={cn(
                   'flex-1 whitespace-pre-wrap break-all',
-                  item.isTx ? 'text-cyan-200' : 'text-zinc-300'
+                  item.isTx ? 'text-accent-fg' : 'text-fg'
                 )}
               >
                 {segments.map((seg, idx) =>
@@ -142,8 +142,8 @@ export const LogList: React.FC<LogListProps> = ({
                     <mark
                       key={idx}
                       className={cn(
-                        'bg-cyan-500/30 text-cyan-100 rounded px-0.5 font-bold',
-                        isFocused && 'bg-cyan-400 text-zinc-950'
+                        'bg-accent-dim text-accent-fg rounded px-0.5 font-bold',
+                        isFocused && 'bg-accent-solid text-on-accent'
                       )}
                     >
                       {seg.text}

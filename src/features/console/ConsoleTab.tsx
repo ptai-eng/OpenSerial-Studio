@@ -246,13 +246,13 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#111113] border border-white/[0.08] rounded-xl overflow-hidden shadow-sm">
+    <div className="flex flex-col h-full bg-surface border border-line rounded-xl overflow-hidden shadow-card">
       {/* 1. Console Toolbar */}
-      <div className="h-11 border-b border-white/[0.08] bg-[#09090b] px-3 flex items-center justify-between gap-2 text-xs select-none">
+      <div className="h-11 border-b border-line bg-surface-2/70 px-3 flex items-center justify-between gap-2 text-xs select-none">
         {/* Left: Search input + navigation */}
         <div className="flex items-center gap-1.5 flex-1 max-w-md">
           <div className="relative flex items-center flex-1">
-            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-fg-subtle absolute left-2.5 pointer-events-none" />
             <input
               type="text"
               ref={searchInputRef}
@@ -263,7 +263,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               }}
               onKeyDown={handleSearchKeyDown}
               placeholder="Search console (press / to focus)..."
-              className="w-full bg-[#111113] border border-white/10 rounded-lg pl-8 pr-16 py-1 text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-cyan-400 font-mono"
+              className="w-full bg-inset border border-line rounded-lg pl-8 pr-16 py-1 text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent font-mono"
             />
             {/* Regex and Case toggles inside search box */}
             <div className="absolute right-1.5 flex items-center gap-1">
@@ -273,8 +273,8 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                 className={cn(
                   'px-1 py-0.5 rounded text-[0.625rem] font-mono transition-colors',
                   isCaseSensitive
-                    ? 'bg-cyan-500/20 text-cyan-400'
-                    : 'text-zinc-500 hover:text-zinc-300'
+                    ? 'bg-accent-dim text-accent-fg font-semibold'
+                    : 'text-fg-subtle hover:text-fg'
                 )}
                 title="Match Case (Aa)"
               >
@@ -286,8 +286,8 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                 className={cn(
                   'px-1 py-0.5 rounded text-[0.625rem] font-mono transition-colors',
                   isRegex
-                    ? 'bg-cyan-500/20 text-cyan-400'
-                    : 'text-zinc-500 hover:text-zinc-300'
+                    ? 'bg-accent-dim text-accent-fg font-semibold'
+                    : 'text-fg-subtle hover:text-fg'
                 )}
                 title="Use Regular Expression (.*)"
               >
@@ -298,7 +298,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
 
           {/* Match counter and prev/next buttons */}
           {searchQuery && (
-            <div className="flex items-center gap-1 text-[0.6875rem] font-mono text-zinc-400 shrink-0">
+            <div className="flex items-center gap-1 text-[0.6875rem] font-mono text-fg-muted shrink-0">
               <span>
                 {totalMatches > 0 ? `${matchCursor + 1} of ${totalMatches}` : '0 matches'}
               </span>
@@ -306,7 +306,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                 type="button"
                 onClick={handlePrevMatch}
                 disabled={totalMatches === 0}
-                className="p-1 rounded hover:bg-zinc-800 disabled:opacity-40"
+                className="p-1 rounded hover:bg-surface-hover disabled:opacity-40 transition-colors"
                 title="Previous match (Shift+Enter)"
               >
                 <ChevronUp className="w-3 h-3" />
@@ -315,7 +315,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                 type="button"
                 onClick={handleNextMatch}
                 disabled={totalMatches === 0}
-                className="p-1 rounded hover:bg-zinc-800 disabled:opacity-40"
+                className="p-1 rounded hover:bg-surface-hover disabled:opacity-40 transition-colors"
                 title="Next match (Enter)"
               >
                 <ChevronDown className="w-3 h-3" />
@@ -325,7 +325,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         </div>
 
         {/* Middle: Stream Filters */}
-        <div className="flex items-center bg-[#111113] border border-white/[0.08] rounded-lg p-0.5 shrink-0">
+        <div className="flex items-center bg-inset border border-line rounded-lg p-0.5 shrink-0">
           {(['all', 'rx', 'tx', 'mcp'] as StreamFilter[]).map((mode) => (
             <button
               key={mode}
@@ -334,8 +334,8 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               className={cn(
                 'px-2 py-0.5 rounded text-[0.6875rem] font-mono uppercase transition-colors',
                 streamFilter === mode
-                  ? 'bg-zinc-800 text-cyan-400 font-bold'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-surface text-accent-fg font-bold shadow-card'
+                  : 'text-fg-muted hover:text-fg'
               )}
             >
               {mode}
@@ -351,8 +351,8 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             className={cn(
               'flex items-center gap-1 px-2 py-1 rounded text-[0.6875rem] font-mono border transition-colors',
               isHexView
-                ? 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30'
-                : 'text-zinc-400 border-white/5 hover:bg-zinc-800'
+                ? 'bg-accent-dim text-accent-fg border-accent-border'
+                : 'text-fg-muted border-line hover:bg-surface-hover hover:text-fg'
             )}
             title="Toggle Hex View"
           >
@@ -364,8 +364,10 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             type="button"
             onClick={() => setShowTimestamps(!showTimestamps)}
             className={cn(
-              'p-1.5 rounded text-zinc-400 hover:text-zinc-200 transition-colors',
-              showTimestamps && 'text-cyan-400'
+              'p-1.5 rounded transition-colors',
+              showTimestamps
+                ? 'text-accent-fg bg-accent-dim'
+                : 'text-fg-muted hover:text-fg hover:bg-surface-hover'
             )}
             title="Toggle Timestamps"
           >
@@ -378,29 +380,29 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             className={cn(
               'p-1.5 rounded transition-colors',
               autoScroll
-                ? 'text-cyan-400'
-                : 'text-zinc-500 hover:text-zinc-300'
+                ? 'text-accent-fg bg-accent-dim'
+                : 'text-fg-subtle hover:text-fg hover:bg-surface-hover'
             )}
             title={autoScroll ? 'Autoscroll Active' : 'Autoscroll Paused'}
           >
             <ArrowDownToLine className="w-3.5 h-3.5" />
           </button>
 
-          <div className="w-px h-3.5 bg-white/10 mx-0.5" />
+          <div className="w-px h-3.5 bg-line mx-0.5" />
 
           <button
             type="button"
             onClick={handleCopyVisible}
-            className="p-1.5 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 rounded transition-colors"
+            className="p-1.5 text-fg-muted hover:text-fg hover:bg-surface-hover rounded transition-colors"
             title="Copy visible log to clipboard"
           >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? <Check className="w-3.5 h-3.5 text-ok" /> : <Copy className="w-3.5 h-3.5" />}
           </button>
 
           <button
             type="button"
             onClick={handleExportLog}
-            className="p-1.5 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 rounded transition-colors"
+            className="p-1.5 text-fg-muted hover:text-fg hover:bg-surface-hover rounded transition-colors"
             title="Export .log file"
           >
             <Download className="w-3.5 h-3.5" />
@@ -412,7 +414,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               onClear();
               setAllLogs([]);
             }}
-            className="p-1.5 text-zinc-400 hover:text-red-400 hover:bg-zinc-800 rounded transition-colors"
+            className="p-1.5 text-fg-muted hover:text-err-fg hover:bg-err-dim rounded transition-colors"
             title="Clear console (Ctrl+L)"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -433,16 +435,16 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
       />
 
       {/* 3. Command Input Bar */}
-      <div className="border-t border-white/[0.08] bg-[#09090b] p-2.5">
+      <div className="border-t border-line bg-surface-2/70 p-2.5">
         <form onSubmit={handleSubmitCommand} className="flex items-center gap-2">
           {/* Mode Selector */}
-          <div className="flex items-center bg-[#111113] border border-white/10 rounded-lg p-0.5 text-xs font-mono">
+          <div className="flex items-center bg-inset border border-line rounded-lg p-0.5 text-xs font-mono">
             <button
               type="button"
               onClick={() => setTxMode('ascii')}
               className={cn(
                 'px-2 py-1 rounded transition-colors',
-                txMode === 'ascii' ? 'bg-zinc-800 text-cyan-400 font-bold' : 'text-zinc-500 hover:text-zinc-300'
+                txMode === 'ascii' ? 'bg-surface text-accent-fg font-bold shadow-card' : 'text-fg-subtle hover:text-fg'
               )}
             >
               ASCII
@@ -452,7 +454,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               onClick={() => setTxMode('hex')}
               className={cn(
                 'px-2 py-1 rounded transition-colors',
-                txMode === 'hex' ? 'bg-zinc-800 text-cyan-400 font-bold' : 'text-zinc-500 hover:text-zinc-300'
+                txMode === 'hex' ? 'bg-surface text-accent-fg font-bold shadow-card' : 'text-fg-subtle hover:text-fg'
               )}
             >
               HEX
@@ -464,7 +466,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             <select
               value={lineEnding}
               onChange={(e) => setLineEnding(e.target.value as LineEnding)}
-              className="bg-[#111113] border border-white/10 rounded-lg px-2 py-1.5 text-xs font-mono text-zinc-400 focus:outline-none focus:border-cyan-400"
+              className="bg-inset border border-line rounded-lg px-2 py-1.5 text-xs font-mono text-fg-muted focus:outline-none focus:border-accent"
             >
               <option value="\n">\n (LF)</option>
               <option value="\r\n">\r\n (CRLF)</option>
@@ -486,14 +488,14 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                   ? 'Enter hex bytes (e.g. AA 55 01 FF)...'
                   : 'Type command or JSON payload (\u2191/\u2193 for history)...'
               }
-              className="w-full bg-[#111113] border border-white/10 rounded-lg px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-cyan-400 font-mono"
+              className="w-full bg-inset border border-line rounded-lg px-3 py-1.5 text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent font-mono"
             />
           </div>
 
           {/* Send Button */}
           <button
             type="submit"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 text-zinc-950 font-semibold text-xs hover:bg-cyan-400 transition-colors shadow-sm"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-solid text-on-accent font-semibold text-xs hover:opacity-90 transition-opacity shadow-card"
           >
             <Send className="w-3.5 h-3.5" />
             <span>Send</span>
@@ -501,7 +503,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         </form>
 
         {txError && (
-          <p className="text-[0.6875rem] font-mono text-red-400 mt-1 pl-1">{txError}</p>
+          <p className="text-[0.6875rem] font-mono text-err-fg mt-1 pl-1">{txError}</p>
         )}
       </div>
     </div>

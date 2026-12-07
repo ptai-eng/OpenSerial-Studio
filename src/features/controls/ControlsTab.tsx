@@ -114,18 +114,18 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
   return (
     <div className="flex flex-col h-full overflow-y-auto p-4 space-y-6 max-w-4xl mx-auto w-full">
       {/* 1. Header and Creator Form */}
-      <div className="bg-[#111113] border border-white/[0.08] rounded-xl p-5 shadow-sm">
-        <div className="flex items-center justify-between pb-4 mb-4 border-b border-white/[0.06]">
+      <div className="bg-surface border border-line rounded-xl p-5 shadow-card">
+        <div className="flex items-center justify-between pb-4 mb-4 border-b border-line">
           <div>
-            <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
-              <SlidersHorizontal className="w-4 h-4 text-cyan-400" />
+            <h3 className="text-sm font-semibold text-fg flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-accent" />
               <span>Virtual Control Studio (TX)</span>
             </h3>
-            <p className="text-xs text-zinc-500 mt-0.5">
+            <p className="text-xs text-fg-muted mt-0.5">
               Create and manage controls to send JSON commands to your microcontroller.
             </p>
           </div>
-          <span className="text-[0.6875rem] font-mono text-zinc-500 bg-zinc-900 border border-white/5 px-2 py-0.5 rounded">
+          <span className="text-[0.6875rem] font-mono text-fg-muted bg-surface-2 border border-line px-2 py-0.5 rounded">
             JSON + \n
           </span>
         </div>
@@ -142,7 +142,7 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
                 )
               }
               placeholder="Key / Var Name (e.g. KP_GAIN, LED_1)"
-              className="flex-1 min-w-[160px] bg-[#09090b] border border-white/10 rounded-lg px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-cyan-400 font-mono"
+              className="flex-1 min-w-[160px] bg-inset border border-line rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent font-mono"
             />
 
             <select
@@ -152,7 +152,7 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
                   e.target.value as 'button' | 'slider' | 'toggle' | 'numeric'
                 )
               }
-              className="bg-[#09090b] border border-white/10 rounded-lg px-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-cyan-400"
+              className="bg-inset border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-accent"
             >
               <option value="button">Button (Momentary)</option>
               <option value="slider">Slider (Range)</option>
@@ -165,12 +165,12 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
               value={newControlGroup}
               onChange={(e) => setNewControlGroup(e.target.value)}
               placeholder="Group (e.g. PID, Camera)"
-              className="w-32 bg-[#09090b] border border-white/10 rounded-lg px-3 py-2 text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-cyan-400"
+              className="w-32 bg-inset border border-line rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
             />
 
             <button
               type="submit"
-              className="flex items-center gap-1.5 bg-cyan-500 text-zinc-950 font-semibold px-4 py-2 rounded-lg text-xs hover:bg-cyan-400 transition-colors shadow-sm"
+              className="flex items-center gap-1.5 bg-accent-solid text-on-accent font-semibold px-4 py-2 rounded-lg text-xs hover:opacity-90 transition-opacity shadow-card"
             >
               <PlusCircle className="w-4 h-4" />
               <span>Add Control</span>
@@ -179,7 +179,7 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
 
           {/* Pin to Tabs Checkbox Pills */}
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            <span className="text-[0.6875rem] font-mono text-zinc-500">Pin to Inspector:</span>
+            <span className="text-[0.6875rem] font-mono text-fg-subtle">Pin to Inspector:</span>
             {(['telemetry', 'wireless', 'shield', 'framebuffer', 'console'] as WorkspaceTab[]).map((tab) => {
               const isPinned = newControlPinTo.includes(tab);
               return (
@@ -190,8 +190,8 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
                   className={cn(
                     'px-2 py-0.5 rounded text-[0.6875rem] font-mono transition-colors border',
                     isPinned
-                      ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
-                      : 'bg-zinc-900 text-zinc-500 border-white/5 hover:text-zinc-300'
+                      ? 'bg-accent-dim text-accent-fg border-accent-border'
+                      : 'bg-surface-2 text-fg-muted border-line hover:text-fg'
                   )}
                 >
                   {isPinned ? '✓ ' : '+ '}
@@ -223,11 +223,11 @@ export const ControlsTab: React.FC<ControlsTabProps> = ({ isActive: _isActive, o
               {groupedControls.map(([groupName, groupItems]) => (
                 <div key={groupName} className="space-y-3">
                   <div className="flex items-center gap-2 px-1 select-none">
-                    <Folder className="w-3.5 h-3.5 text-zinc-500" />
-                    <span className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
+                    <Folder className="w-3.5 h-3.5 text-fg-subtle" />
+                    <span className="text-xs font-semibold text-fg-muted uppercase tracking-wider">
                       {groupName}
                     </span>
-                    <span className="text-[0.625rem] font-mono text-zinc-600 bg-zinc-900 px-1.5 py-0.2 rounded border border-white/5">
+                    <span className="text-[0.625rem] font-mono text-fg-subtle bg-surface-2 px-1.5 py-0.2 rounded border border-line">
                       {groupItems.length}
                     </span>
                   </div>
