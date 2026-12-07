@@ -161,19 +161,19 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
   return (
     <div
       className={cn(
-        'bg-[#111113] border rounded-xl p-4 flex flex-col relative transition-colors',
+        'bg-surface border rounded-xl p-4 flex flex-col relative transition-colors shadow-card',
         displayType === 'fft' ? 'min-h-[330px]' : 'h-76',
-        isPaused ? 'border-amber-400/30' : 'border-white/[0.08]'
+        isPaused ? 'border-warn-border' : 'border-line'
       )}
     >
       {/* Top Header */}
       <div className="flex justify-between items-center mb-2 relative gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <h3 className="text-zinc-300 text-sm font-semibold tracking-wide uppercase truncate">
+          <h3 className="text-fg-muted text-sm font-semibold tracking-wide uppercase truncate">
             {label}
           </h3>
           {isPaused && (
-            <span className="px-1.5 py-0.5 text-[0.625rem] font-mono font-bold uppercase rounded bg-amber-400/15 text-amber-300 border border-amber-400/30 shrink-0">
+            <span className="px-1.5 py-0.5 text-[0.625rem] font-mono font-bold uppercase rounded bg-warn-dim text-warn-fg border border-warn-border shrink-0">
               HOLD
             </span>
           )}
@@ -181,10 +181,10 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
 
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="flex items-baseline gap-1 font-mono mr-1">
-            <span className="text-xl font-bold text-zinc-100">
+            <span className="text-xl font-bold text-fg tabular-nums">
               {Number.isInteger(activeValue) ? activeValue : activeValue.toFixed(2)}
             </span>
-            {unit && <span className="text-xs text-cyan-400 font-semibold">{unit}</span>}
+            {unit && <span className="text-xs text-accent-fg font-semibold">{unit}</span>}
           </div>
 
           {/* Quick FFT Toggle Button */}
@@ -195,8 +195,8 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
             className={cn(
               'px-2 py-1 text-[0.625rem] font-mono font-bold rounded-md border transition-colors flex items-center gap-1',
               displayType === 'fft'
-                ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
-                : 'bg-zinc-800/80 text-zinc-400 border-white/5 hover:text-zinc-200'
+                ? 'bg-accent-dim text-accent-fg border-accent-border'
+                : 'bg-surface-2 text-fg-muted border-line hover:text-fg hover:bg-surface-hover'
             )}
           >
             <Waves className="w-3 h-3" />
@@ -211,8 +211,8 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
             className={cn(
               'p-1.5 rounded-md border transition-colors',
               isPaused
-                ? 'bg-amber-400/15 text-amber-300 border-amber-400/30'
-                : 'bg-zinc-800/80 text-zinc-400 border-white/5 hover:text-zinc-200'
+                ? 'bg-warn-dim text-warn-fg border-warn-border'
+                : 'bg-surface-2 text-fg-muted border-line hover:text-fg hover:bg-surface-hover'
             )}
           >
             {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
@@ -223,14 +223,14 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
             <button
               type="button"
               onClick={() => setShowMenu(!showMenu)}
-              className="p-1.5 text-zinc-500 hover:text-zinc-200 hover:bg-white/5 rounded-md transition-colors"
+              className="p-1.5 text-fg-subtle hover:text-fg hover:bg-surface-hover rounded-md transition-colors"
               title="Select visualization mode"
             >
               <MoreHorizontal className="w-4 h-4" />
             </button>
 
             {showMenu && (
-              <div className="absolute right-0 top-full mt-1 w-40 bg-zinc-800 border border-white/10 rounded-lg shadow-xl overflow-hidden z-20">
+              <div className="absolute right-0 top-full mt-1 w-40 bg-surface border border-line rounded-lg shadow-pop overflow-hidden z-20">
                 <div className="p-1">
                   {(['line', 'bar', 'gauge', 'fft'] as ChartType[]).map((t) => (
                     <button
@@ -243,8 +243,8 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
                       className={cn(
                         'w-full text-left px-3 py-2 text-xs font-medium rounded-md transition-colors',
                         displayType === t
-                          ? 'bg-accent-blue/15 text-accent-blue'
-                          : 'text-zinc-300 hover:bg-white/5 hover:text-white'
+                          ? 'bg-accent-dim text-accent-fg'
+                          : 'text-fg-muted hover:bg-surface-hover hover:text-fg'
                       )}
                     >
                       {CHART_MODE_LABELS[t]}
@@ -259,18 +259,18 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
 
       {/* FFT Sub-header (Window Function + Dominant Peak Readout) */}
       {displayType === 'fft' && (
-        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 mb-2 rounded-lg bg-zinc-950/70 border border-white/5 text-[0.625rem] font-mono">
-          <div className="flex items-center gap-2 text-zinc-400 truncate">
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 mb-2 rounded-lg bg-inset border border-line text-[0.625rem] font-mono">
+          <div className="flex items-center gap-2 text-fg-muted truncate">
             <span>
               f<sub className="text-[0.5rem]">peak</sub>:{' '}
-              <strong className="text-cyan-400">{metrics.dominantFreqHz.toFixed(2)} Hz</strong>
+              <strong className="text-accent-fg">{metrics.dominantFreqHz.toFixed(2)} Hz</strong>
             </span>
-            <span className="text-zinc-600">|</span>
+            <span className="text-line-strong">|</span>
             <span>
-              |X|: <strong className="text-zinc-200">{metrics.dominantMagnitude.toFixed(2)}</strong>
+              |X|: <strong className="text-fg">{metrics.dominantMagnitude.toFixed(2)}</strong>
             </span>
-            <span className="text-zinc-600 hidden sm:inline">|</span>
-            <span className="hidden sm:inline text-zinc-500">
+            <span className="text-line-strong hidden sm:inline">|</span>
+            <span className="hidden sm:inline text-fg-subtle">
               N={metrics.fftSize} ({'\u0394'}f={metrics.freqResolutionHz.toFixed(2)}Hz)
             </span>
           </div>
@@ -283,16 +283,16 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
                 onClick={() => setWindowType(w)}
                 title={`Apply ${w} window function`}
                 className={cn(
-                  'px-1.5 py-0.5 rounded uppercase transition-colors',
+                  'px-1.5 py-0.5 rounded uppercase transition-colors border',
                   windowType === w
-                    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
-                    : 'text-zinc-500 hover:text-zinc-300'
+                    ? 'bg-accent-dim text-accent-fg border-accent-border'
+                    : 'border-transparent text-fg-subtle hover:text-fg'
                 )}
               >
                 {w === 'rectangular' ? 'Rect' : w}
               </button>
             ))}
-            <span className="text-zinc-700">|</span>
+            <span className="text-line-strong">|</span>
             <button
               type="button"
               onClick={() =>
@@ -303,7 +303,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
                   ? 'Gaussian Log-Parabolic (unbiased for Hann/bell windows)'
                   : 'Lagrange Linear Parabolic'
               }`}
-              className="px-1.5 py-0.5 rounded text-[0.5625rem] font-mono text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 hover:bg-cyan-500/20 transition-colors"
+              className="px-1.5 py-0.5 rounded text-[0.5625rem] font-mono text-accent-fg bg-accent-dim border border-accent-border hover:bg-accent/20 transition-colors"
             >
               {interpMethod === 'gaussian_log' ? 'LogPeak' : 'LinLagrange'}
             </button>
@@ -417,18 +417,18 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
       </div>
 
       {/* Bottom Signal Metrology Strip */}
-      <div className="mt-2 pt-2 border-t border-white/5 grid grid-cols-6 gap-1 text-[0.625rem] font-mono text-zinc-500">
+      <div className="mt-2 pt-2 border-t border-line grid grid-cols-6 gap-1 text-[0.625rem] font-mono text-fg-subtle">
         <div className="truncate" title="Minimum Value">
-          MIN <span className="text-zinc-300">{metrics.min}</span>
+          MIN <span className="text-fg">{metrics.min}</span>
         </div>
         <div className="truncate" title="Maximum Value">
-          MAX <span className="text-zinc-300">{metrics.max}</span>
+          MAX <span className="text-fg">{metrics.max}</span>
         </div>
         <div className="truncate" title="Mean / DC Component">
-          AVG <span className="text-zinc-300">{metrics.mean}</span>
+          AVG <span className="text-fg">{metrics.mean}</span>
         </div>
         <div className="truncate" title="Peak-to-Peak Amplitude (Max - Min)">
-          VPP <span className="text-cyan-400">{metrics.vpp}</span>
+          VPP <span className="text-accent-fg">{metrics.vpp}</span>
         </div>
         <div
           className="truncate"
@@ -441,19 +441,19 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
           }`}
         >
           Fs{' '}
-          <span className={metrics.isJitterHigh ? 'text-amber-400 font-semibold' : 'text-emerald-400'}>
+          <span className={metrics.isJitterHigh ? 'text-warn-fg font-semibold' : 'text-ok-fg'}>
             {metrics.sampleRateHz}Hz
           </span>
           {metrics.hasHardwareTiming ? (
             <span
-              className="text-[0.5625rem] text-cyan-400 font-mono font-bold ml-0.5"
+              className="text-[0.5625rem] text-accent-fg font-mono font-bold ml-0.5"
               title="MCU hardware microsecond timebase active"
             >
               HW
             </span>
           ) : metrics.isJitterHigh ? (
             <span
-              className="text-[0.625rem] text-amber-400 font-mono ml-0.5"
+              className="text-[0.625rem] text-warn font-mono ml-0.5"
               title={`Uneven packet intervals detected: jitter ${metrics.jitterPercent}% (\u03C3=${metrics.jitterMs}ms)`}
             >
               {'⚠'}
@@ -461,31 +461,31 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
           ) : null}
         </div>
         <div className="truncate text-right" title="Dominant Spectral Peak Frequency (Sub-Bin Interpolated)">
-          Fp <span className="text-cyan-400">{metrics.dominantFreqHz}Hz</span>
+          Fp <span className="text-accent-fg">{metrics.dominantFreqHz}Hz</span>
         </div>
       </div>
 
       {/* Deep DSP Spectral Metrology Strip (FFT mode) */}
       {displayType === 'fft' && (
-        <div className="mt-1.5 pt-1.5 border-t border-cyan-500/10 grid grid-cols-4 sm:grid-cols-5 gap-1 text-[0.5625rem] font-mono text-zinc-400">
+        <div className="mt-1.5 pt-1.5 border-t border-line grid grid-cols-4 sm:grid-cols-5 gap-1 text-[0.5625rem] font-mono text-fg-muted">
           <div title="Signal-to-Noise Ratio (P_fund / P_noise)">
-            SNR <span className="text-emerald-400 font-semibold">{metrics.snrDb ?? 0}dB</span>
+            SNR <span className="text-ok-fg font-semibold">{metrics.snrDb ?? 0}dB</span>
           </div>
           <div title="Total Harmonic Distortion (Harmonics 2..5 power over fundamental)">
-            THD <span className="text-amber-400 font-semibold">{metrics.thdPercent ?? 0}%</span>
+            THD <span className="text-warn-fg font-semibold">{metrics.thdPercent ?? 0}%</span>
           </div>
           <div title="Signal-to-Noise and Distortion Ratio">
-            SINAD <span className="text-cyan-300 font-semibold">{metrics.sinadDb ?? 0}dB</span>
+            SINAD <span className="text-accent-fg font-semibold">{metrics.sinadDb ?? 0}dB</span>
           </div>
           <div title="Effective Number of Bits ((SINAD - 1.76) / 6.02)">
-            ENOB <span className="text-cyan-300 font-semibold">{metrics.enob ?? 0}b</span>
+            ENOB <span className="text-accent-fg font-semibold">{metrics.enob ?? 0}b</span>
           </div>
           {metrics.sineFit && (
             <div
-              className="hidden sm:block truncate text-right text-zinc-400"
+              className="hidden sm:block truncate text-right text-fg-muted"
               title={`IEEE-1057 Sine Fit: Amplitude=${metrics.sineFit.amplitude}, Phase=${metrics.sineFit.phaseDeg}\u00B0, Offset=${metrics.sineFit.offset}, RMSE=${metrics.sineFit.rmse}`}
             >
-              FIT <span className="text-zinc-200">A={metrics.sineFit.amplitude}</span>
+              FIT <span className="text-fg">A={metrics.sineFit.amplitude}</span>
             </div>
           )}
         </div>

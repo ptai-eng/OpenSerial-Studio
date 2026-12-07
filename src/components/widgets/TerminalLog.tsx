@@ -93,13 +93,13 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
   };
 
   return (
-    <div className="flex flex-col bg-zinc-900 border border-white/5 rounded-2xl overflow-hidden h-80">
+    <div className="flex flex-col bg-surface border border-line rounded-2xl overflow-hidden h-80 shadow-card">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/5 bg-zinc-900/50">
-        <div className="flex items-center gap-2 text-zinc-400">
-          <Terminal className="w-4 h-4 text-accent-blue" />
-          <h3 className="text-sm font-semibold text-zinc-300">Serial Console</h3>
-          <span className="text-[0.625rem] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-line bg-surface-2/60">
+        <div className="flex items-center gap-2 text-fg-muted">
+          <Terminal className="w-4 h-4 text-accent" />
+          <h3 className="text-sm font-semibold text-fg">Serial Console</h3>
+          <span className="text-[0.625rem] font-mono px-1.5 py-0.5 rounded bg-surface-2 border border-line text-fg-muted">
             {logs.length} lines
           </span>
         </div>
@@ -110,8 +110,8 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
             onClick={() => setHexView(!hexView)}
             className={`px-2 py-1 rounded text-[0.6875rem] font-mono flex items-center gap-1 transition-colors border ${
               hexView
-                ? 'bg-accent-blue/15 text-accent-blue border-accent-blue/40'
-                : 'text-zinc-500 border-transparent hover:text-zinc-300 hover:bg-white/5'
+                ? 'bg-accent-dim text-accent-fg border-accent-border'
+                : 'text-fg-subtle border-transparent hover:text-fg hover:bg-surface-hover'
             }`}
             title="Toggle HEX Inspector"
           >
@@ -124,8 +124,8 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
             onClick={() => setAutoScroll(!autoScroll)}
             className={`p-1.5 rounded-md transition-colors ${
               !autoScroll
-                ? 'bg-amber-500/15 text-amber-400'
-                : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/5'
+                ? 'bg-warn-dim text-warn-fg'
+                : 'text-fg-subtle hover:text-fg hover:bg-surface-hover'
             }`}
             title={autoScroll ? 'Pause Auto-Scroll' : 'Resume Auto-Scroll'}
           >
@@ -135,7 +135,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
           <button
             type="button"
             onClick={onClear}
-            className="text-zinc-500 hover:text-zinc-300 transition-colors p-1.5 rounded-md hover:bg-white/5"
+            className="text-fg-subtle hover:text-fg transition-colors p-1.5 rounded-md hover:bg-surface-hover"
             title="Clear Console"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -146,10 +146,10 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
       {/* Log Stream */}
       <div
         ref={scrollRef}
-        className="flex-1 p-3 overflow-y-auto font-mono text-xs text-zinc-400 space-y-1.5 bg-zinc-950/40"
+        className="flex-1 p-3 overflow-y-auto font-mono text-xs text-fg-muted space-y-1.5 bg-inset"
       >
         {logs.length === 0 ? (
-          <div className="text-zinc-600 italic py-6 text-center">
+          <div className="text-fg-subtle italic py-6 text-center">
             No serial packets captured yet...
           </div>
         ) : (
@@ -181,15 +181,15 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
                 <span
                   className={`text-[0.625rem] font-bold px-1 rounded mt-0.5 select-none ${
                     isMcpTx
-                      ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-[0_0_8px_rgba(168,85,247,0.25)]'
+                      ? 'bg-chart-7/15 text-chart-7 border border-chart-7/35'
                       : isTx
-                      ? 'bg-accent-green/15 text-accent-green border border-accent-green/30'
-                      : 'bg-accent-blue/15 text-accent-blue border border-accent-blue/30'
+                      ? 'bg-ok-dim text-ok-fg border border-ok-border'
+                      : 'bg-accent-dim text-accent-fg border border-accent-border'
                   }`}
                 >
                   {isMcpTx ? 'MCP TX' : isTx ? 'TX' : 'RX'}
                 </span>
-                <span className={isMcpTx ? 'text-purple-300 font-semibold' : isTx ? 'text-accent-green' : 'text-zinc-200'}>
+                <span className={isMcpTx ? 'text-chart-7 font-semibold' : isTx ? 'text-ok-fg' : 'text-fg'}>
                   {displayPayload}
                 </span>
               </div>
@@ -199,7 +199,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
       </div>
 
       {txError && (
-        <div className="px-3 py-1 bg-red-500/15 border-t border-red-500/30 text-[0.6875rem] text-red-400 font-mono">
+        <div className="px-3 py-1 bg-err-dim border-t border-err-border text-[0.6875rem] text-err-fg font-mono">
           {txError}
         </div>
       )}
@@ -207,7 +207,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
       {/* Interactive Command Transmitter */}
       <form
         onSubmit={handleSubmit}
-        className="p-2 border-t border-white/5 bg-zinc-900/80 flex items-center gap-1.5"
+        className="p-2 border-t border-line bg-surface-2/60 flex items-center gap-1.5"
       >
         <button
           type="button"
@@ -217,8 +217,8 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
           }}
           className={`px-2 py-1.5 rounded-lg text-[0.6875rem] font-mono font-semibold border transition-colors ${
             txMode === 'hex'
-              ? 'bg-purple-500/15 text-purple-300 border-purple-500/40'
-              : 'bg-zinc-950 text-zinc-400 border-white/10 hover:text-zinc-200'
+              ? 'bg-chart-7/15 text-chart-7 border-chart-7/35'
+              : 'bg-inset text-fg-muted border-line hover:text-fg'
           }`}
           title="Switch between ASCII string and raw HEX byte transmission"
         >
@@ -238,7 +238,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
               ? 'Send HEX bytes (e.g. AA 55 01 FF)'
               : 'Send command (e.g. {"LED_1":1} or AT+RST)'
           }
-          className="flex-1 min-w-0 bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-accent-blue"
+          className="flex-1 min-w-0 bg-inset border border-line rounded-lg px-2.5 py-1.5 text-xs font-mono text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
         />
 
         {txMode === 'ascii' && (
@@ -248,7 +248,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
               const v = e.target.value;
               setLineEnding(v === 'lf' ? '\n' : v === 'crlf' ? '\r\n' : v === 'cr' ? '\r' : '');
             }}
-            className="bg-zinc-950 border border-white/10 rounded-lg px-1.5 py-1.5 text-[0.6875rem] font-mono text-zinc-400 focus:outline-none focus:border-accent-blue"
+            className="bg-inset border border-line rounded-lg px-1.5 py-1.5 text-[0.6875rem] font-mono text-fg-muted focus:outline-none focus:border-accent"
             title="Line Ending"
           >
             <option value="lf">\n (LF)</option>
@@ -260,7 +260,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
 
         <button
           type="submit"
-          className="p-1.5 rounded-lg bg-accent-blue/15 text-accent-blue hover:bg-accent-blue/25 border border-accent-blue/30 transition-colors"
+          className="p-1.5 rounded-lg bg-accent-dim text-accent-fg hover:bg-accent/20 border border-accent-border transition-colors"
           title="Send over UART"
         >
           <Send className="w-3.5 h-3.5" />

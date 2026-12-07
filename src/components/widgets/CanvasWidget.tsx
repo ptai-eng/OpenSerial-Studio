@@ -148,16 +148,16 @@ export const CanvasWidget: React.FC<CanvasWidgetProps> = ({
   };
 
   return (
-    <div className={`flex flex-col bg-zinc-900 border border-white/5 rounded-2xl overflow-hidden shadow-xl ${className}`}>
+    <div className={`flex flex-col bg-surface border border-line rounded-2xl overflow-hidden shadow-card ${className}`}>
       {/* Widget Header & Controls */}
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/5 bg-zinc-900/60 backdrop-blur-sm">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-line bg-surface-2/60 backdrop-blur-sm">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-accent-blue/15 border border-accent-blue/30 flex items-center justify-center">
-            <Camera className="w-4 h-4 text-accent-blue" />
+          <div className="w-7 h-7 rounded-lg bg-accent-dim border border-accent-border flex items-center justify-center">
+            <Camera className="w-4 h-4 text-accent" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
-              GPU Framebuffer <span className="text-xs px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 font-mono">Raymarching</span>
+            <h3 className="text-sm font-semibold text-fg flex items-center gap-2">
+              GPU Framebuffer <span className="text-xs px-1.5 py-0.5 rounded bg-surface-2 border border-line text-fg-muted font-mono">Raymarching</span>
             </h3>
           </div>
         </div>
@@ -177,7 +177,7 @@ export const CanvasWidget: React.FC<CanvasWidgetProps> = ({
                 setTimeout(() => renderCanvas(viewMode, matched), 20);
               }
             }}
-            className="bg-zinc-950 border border-white/10 text-zinc-300 text-xs rounded-lg px-2 py-1 font-mono focus:outline-none focus:border-accent-blue"
+            className="bg-inset border border-line text-fg text-xs rounded-lg px-2 py-1 font-mono focus:outline-none focus:border-accent"
             title="Select Framebuffer Resolution"
           >
             {RESOLUTION_PRESETS.map((r) => (
@@ -188,7 +188,7 @@ export const CanvasWidget: React.FC<CanvasWidgetProps> = ({
           </select>
 
           {/* View Mode Toggle: RGB vs Core Heatmap */}
-          <div className="flex items-center bg-zinc-950 border border-white/10 rounded-lg p-0.5">
+          <div className="flex items-center bg-inset border border-line rounded-lg p-0.5">
             <button
               type="button"
               onClick={() => {
@@ -197,12 +197,12 @@ export const CanvasWidget: React.FC<CanvasWidgetProps> = ({
               }}
               className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
                 viewMode === 'rgb'
-                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-surface text-fg shadow-card'
+                  : 'text-fg-muted hover:text-fg'
               }`}
               title="True 3D Raymarching RGB Color"
             >
-              <Sparkles className="w-3 h-3 text-cyan-400" />
+              <Sparkles className="w-3 h-3 text-accent" />
               <span>RGB</span>
             </button>
             <button
@@ -213,23 +213,23 @@ export const CanvasWidget: React.FC<CanvasWidgetProps> = ({
               }}
               className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
                 viewMode === 'heatmap'
-                  ? 'bg-purple-950/70 text-purple-200 border border-purple-500/30'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-chart-7/15 text-chart-7 border border-chart-7/35'
+                  : 'text-fg-muted hover:text-fg'
               }`}
               title="64-Core RISC-V Workload Heatmap Overlay"
             >
-              <Layers className="w-3 h-3 text-purple-400" />
+              <Layers className="w-3 h-3 text-chart-7" />
               <span>Cores</span>
             </button>
           </div>
 
-          <div className="w-px h-4 bg-white/10"></div>
+          <div className="w-px h-4 bg-line"></div>
 
           {/* Snapshot PNG Button */}
           <button
             type="button"
             onClick={handleSnapshot}
-            className="p-1.5 text-zinc-400 hover:text-accent-blue hover:bg-white/5 rounded-lg transition-colors"
+            className="p-1.5 text-fg-muted hover:text-accent-fg hover:bg-surface-hover rounded-lg transition-colors"
             title="Export Framebuffer as PNG Snapshot"
           >
             <Download className="w-4 h-4" />
@@ -239,7 +239,7 @@ export const CanvasWidget: React.FC<CanvasWidgetProps> = ({
           <button
             type="button"
             onClick={handleClear}
-            className="p-1.5 text-zinc-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
+            className="p-1.5 text-fg-muted hover:text-err-fg hover:bg-err-dim rounded-lg transition-colors"
             title="Clear Framebuffer"
           >
             <Trash2 className="w-4 h-4" />
@@ -247,13 +247,19 @@ export const CanvasWidget: React.FC<CanvasWidgetProps> = ({
         </div>
       </div>
 
-      {/* Canvas Viewport (Pixelated Scaling) */}
-      <div className="relative flex-1 min-h-[260px] bg-zinc-950 flex items-center justify-center p-3 overflow-hidden select-none">
+      {/* Canvas Viewport (Pixelated Scaling) — hardware dark well */}
+      <div
+        className={
+          'relative flex-1 min-h-[260px] bg-[#08090b] flex items-center justify-center p-3 overflow-hidden select-none' // theme-exempt: hardware
+        }
+      >
         <canvas
           ref={canvasRef}
           width={resolution.width}
           height={resolution.height}
-          className="h-[260px] w-auto object-contain rounded-lg border border-white/10 shadow-2xl"
+          className={
+            'h-[260px] w-auto object-contain rounded-lg border border-white/10 shadow-2xl' // theme-exempt: hardware
+          }
           style={{
             imageRendering: 'pixelated',
             aspectRatio: `${resolution.width} / ${resolution.height}`,
@@ -261,7 +267,11 @@ export const CanvasWidget: React.FC<CanvasWidgetProps> = ({
         />
 
         {pixelCount === 0 && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-zinc-500 pointer-events-none">
+          <div
+            className={
+              'absolute inset-0 flex flex-col items-center justify-center text-zinc-400 pointer-events-none' // theme-exempt: hardware
+            }
+          >
             <Maximize2 className="w-8 h-8 mb-2 opacity-30 animate-pulse" />
             <p className="text-xs font-mono">Waiting for GPU pixel packets ([0xAA, 0x55, X, Y, R, G, B, Core])...</p>
           </div>
@@ -269,23 +279,23 @@ export const CanvasWidget: React.FC<CanvasWidgetProps> = ({
       </div>
 
       {/* Diagnostic & Telemetry Footer Strip */}
-      <div className="flex flex-wrap items-center justify-between px-4 py-2 bg-zinc-950/80 border-t border-white/5 text-xs font-mono text-zinc-400">
+      <div className="flex flex-wrap items-center justify-between px-4 py-2 bg-surface-2/70 border-t border-line text-xs font-mono text-fg-muted">
         <div className="flex items-center gap-4">
           <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-accent-green"></span>
-            Pixels: <strong className="text-zinc-200">{pixelCount.toLocaleString()}</strong> / {(resolution.width * resolution.height).toLocaleString()}
+            <span className="w-2 h-2 rounded-full bg-ok"></span>
+            Pixels: <strong className="text-fg">{pixelCount.toLocaleString()}</strong> / {(resolution.width * resolution.height).toLocaleString()}
           </span>
           <span className="flex items-center gap-1.5">
-            Throughput: <strong className="text-cyan-400">{fps.toLocaleString()} px/s</strong>
+            Throughput: <strong className="text-accent-fg">{fps.toLocaleString()} px/s</strong>
           </span>
         </div>
 
         <div className="flex items-center gap-3">
-          <span className="flex items-center gap-1.5 text-purple-300">
+          <span className="flex items-center gap-1.5 text-chart-7">
             <Cpu className="w-3.5 h-3.5" />
-            Active Cores: <strong className="text-purple-200">{activeCoreCount} / 64</strong>
+            Active Cores: <strong className="text-chart-7">{activeCoreCount} / 64</strong>
           </span>
-          <span className="px-2 py-0.5 bg-zinc-900 border border-white/10 rounded text-[0.6875rem] text-zinc-400">
+          <span className="px-2 py-0.5 bg-surface border border-line rounded text-[0.6875rem] text-fg-muted">
             {resolution.width}x{resolution.height}
           </span>
         </div>

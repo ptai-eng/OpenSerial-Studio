@@ -44,8 +44,8 @@ export const ToggleControl: React.FC<ToggleControlProps> = ({
       )}
     >
       <div className="flex flex-col min-w-0 pr-2">
-        <span className="text-xs font-mono font-medium text-zinc-200 truncate">{label}</span>
-        {!compact && <span className="text-[0.625rem] font-mono text-zinc-500 truncate">{id}</span>}
+        <span className="text-xs font-mono font-medium text-fg truncate">{label}</span>
+        {!compact && <span className="text-[0.625rem] font-mono text-fg-subtle truncate">{id}</span>}
       </div>
 
       <button
@@ -54,18 +54,18 @@ export const ToggleControl: React.FC<ToggleControlProps> = ({
         className={cn(
           'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all select-none border',
           isOn
-            ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 shadow-sm'
-            : 'bg-zinc-900 text-zinc-400 border-white/10 hover:border-white/20 hover:text-zinc-200'
+            ? 'bg-accent-dim text-accent-fg border-accent-border shadow-card'
+            : 'bg-surface-2 text-fg-muted border-line hover:border-line-strong hover:text-fg'
         )}
       >
         {isOn ? (
           <>
-            <ToggleRight className="w-4 h-4 text-cyan-400" />
+            <ToggleRight className="w-4 h-4 text-accent" />
             <span>ON</span>
           </>
         ) : (
           <>
-            <ToggleLeft className="w-4 h-4 text-zinc-500" />
+            <ToggleLeft className="w-4 h-4 text-fg-subtle" />
             <span>OFF</span>
           </>
         )}

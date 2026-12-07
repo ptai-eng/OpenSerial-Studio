@@ -19,11 +19,11 @@ export const ButtonControl: React.FC<ButtonControlProps> = ({ id, label, onSend 
   };
 
   return (
-    <div className="bg-zinc-900 border border-white/5 rounded-2xl p-4 flex items-center justify-between">
+    <div className="bg-surface border border-line rounded-2xl p-4 flex items-center justify-between shadow-card">
       <div className="flex flex-col">
-        <span className="text-zinc-300 text-xs font-semibold uppercase tracking-wider">{label}</span>
-        <span className="text-zinc-500 font-mono text-xs">
-          {id}: <span className={isOn ? 'text-accent-green' : 'text-zinc-500'}>{isOn ? 'HIGH (1)' : 'LOW (0)'}</span>
+        <span className="text-fg-muted text-xs font-semibold uppercase tracking-wider">{label}</span>
+        <span className="text-fg-subtle font-mono text-xs">
+          {id}: <span className={isOn ? 'text-ok-fg font-semibold' : 'text-fg-subtle'}>{isOn ? 'HIGH (1)' : 'LOW (0)'}</span>
         </span>
       </div>
 
@@ -32,19 +32,19 @@ export const ButtonControl: React.FC<ButtonControlProps> = ({ id, label, onSend 
         onClick={toggle}
         aria-pressed={isOn}
         className={cn(
-          'relative inline-flex h-10 w-20 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-accent-blue focus:ring-offset-2 focus:ring-offset-zinc-950',
+          'relative inline-flex h-10 w-20 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg',
           isOn
-            ? 'bg-accent-green/20 border border-accent-green/50 shadow-[0_0_15px_rgba(0,255,136,0.2)]'
-            : 'bg-zinc-800 border border-white/10'
+            ? 'bg-ok-dim border border-ok-border'
+            : 'bg-surface-2 border border-line'
         )}
       >
         <span
           className={cn(
             'inline-flex h-8 w-8 transform items-center justify-center rounded-full transition-transform duration-300',
-            isOn ? 'translate-x-11 bg-accent-green' : 'translate-x-1 bg-zinc-400'
+            isOn ? 'translate-x-11 bg-ok text-on-accent' : 'translate-x-1 bg-fg-subtle text-surface'
           )}
         >
-          <Power className={cn('h-4 w-4', isOn ? 'text-zinc-950' : 'text-zinc-800')} />
+          <Power className="h-4 w-4" />
         </span>
       </button>
     </div>

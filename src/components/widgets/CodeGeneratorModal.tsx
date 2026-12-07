@@ -203,36 +203,39 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-bg/75 backdrop-blur-sm p-4"
       onClick={onClose}
     >
       <div
-        className="bg-zinc-950 border border-white/10 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Auto Firmware Code Generator"
+        className="bg-surface border border-line rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-pop overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/5 bg-zinc-900/50">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-line bg-surface-2/60">
           <div className="flex items-center gap-2.5">
-            <Code2 className="w-5 h-5 text-accent-blue" />
+            <Code2 className="w-5 h-5 text-accent" />
             <div>
-              <h2 className="text-lg font-bold text-zinc-100">
+              <h2 className="text-lg font-bold text-fg">
                 Auto Firmware Code Generator
               </h2>
-              <p className="text-xs text-zinc-400">{currentPlatform.subtitle}</p>
+              <p className="text-xs text-fg-muted">{currentPlatform.subtitle}</p>
             </div>
           </div>
           <button
             type="button"
             aria-label="Close modal"
             onClick={onClose}
-            className="text-zinc-500 hover:text-zinc-100 transition-colors p-1"
+            className="text-fg-subtle hover:text-fg transition-colors p-1 rounded-md hover:bg-surface-hover"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Tabs */}
-        <div className="flex flex-wrap border-b border-white/5 bg-zinc-900/30">
+        <div className="flex flex-wrap border-b border-line bg-surface-2/30">
           {PLATFORM_TABS.map((tab) => (
             <button
               key={tab.id}
@@ -240,8 +243,8 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
               onClick={() => setActiveTab(tab.id)}
               className={`px-4 py-3 text-xs sm:text-sm font-semibold transition-colors border-b-2 inline-flex items-center gap-1.5 ${
                 activeTab === tab.id
-                  ? 'border-accent-blue text-accent-blue bg-accent-blue/5'
-                  : 'border-transparent text-zinc-500 hover:text-zinc-300 hover:bg-white/5'
+                  ? 'border-accent text-accent-fg bg-accent-dim'
+                  : 'border-transparent text-fg-muted hover:text-fg hover:bg-surface-hover'
               }`}
             >
               {tab.label}
@@ -250,19 +253,19 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
         </div>
 
         {/* Body Content */}
-        <div className="flex-1 overflow-auto p-6 relative group bg-[#0d0d0f]">
+        <div className="flex-1 overflow-auto p-6 relative group bg-inset">
           {(activeTab === 'esp32_all' || activeTab === 'esp8266_all' || activeTab === 'esp32_rf' || activeTab === 'shield_arduino') && onOpenWebFlasher && (
             <div
               data-testid="codegen-flasher-banner"
-              className="mb-4 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+              className="mb-4 rounded-xl border border-accent-border bg-accent-dim px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
             >
-              <span className="text-cyan-100">
+              <span className="text-fg">
                 Skip Arduino IDE? Flash compiled ESP32 / ESP8266 binaries &amp; configure NVS Wi-Fi directly in Chrome/Edge.
               </span>
               <button
                 type="button"
                 onClick={() => onOpenWebFlasher('prebuilt')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 px-3 py-1.5 text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent-solid text-on-accent hover:opacity-90 px-3 py-1.5 text-xs font-semibold transition-opacity"
               >
                 <Zap className="w-3.5 h-3.5" />
                 Open Web Flasher
@@ -272,15 +275,15 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
           {(activeTab === 'micropython_all' || activeTab === 'micropython' || activeTab === 'shield_micropython') && onOpenWebFlasher && (
             <div
               data-testid="codegen-flasher-banner"
-              className="mb-4 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+              className="mb-4 rounded-xl border border-accent-border bg-accent-dim px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
             >
-              <span className="text-cyan-100">
+              <span className="text-fg">
                 Deploy directly to RP2040 Pico / ESP32 MicroPython via Raw REPL with atomic CRC-32 verification and soft reboot.
               </span>
               <button
                 type="button"
                 onClick={() => onOpenWebFlasher('micropython')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 px-3 py-1.5 text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent-solid text-on-accent hover:opacity-90 px-3 py-1.5 text-xs font-semibold transition-opacity"
               >
                 <Zap className="w-3.5 h-3.5" />
                 Deploy via Raw REPL
@@ -290,15 +293,15 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
           {(activeTab === 'avr_all' || activeTab === 'arduino' || activeTab === 'plotter') && onOpenWebFlasher && (
             <div
               data-testid="codegen-flasher-banner"
-              className="mb-4 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+              className="mb-4 rounded-xl border border-accent-border bg-accent-dim px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
             >
-              <span className="text-cyan-100">
+              <span className="text-fg">
                 Already exported a compiled <code className="font-mono">.hex</code>? Flash directly to Arduino Uno, Nano, Pro Mini, or Mega 2560 via browser STK500.
               </span>
               <button
                 type="button"
                 onClick={() => onOpenWebFlasher('avr')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 px-3 py-1.5 text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent-solid text-on-accent hover:opacity-90 px-3 py-1.5 text-xs font-semibold transition-opacity"
               >
                 <Zap className="w-3.5 h-3.5" />
                 Flash .hex via STK500
@@ -309,22 +312,22 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
             <button
               type="button"
               onClick={handleDownload}
-              className="bg-zinc-900/90 border border-white/10 text-zinc-300 hover:text-white px-3 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-medium transition-all hover:bg-zinc-800"
+              className="bg-surface/95 border border-line text-fg-muted hover:text-fg px-3 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-medium transition-all hover:bg-surface-hover shadow-card"
               title={`Download .${currentPlatform.ext} file`}
             >
-              <Download className="w-3.5 h-3.5 text-accent-blue" />
+              <Download className="w-3.5 h-3.5 text-accent" />
               .{currentPlatform.ext}
             </button>
             <button
               type="button"
               onClick={handleCopy}
-              className="bg-zinc-800/90 border border-white/10 text-zinc-200 hover:text-white px-3 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-medium transition-all hover:bg-zinc-700"
+              className="bg-surface/95 border border-line text-fg hover:bg-surface-hover px-3 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-medium transition-all shadow-card"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-accent-green" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? <Check className="w-3.5 h-3.5 text-ok" /> : <Copy className="w-3.5 h-3.5" />}
               {copied ? 'Copied!' : 'Copy Code'}
             </button>
           </div>
-          <pre className="text-xs sm:text-sm font-mono text-zinc-300 whitespace-pre-wrap leading-relaxed">
+          <pre className="text-xs sm:text-sm font-mono text-fg whitespace-pre-wrap leading-relaxed">
             <code>{code}</code>
           </pre>
         </div>

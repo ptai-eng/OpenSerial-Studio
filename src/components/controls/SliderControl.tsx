@@ -85,18 +85,18 @@ export const SliderControl: React.FC<SliderControlProps> = ({
     <div
       className={cn(
         'flex flex-col gap-2',
-        compact ? 'p-0 bg-transparent' : 'bg-zinc-900 border border-white/5 rounded-2xl p-4'
+        compact ? 'p-0 bg-transparent' : 'bg-surface border border-line rounded-2xl p-4 shadow-card'
       )}
     >
       <div className="flex items-center justify-between">
         {!compact ? (
           <div className="flex flex-col">
-            <span className="text-zinc-300 text-xs font-semibold uppercase tracking-wider">{label}</span>
-            <span className="text-zinc-500 font-mono text-xs">{id}</span>
+            <span className="text-fg text-xs font-semibold uppercase tracking-wider">{label}</span>
+            <span className="text-fg-subtle font-mono text-xs">{id}</span>
           </div>
         ) : (
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-xs font-mono text-zinc-300 truncate">{label}</span>
+            <span className="text-xs font-mono text-fg truncate">{label}</span>
           </div>
         )}
 
@@ -104,18 +104,18 @@ export const SliderControl: React.FC<SliderControlProps> = ({
           <button
             type="button"
             onClick={() => sendValue(value - step)}
-            className="p-1 rounded-md bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/10 transition-colors"
+            className="p-1 rounded-md bg-surface-2 hover:bg-surface-hover text-fg-muted hover:text-fg border border-line transition-colors"
             title={`Decrease by ${step}`}
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
-          <span className="min-w-[3rem] text-center text-sm font-bold font-mono text-cyan-400">
+          <span className="min-w-[3rem] text-center text-sm font-bold font-mono text-accent-fg tabular-nums">
             {value}
           </span>
           <button
             type="button"
             onClick={() => sendValue(value + step)}
-            className="p-1 rounded-md bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/10 transition-colors"
+            className="p-1 rounded-md bg-surface-2 hover:bg-surface-hover text-fg-muted hover:text-fg border border-line transition-colors"
             title={`Increase by ${step}`}
           >
             <Plus className="w-3.5 h-3.5" />
@@ -126,8 +126,8 @@ export const SliderControl: React.FC<SliderControlProps> = ({
             className={cn(
               'p-1 rounded-md border transition-colors ml-0.5',
               showRangeConfig
-                ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-400'
-                : 'bg-zinc-900 border-white/10 text-zinc-500 hover:text-zinc-300'
+                ? 'bg-accent-dim border-accent-border text-accent-fg'
+                : 'bg-surface-2 border-line text-fg-subtle hover:text-fg'
             )}
             title="Configure Min / Max / Step"
           >
@@ -137,27 +137,27 @@ export const SliderControl: React.FC<SliderControlProps> = ({
       </div>
 
       {showRangeConfig && (
-        <div className="grid grid-cols-3 gap-2 pt-1 pb-2 border-y border-white/5 text-xs font-mono">
+        <div className="grid grid-cols-3 gap-2 pt-1 pb-2 border-y border-line text-xs font-mono">
           <div>
-            <label className="text-[0.625rem] text-zinc-500 block mb-1">MIN</label>
+            <label className="text-[0.625rem] text-fg-subtle block mb-1">MIN</label>
             <input
               type="number"
               value={min}
               onChange={(e) => handleMinChange(Number(e.target.value))}
-              className="w-full bg-zinc-950 border border-white/10 rounded px-2 py-1 text-zinc-200 focus:outline-none focus:border-cyan-400"
+              className="w-full bg-inset border border-line rounded px-2 py-1 text-fg focus:outline-none focus:border-accent"
             />
           </div>
           <div>
-            <label className="text-[0.625rem] text-zinc-500 block mb-1">MAX</label>
+            <label className="text-[0.625rem] text-fg-subtle block mb-1">MAX</label>
             <input
               type="number"
               value={max}
               onChange={(e) => handleMaxChange(Number(e.target.value))}
-              className="w-full bg-zinc-950 border border-white/10 rounded px-2 py-1 text-zinc-200 focus:outline-none focus:border-cyan-400"
+              className="w-full bg-inset border border-line rounded px-2 py-1 text-fg focus:outline-none focus:border-accent"
             />
           </div>
           <div>
-            <label className="text-[0.625rem] text-zinc-500 block mb-1">STEP</label>
+            <label className="text-[0.625rem] text-fg-subtle block mb-1">STEP</label>
             <input
               type="number"
               step="any"
@@ -167,7 +167,7 @@ export const SliderControl: React.FC<SliderControlProps> = ({
                 const v = Number(e.target.value);
                 if (v > 0) handleStepChange(v);
               }}
-              className="w-full bg-zinc-950 border border-white/10 rounded px-2 py-1 text-zinc-200 focus:outline-none focus:border-cyan-400"
+              className="w-full bg-inset border border-line rounded px-2 py-1 text-fg focus:outline-none focus:border-accent"
             />
           </div>
         </div>
@@ -183,10 +183,10 @@ export const SliderControl: React.FC<SliderControlProps> = ({
           onChange={(e) => setValue(parseFloat(e.target.value))}
           onMouseUp={handleRelease}
           onTouchEnd={handleRelease}
-          className="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-cyan-400 hover:accent-cyan-300 transition-all focus:outline-none"
+          className="w-full h-2 bg-surface-2 rounded-lg appearance-none cursor-pointer accent-accent transition-all focus:outline-none"
         />
       </div>
-      <div className="flex justify-between text-[0.6875rem] text-zinc-600 font-mono">
+      <div className="flex justify-between text-[0.6875rem] text-fg-subtle font-mono">
         <span>{min}</span>
         <span>step: {step}</span>
         <span>{max}</span>

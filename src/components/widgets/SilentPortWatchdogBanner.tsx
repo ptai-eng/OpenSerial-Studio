@@ -46,29 +46,29 @@ export const SilentPortWatchdogBanner: React.FC<SilentPortWatchdogBannerProps> =
         data-testid="silent-watchdog-waiting-banner"
         role="status"
         aria-live="polite"
-        className="bg-cyan-950/45 border-b border-cyan-500/30 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-cyan-100 z-20 shrink-0"
+        className="bg-accent-dim border-b border-accent-border px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-fg z-20 shrink-0"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <Loader2 className="w-3.5 h-3.5 text-cyan-400 animate-spin shrink-0" />
+          <Loader2 className="w-3.5 h-3.5 text-accent animate-spin shrink-0" />
           <span className="font-medium">
             {isAuto ? (
               <>
                 No data received after 3s at{' '}
-                <span className="font-mono text-cyan-300">{currentBaudRate} bps</span>
-                {deviceTag ? <span className="text-cyan-200/75">{deviceTag}</span> : null} — running
+                <span className="font-mono text-accent-fg font-semibold">{currentBaudRate} bps</span>
+                {deviceTag ? <span className="text-fg-muted">{deviceTag}</span> : null} — running
                 automatic Safe Reset once (1/1), please wait...
               </>
             ) : isManual ? (
               <>
                 Sending Safe Reset pulse at{' '}
-                <span className="font-mono text-cyan-300">{currentBaudRate} bps</span>
-                {deviceTag ? <span className="text-cyan-200/75">{deviceTag}</span> : null} — please
+                <span className="font-mono text-accent-fg font-semibold">{currentBaudRate} bps</span>
+                {deviceTag ? <span className="text-fg-muted">{deviceTag}</span> : null} — please
                 wait...
               </>
             ) : (
               <>
                 Safe Reset sent — waiting for board boot and serial data
-                <span className="text-cyan-200/75 hidden sm:inline">
+                <span className="text-fg-muted hidden sm:inline">
                   {' '}
                   (please wait ~3s)...
                 </span>
@@ -82,7 +82,7 @@ export const SilentPortWatchdogBanner: React.FC<SilentPortWatchdogBannerProps> =
             type="button"
             onClick={onDismiss}
             aria-label="Dismiss reset waiting notice"
-            className="text-cyan-300/70 hover:text-cyan-100 p-0.5 shrink-0"
+            className="text-fg-muted hover:text-fg p-0.5 shrink-0 transition-colors"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -97,10 +97,10 @@ export const SilentPortWatchdogBanner: React.FC<SilentPortWatchdogBannerProps> =
         data-testid="silent-watchdog-recovered-banner"
         role="status"
         aria-live="polite"
-        className="bg-emerald-950/45 border-b border-emerald-500/30 px-4 py-2 flex items-center justify-between gap-2 text-xs text-emerald-100 z-20 shrink-0"
+        className="bg-ok-dim border-b border-ok-border px-4 py-2 flex items-center justify-between gap-2 text-xs text-fg z-20 shrink-0"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <CheckCircle2 className="w-3.5 h-3.5 text-ok shrink-0" />
           <span className="font-medium truncate">
             Board recovered via Safe Reset{deviceTag} — receiving live serial data.
           </span>
@@ -109,7 +109,7 @@ export const SilentPortWatchdogBanner: React.FC<SilentPortWatchdogBannerProps> =
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss recovery notice"
-          className="text-emerald-300/70 hover:text-emerald-100 p-0.5 shrink-0"
+          className="text-fg-muted hover:text-fg p-0.5 shrink-0 transition-colors"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -132,16 +132,16 @@ export const SilentPortWatchdogBanner: React.FC<SilentPortWatchdogBannerProps> =
       data-testid="silent-watchdog-stalled-banner"
       role="status"
       aria-live="polite"
-      className="bg-amber-950/45 border-b border-amber-500/30 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100 z-20 shrink-0"
+      className="bg-warn-dim border-b border-warn-border px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-fg z-20 shrink-0"
     >
       <div className="flex items-center gap-2 min-w-0">
-        <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+        <AlertTriangle className="w-3.5 h-3.5 text-warn shrink-0" />
         <span className="font-medium">
           Connected at{' '}
-          <span className="font-mono text-amber-300">{currentBaudRate} bps</span>
-          {deviceTag ? <span className="text-amber-200/75">{deviceTag}</span> : null}:{' '}
+          <span className="font-mono text-warn-fg font-semibold">{currentBaudRate} bps</span>
+          {deviceTag ? <span className="text-fg-muted">{deviceTag}</span> : null}:{' '}
           {stallDetail}{' '}
-          <span className="text-amber-200/70 hidden lg:inline">
+          <span className="text-fg-muted hidden lg:inline">
             Ignore if waiting on an idle REPL or slow sensor.
           </span>
         </span>
@@ -152,10 +152,10 @@ export const SilentPortWatchdogBanner: React.FC<SilentPortWatchdogBannerProps> =
           type="button"
           data-testid="safe-reset-board-btn"
           onClick={onSafeReset}
-          className="flex items-center gap-1 px-2.5 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/50 font-semibold transition-colors"
+          className="flex items-center gap-1 px-2.5 py-0.5 rounded bg-accent-dim hover:bg-accent/20 text-accent-fg border border-accent-border font-semibold transition-colors"
           title="Pulse EN/DTR/RTS cleanly (Windows usbser.sys-safe) to reboot the board into flash mode"
         >
-          <RotateCcw className="w-3 h-3 text-cyan-300" />
+          <RotateCcw className="w-3 h-3 text-accent" />
           <span>Safe Reset Board</span>
         </button>
 
@@ -163,10 +163,10 @@ export const SilentPortWatchdogBanner: React.FC<SilentPortWatchdogBannerProps> =
           <button
             type="button"
             onClick={onAutoScan}
-            className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/30 font-medium transition-colors"
+            className="flex items-center gap-1 px-2 py-0.5 rounded bg-surface hover:bg-surface-hover text-warn-fg border border-warn-border font-medium transition-colors"
             title="Automatically probe standard baud rates on this USB port"
           >
-            <Zap className="w-3 h-3 text-amber-300" />
+            <Zap className="w-3 h-3 text-warn" />
             <span>Auto-Scan Baud</span>
           </button>
         )}
@@ -174,17 +174,17 @@ export const SilentPortWatchdogBanner: React.FC<SilentPortWatchdogBannerProps> =
         <button
           type="button"
           onClick={onOpenSettings}
-          className="flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900/80 hover:bg-zinc-800 text-zinc-200 border border-white/10 font-medium transition-colors"
+          className="flex items-center gap-1 px-2 py-0.5 rounded bg-surface hover:bg-surface-hover text-fg border border-line font-medium transition-colors"
           title="Configure DTR/RTS Control Lines override in Settings"
         >
-          <SlidersHorizontal className="w-3 h-3 text-zinc-400" />
+          <SlidersHorizontal className="w-3 h-3 text-fg-muted" />
           <span>Control Lines</span>
         </button>
 
         <button
           type="button"
           onClick={onDismiss}
-          className="px-2 py-0.5 rounded text-amber-200/75 hover:text-amber-100 hover:bg-amber-500/10 transition-colors"
+          className="px-2 py-0.5 rounded text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors"
         >
           Ignore
         </button>
@@ -193,7 +193,7 @@ export const SilentPortWatchdogBanner: React.FC<SilentPortWatchdogBannerProps> =
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss silent port notice"
-          className="text-amber-300/70 hover:text-amber-100 p-0.5"
+          className="text-fg-muted hover:text-fg p-0.5 transition-colors"
         >
           <X className="w-3.5 h-3.5" />
         </button>
