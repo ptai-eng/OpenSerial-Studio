@@ -135,35 +135,35 @@ export const VirtualBuzzer: React.FC<VirtualBuzzerProps> = ({
   return (
     <section
       aria-label="Piezo buzzer output"
-      className="rounded-2xl border border-white/10 bg-[#111113] p-4 flex flex-col gap-3"
+      className="rounded-2xl border border-line bg-surface p-4 flex flex-col gap-3 shadow-card"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {muted ? (
-            <VolumeX className="w-4 h-4 text-zinc-500" aria-hidden="true" />
+            <VolumeX className="w-4 h-4 text-fg-subtle" aria-hidden="true" />
           ) : (
-            <Volume2 className="w-4 h-4 text-cyan-400" aria-hidden="true" />
+            <Volume2 className="w-4 h-4 text-accent" aria-hidden="true" />
           )}
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
             Piezo Buzzer
           </h3>
         </div>
 
-        <span className="px-2 py-0.5 rounded bg-zinc-950 border border-white/10 text-[10px] font-mono text-zinc-400">
+        <span className="px-2 py-0.5 rounded bg-inset border border-line text-[10px] font-mono text-fg-muted">
           Max Gain {Math.round(VS_MAX_BUZZER_GAIN * 100)}%
         </span>
       </div>
 
-      <div className="rounded-xl border border-white/[0.08] bg-[#09090b] p-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-xl border border-line bg-inset p-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div
             className={cn(
               'w-8 h-8 rounded-full border flex items-center justify-center transition-colors',
               on && !muted
-                ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300 motion-safe:animate-pulse'
+                ? 'border-accent-border bg-accent-dim text-accent motion-safe:animate-pulse'
                 : on
-                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                  : 'border-white/10 bg-zinc-900 text-zinc-500',
+                  ? 'border-warn-border bg-warn-dim text-warn'
+                  : 'border-line bg-surface-2 text-fg-subtle',
             )}
           >
             {muted ? (
@@ -174,10 +174,10 @@ export const VirtualBuzzer: React.FC<VirtualBuzzerProps> = ({
           </div>
 
           <div className="flex flex-col">
-            <span className="text-xs font-mono font-semibold text-zinc-100">
+            <span className="text-xs font-mono font-semibold text-fg">
               {on && safeFreq > 0 ? `${safeFreq} Hz` : 'Idle (0 Hz)'}
             </span>
-            <span className="text-[11px] text-zinc-500">
+            <span className="text-[11px] text-fg-subtle">
               {muted
                 ? 'Audio muted by default'
                 : on
@@ -197,7 +197,7 @@ export const VirtualBuzzer: React.FC<VirtualBuzzerProps> = ({
                 stopAudio();
                 onSilence();
               }}
-              className="px-2.5 py-1.5 rounded-lg border border-white/10 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 transition-colors"
+              className="px-2.5 py-1.5 rounded-lg border border-line bg-surface-2 text-xs text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors"
             >
               Silence
             </button>
@@ -209,8 +209,8 @@ export const VirtualBuzzer: React.FC<VirtualBuzzerProps> = ({
             className={cn(
               'px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors',
               muted
-                ? 'border-white/10 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
-                : 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/20',
+                ? 'border-line bg-surface-2 text-fg-muted hover:text-fg hover:bg-surface-hover'
+                : 'border-accent-border bg-accent-dim text-accent-fg hover:bg-surface-hover',
             )}
           >
             {muted ? 'Unmute Audio' : 'Mute Audio'}

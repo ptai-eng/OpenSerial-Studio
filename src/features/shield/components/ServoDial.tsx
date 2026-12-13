@@ -21,26 +21,26 @@ export const ServoDial: React.FC<ServoDialProps> = ({ deg }) => {
   return (
     <section
       aria-label={`Servo motor angle ${safeDeg} degrees (${pulseUs} microseconds)`}
-      className="rounded-2xl border border-white/10 bg-[#111113] p-4 flex flex-col gap-3"
+      className="rounded-2xl border border-line bg-surface p-4 flex flex-col gap-3 shadow-card"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Gauge className="w-4 h-4 text-cyan-400" aria-hidden="true" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+          <Gauge className="w-4 h-4 text-accent" aria-hidden="true" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
             Servo Actuator (0–180°)
           </h3>
         </div>
         <div className="flex items-center gap-1.5 font-mono text-[11px]">
-          <span className="px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-300">
+          <span className="px-2 py-0.5 rounded bg-accent-dim border border-accent-border text-accent-fg">
             {safeDeg}°
           </span>
-          <span className="px-2 py-0.5 rounded bg-zinc-950 border border-white/10 text-zinc-400">
+          <span className="px-2 py-0.5 rounded bg-inset border border-line text-fg-muted">
             {pulseUs} µs
           </span>
         </div>
       </div>
 
-      <div className="rounded-xl border border-white/[0.08] bg-[#09090b] p-3 flex flex-col items-center">
+      <div className="rounded-xl border border-line bg-inset p-3 flex flex-col items-center">
         <div className="relative w-44 h-24 overflow-hidden flex items-end justify-center">
           <svg
             width="176"
@@ -53,7 +53,7 @@ export const ServoDial: React.FC<ServoDialProps> = ({ deg }) => {
             <path
               d="M 18 82 A 70 70 0 0 1 158 82"
               fill="none"
-              stroke="rgba(255,255,255,0.08)"
+              stroke="var(--color-line-strong)"
               strokeWidth="8"
               strokeLinecap="round"
             />
@@ -71,13 +71,19 @@ export const ServoDial: React.FC<ServoDialProps> = ({ deg }) => {
                   y1={y1}
                   x2={x2}
                   y2={y2}
-                  stroke="rgba(255,255,255,0.28)"
+                  stroke="var(--color-fg-subtle)"
                   strokeWidth="1.5"
                 />
               );
             })}
             {/* Pivot housing */}
-            <circle cx="88" cy="82" r="10" fill="#18181b" stroke="rgba(255,255,255,0.16)" />
+            <circle
+              cx="88"
+              cy="82"
+              r="10"
+              fill="var(--color-surface-2)"
+              stroke="var(--color-line-strong)"
+            />
           </svg>
 
           {/* GPU-composited rotating servo horn */}
@@ -86,12 +92,12 @@ export const ServoDial: React.FC<ServoDialProps> = ({ deg }) => {
             className="absolute bottom-[14px] left-1/2 -ml-1.5 w-3 h-16 origin-[50%_100%] motion-safe:transition-transform motion-safe:duration-100 motion-safe:ease-out will-change-transform pointer-events-none"
             style={{ transform: `rotate(${hornRotation}deg)` }}
           >
-            <div className="mx-auto w-2 h-14 rounded-t-full bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.6)]" />
-            <div className="mx-auto -mt-1 w-3 h-3 rounded-full bg-zinc-200 border border-zinc-900" />
+            <div className="mx-auto w-2 h-14 rounded-t-full bg-accent shadow-sm" />
+            <div className="mx-auto -mt-1 w-3 h-3 rounded-full bg-fg border border-surface" />
           </div>
         </div>
 
-        <div className="w-full flex items-center justify-between px-4 text-[10px] font-mono text-zinc-500">
+        <div className="w-full flex items-center justify-between px-4 text-[10px] font-mono text-fg-subtle">
           <span>0°</span>
           <span>90°</span>
           <span>180°</span>

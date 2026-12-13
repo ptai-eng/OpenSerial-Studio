@@ -58,11 +58,6 @@
   /* Elevation */
   --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04);
   --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 0 0 1px var(--color-line);
-
-  /* Temporary backward-compat aliases (removed at end of Phase 3) */
-  --color-line-hover: var(--color-line-strong);
-  --color-accent-blue: var(--color-accent);
-  --color-accent-green: var(--color-ok);
 }
 
 :root[data-theme='light'] {

@@ -165,9 +165,9 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
   }
 
   return (
-    <div className="flex flex-col h-full bg-[#111113] border border-white/[0.08] rounded-xl overflow-hidden shadow-sm">
+    <div className="flex flex-col h-full bg-surface border border-line rounded-xl overflow-hidden shadow-card">
       {/* 1. Framebuffer Toolbar */}
-      <div className="h-11 border-b border-white/[0.08] bg-[#09090b] px-3 flex items-center justify-between gap-3 text-xs select-none">
+      <div className="h-11 border-b border-line bg-bg px-3 flex items-center justify-between gap-3 text-xs select-none">
         {/* Left: Resolution & View Mode */}
         <div className="flex items-center gap-2">
           {/* Resolution preset */}
@@ -179,7 +179,7 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
               );
               if (matched) handleResolutionChange(matched);
             }}
-            className="bg-[#111113] border border-white/10 text-zinc-300 text-xs rounded-lg px-2.5 py-1 font-mono focus:outline-none focus:border-cyan-400"
+            className="bg-surface border border-line-strong text-fg text-xs rounded-lg px-2.5 py-1 font-mono focus:outline-none focus:border-accent"
           >
             {RESOLUTION_PRESETS.map((r) => (
               <option key={`${r.width}x${r.height}`} value={`${r.width}x${r.height}`}>
@@ -189,15 +189,15 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
           </select>
 
           {/* View mode toggle */}
-          <div className="flex items-center bg-[#111113] border border-white/[0.08] rounded-lg p-0.5">
+          <div className="flex items-center bg-surface border border-line rounded-lg p-0.5">
             <button
               type="button"
               onClick={() => handleViewModeChange('rgb')}
               className={cn(
                 'flex items-center gap-1.5 px-2.5 py-1 rounded text-xs transition-colors',
                 viewMode === 'rgb'
-                  ? 'bg-zinc-800 text-cyan-400 font-semibold'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-surface-2 text-accent-fg font-semibold'
+                  : 'text-fg-muted hover:text-fg'
               )}
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -209,8 +209,8 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
               className={cn(
                 'flex items-center gap-1.5 px-2.5 py-1 rounded text-xs transition-colors',
                 viewMode === 'heatmap'
-                  ? 'bg-zinc-800 text-cyan-400 font-semibold'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-surface-2 text-accent-fg font-semibold'
+                  : 'text-fg-muted hover:text-fg'
               )}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -220,7 +220,7 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
         </div>
 
         {/* Middle: Zoom Controls */}
-        <div className="flex items-center bg-[#111113] border border-white/[0.08] rounded-lg p-0.5 font-mono text-[0.6875rem]">
+        <div className="flex items-center bg-surface border border-line rounded-lg p-0.5 font-mono text-[0.6875rem]">
           {(['1x', '2x', '4x', 'fit'] as const).map((z) => (
             <button
               key={z}
@@ -229,8 +229,8 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
               className={cn(
                 'px-2 py-0.5 rounded transition-colors uppercase',
                 zoom === z
-                  ? 'bg-zinc-800 text-zinc-100 font-bold'
-                  : 'text-zinc-500 hover:text-zinc-300'
+                  ? 'bg-surface-2 text-fg font-bold'
+                  : 'text-fg-subtle hover:text-fg'
               )}
             >
               {z}
@@ -243,7 +243,7 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
           <button
             type="button"
             onClick={handleSnapshot}
-            className="p-1.5 text-zinc-400 hover:text-cyan-400 hover:bg-zinc-800 rounded transition-colors"
+            className="p-1.5 text-fg-muted hover:text-accent-fg hover:bg-surface-hover rounded transition-colors"
             title="Download PNG snapshot"
           >
             <Download className="w-4 h-4" />
@@ -251,7 +251,7 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
           <button
             type="button"
             onClick={handleClear}
-            className="p-1.5 text-zinc-400 hover:text-red-400 hover:bg-zinc-800 rounded transition-colors"
+            className="p-1.5 text-fg-muted hover:text-err-fg hover:bg-surface-hover rounded transition-colors"
             title="Clear Framebuffer"
           >
             <Trash2 className="w-4 h-4" />
@@ -259,8 +259,12 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
         </div>
       </div>
 
-      {/* 2. Canvas Viewport with Subtle Checkerboard Pattern */}
-      <div className="flex-1 overflow-auto bg-[#09090b] bg-[radial-gradient(#18181b_1px,transparent_1px)] [background-size:12px_12px] flex items-center justify-center p-6 relative select-none">
+      {/* 2. Canvas Viewport with Subtle Checkerboard Pattern (hardware-dark pixel well) */}
+      <div
+        className={
+          'flex-1 overflow-auto bg-[#09090b] bg-[radial-gradient(#18181b_1px,transparent_1px)] [background-size:12px_12px] flex items-center justify-center p-6 relative select-none' // theme-exempt: hardware
+        }
+      >
         <canvas
           ref={canvasRef}
           width={resolution.width}
@@ -268,7 +272,7 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
           onMouseMove={handleMouseMove}
           onMouseLeave={handleMouseLeave}
           className={cn(
-            'border border-white/10 rounded-lg shadow-2xl transition-all',
+            'border border-white/10 rounded-lg shadow-2xl transition-all', // theme-exempt: hardware
             zoom === '1x' && 'w-auto h-auto',
             zoom === '2x' && 'w-[320px] md:w-[640px] h-auto',
             zoom === '4x' && 'w-[640px] md:w-[960px] h-auto',
@@ -282,24 +286,24 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
       </div>
 
       {/* 3. Diagnostic & Telemetry Footer Readout */}
-      <div className="h-9 border-t border-white/[0.08] bg-[#09090b] px-4 flex items-center justify-between text-xs font-mono text-zinc-400 select-none">
+      <div className="h-9 border-t border-line bg-bg px-4 flex items-center justify-between text-xs font-mono text-fg-muted select-none">
         {/* Left: Pixel coverage & throughput */}
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span className="w-2 h-2 rounded-full bg-ok" />
             <span>
-              <strong className="text-zinc-200">{pixelCount.toLocaleString()}</strong> /{' '}
+              <strong className="text-fg">{pixelCount.toLocaleString()}</strong> /{' '}
               {totalPixels.toLocaleString()} ({fillPct}%)
             </span>
           </span>
 
-          <span className="text-zinc-600">Â·</span>
-          <span className="text-cyan-400 font-medium">
+          <span className="text-fg-subtle">·</span>
+          <span className="text-accent-fg font-medium">
             {throughput.toLocaleString()} px/s
           </span>
 
-          <span className="text-zinc-600">Â·</span>
-          <span className="flex items-center gap-1 text-cyan-400">
+          <span className="text-fg-subtle">·</span>
+          <span className="flex items-center gap-1 text-accent-fg">
             <Cpu className="w-3.5 h-3.5" />
             <span>{activeCoreCount} / 64 cores</span>
           </span>
@@ -308,24 +312,24 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
         {/* Right: Hover Coordinate & Color Readout */}
         <div className="flex items-center gap-2">
           {hoverInfo ? (
-            <div className="flex items-center gap-2 text-zinc-300">
-              <Crosshair className="w-3.5 h-3.5 text-cyan-400" />
+            <div className="flex items-center gap-2 text-fg">
+              <Crosshair className="w-3.5 h-3.5 text-accent" />
               <span>
                 X: {hoverInfo.x}, Y: {hoverInfo.y}
               </span>
-              <span className="text-zinc-600">Â·</span>
+              <span className="text-fg-subtle">·</span>
               <span className="flex items-center gap-1">
                 <span
-                  className="w-2.5 h-2.5 rounded-sm border border-white/20"
+                  className="w-2.5 h-2.5 rounded-sm border border-line-strong"
                   style={{ backgroundColor: hoverInfo.hex }}
                 />
-                <span className="text-zinc-200">{hoverInfo.hex}</span>
+                <span className="text-fg">{hoverInfo.hex}</span>
               </span>
-              <span className="text-zinc-600">Â·</span>
-              <span className="text-cyan-400">Core {hoverInfo.coreId}</span>
+              <span className="text-fg-subtle">·</span>
+              <span className="text-accent-fg">Core {hoverInfo.coreId}</span>
             </div>
           ) : (
-            <span className="text-zinc-600 italic">Hover canvas for pixel inspector</span>
+            <span className="text-fg-subtle italic">Hover canvas for pixel inspector</span>
           )}
         </div>
       </div>

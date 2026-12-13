@@ -185,31 +185,31 @@ export const VirtualShieldTab: React.FC<VirtualShieldTabProps> = ({
   const currentPreset = SHIELD_PRESETS.find((p) => p.id === layout.presetId) ?? SHIELD_PRESETS[0];
 
   return (
-    <div className="h-full w-full flex flex-col bg-[#09090b] text-zinc-100 overflow-hidden">
+    <div className="h-full w-full flex flex-col bg-bg text-fg overflow-hidden">
       {/* Top Toolbar */}
-      <div className="shrink-0 border-b border-white/10 bg-[#111113] px-4 py-2.5 flex flex-col gap-2.5">
+      <div className="shrink-0 border-b border-line bg-surface px-4 py-2.5 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center shrink-0">
-              <CircuitBoard className="w-4 h-4 text-cyan-400" aria-hidden="true" />
+            <div className="w-8 h-8 rounded-xl bg-accent-dim border border-accent-border flex items-center justify-center shrink-0">
+              <CircuitBoard className="w-4 h-4 text-accent" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-zinc-100 truncate">
+                <h2 className="text-sm font-semibold text-fg truncate">
                   Virtual Shield (HIL)
                 </h2>
                 <span
                   className={cn(
                     'px-1.5 py-0.5 rounded text-[10px] font-mono border shrink-0',
                     isConnected
-                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                      : 'border-white/10 bg-zinc-900 text-zinc-400',
+                      ? 'border-ok-border bg-ok-dim text-ok-fg'
+                      : 'border-line bg-surface-2 text-fg-muted',
                   )}
                 >
                   {isConnected ? 'LINK READY' : 'OFFLINE'}
                 </span>
               </div>
-              <p className="text-[11px] text-zinc-400 truncate">{currentPreset.description}</p>
+              <p className="text-[11px] text-fg-muted truncate">{currentPreset.description}</p>
             </div>
           </div>
 
@@ -221,7 +221,7 @@ export const VirtualShieldTab: React.FC<VirtualShieldTabProps> = ({
               id="shield-preset-select"
               value={layout.presetId}
               onChange={(e) => applyPreset(e.target.value as ShieldPresetId)}
-              className="rounded-lg border border-white/10 bg-zinc-950 px-2.5 py-1.5 text-xs font-medium text-zinc-200 focus:outline-none focus:border-cyan-500/50"
+              className="rounded-lg border border-line-strong bg-inset px-2.5 py-1.5 text-xs font-medium text-fg focus:outline-none focus:border-accent"
             >
               {SHIELD_PRESETS.map((preset) => (
                 <option key={preset.id} value={preset.id}>
@@ -230,7 +230,7 @@ export const VirtualShieldTab: React.FC<VirtualShieldTabProps> = ({
               ))}
             </select>
 
-            <span className="px-2 py-1 rounded-lg border border-white/10 bg-zinc-950 text-[11px] font-mono text-zinc-400">
+            <span className="px-2 py-1 rounded-lg border border-line bg-inset text-[11px] font-mono text-fg-muted">
               RX {output.rxPacketCount} · TX {txPacketCount}
             </span>
 
@@ -244,7 +244,7 @@ export const VirtualShieldTab: React.FC<VirtualShieldTabProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line bg-surface-2 text-xs text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors"
               title="Import .shield.json board layout"
             >
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
@@ -254,7 +254,7 @@ export const VirtualShieldTab: React.FC<VirtualShieldTabProps> = ({
             <button
               type="button"
               onClick={handleExportShield}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line bg-surface-2 text-xs text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors"
               title="Export .shield.json board layout"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -267,7 +267,7 @@ export const VirtualShieldTab: React.FC<VirtualShieldTabProps> = ({
                 silenceBuzzer();
                 resetOutputState();
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800 transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line bg-surface-2 text-xs text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors"
               title="Clear LCD/LED/7-Seg/Servo/Buzzer output state"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -279,7 +279,7 @@ export const VirtualShieldTab: React.FC<VirtualShieldTabProps> = ({
               onClick={() =>
                 onOpenCodeGen(layout.presetId === 'iot_sensor' ? 'shield_arduino' : 'shield_stm32')
               }
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-cyan-500/30 bg-zinc-900 text-xs font-medium text-cyan-300 hover:bg-cyan-500/15 transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-accent-border bg-accent-dim text-xs font-medium text-accent-fg hover:bg-surface-hover transition-colors"
               title="Open firmware template generator"
             >
               <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -306,8 +306,8 @@ export const VirtualShieldTab: React.FC<VirtualShieldTabProps> = ({
                   className={cn(
                     'px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors',
                     active
-                      ? 'border-cyan-500/35 bg-cyan-500/10 text-cyan-200'
-                      : 'border-white/10 bg-zinc-950 text-zinc-500 hover:text-zinc-300',
+                      ? 'border-accent-border bg-accent-dim text-accent-fg'
+                      : 'border-line bg-inset text-fg-subtle hover:text-fg',
                   )}
                 >
                   {MODULE_LABELS[modId]}
@@ -318,7 +318,7 @@ export const VirtualShieldTab: React.FC<VirtualShieldTabProps> = ({
 
           {lastTxLine && (
             <span
-              className="text-[11px] font-mono text-zinc-500 truncate max-w-full sm:max-w-xs"
+              className="text-[11px] font-mono text-fg-subtle truncate max-w-full sm:max-w-xs"
               title={lastTxLine}
             >
               TX: {lastTxLine.trim()}
@@ -335,29 +335,29 @@ export const VirtualShieldTab: React.FC<VirtualShieldTabProps> = ({
             className={cn(
               'rounded-xl border px-3 py-2 text-xs flex items-center gap-2',
               importNotice.kind === 'error'
-                ? 'border-rose-500/35 bg-rose-500/10 text-rose-200'
-                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200',
+                ? 'border-err-border bg-err-dim text-err-fg'
+                : 'border-ok-border bg-ok-dim text-ok-fg',
             )}
           >
             {importNotice.kind === 'error' && (
-              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" aria-hidden="true" />
+              <AlertTriangle className="w-4 h-4 shrink-0 text-err" aria-hidden="true" />
             )}
             <span>{importNotice.text}</span>
           </div>
         )}
 
         {!isConnected && (
-          <div className="rounded-xl border border-white/10 bg-[#111113] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+          <div className="rounded-xl border border-line bg-surface px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-fg-muted">
             <span>
               Connect a board via Web Serial or test live with{' '}
-              <span className="font-mono text-cyan-300">Bridge → sim://virtual_shield</span>.
+              <span className="font-mono text-accent-fg">Bridge → sim://virtual_shield</span>.
             </span>
             <button
               type="button"
               onClick={() =>
                 onOpenCodeGen(layout.presetId === 'iot_sensor' ? 'shield_arduino' : 'shield_stm32')
               }
-              className="text-cyan-300 hover:text-cyan-200 font-medium underline underline-offset-4"
+              className="text-accent-fg hover:text-accent font-medium underline underline-offset-4"
             >
               Generate HAL Firmware
             </button>
@@ -366,17 +366,17 @@ export const VirtualShieldTab: React.FC<VirtualShieldTabProps> = ({
 
         {!hasAnyModule ? (
           <div className="min-h-[260px] flex items-center justify-center">
-            <div className="max-w-sm rounded-2xl border border-white/10 bg-[#111113] p-6 text-center space-y-3">
-              <p className="text-sm font-medium text-zinc-200">
+            <div className="max-w-sm rounded-2xl border border-line bg-surface p-6 text-center space-y-3 shadow-card">
+              <p className="text-sm font-medium text-fg">
                 All Virtual Shield modules are hidden
               </p>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-fg-muted">
                 Enable modules from the strip above or restore the Lab Starter Shield preset.
               </p>
               <button
                 type="button"
                 onClick={() => applyPreset('lab_starter')}
-                className="px-3.5 py-1.5 rounded-xl bg-cyan-500/15 border border-cyan-500/35 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20 transition-colors"
+                className="px-3.5 py-1.5 rounded-xl bg-accent-dim border border-accent-border text-xs font-medium text-accent-fg hover:bg-surface-hover transition-colors"
               >
                 Restore Lab Starter
               </button>

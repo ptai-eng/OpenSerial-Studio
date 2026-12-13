@@ -135,12 +135,12 @@ export const SensorInjectorPanel: React.FC<SensorInjectorPanelProps> = ({
   return (
     <section
       aria-label="Virtual sensor and potentiometer injector"
-      className="rounded-2xl border border-white/10 bg-[#111113] p-4 flex flex-col gap-3"
+      className="rounded-2xl border border-line bg-surface p-4 flex flex-col gap-3 shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Sliders className="w-4 h-4 text-cyan-400" aria-hidden="true" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+          <Sliders className="w-4 h-4 text-accent" aria-hidden="true" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
             Sensor &amp; ADC Injector
           </h3>
         </div>
@@ -154,8 +154,8 @@ export const SensorInjectorPanel: React.FC<SensorInjectorPanelProps> = ({
             className={cn(
               'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors disabled:opacity-40',
               autoStream
-                ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200'
-                : 'border-white/10 bg-zinc-900 text-zinc-300 hover:bg-zinc-800',
+                ? 'border-accent-border bg-accent-dim text-accent-fg'
+                : 'border-line bg-surface-2 text-fg-muted hover:text-fg hover:bg-surface-hover',
             )}
             title="Stream sensor frames at selected rate (10–20 Hz)"
           >
@@ -167,7 +167,7 @@ export const SensorInjectorPanel: React.FC<SensorInjectorPanelProps> = ({
             type="button"
             disabled={!isConnected}
             onClick={() => onFlushSensorsNow(sensors, sensorMode)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-40 transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-accent-border bg-accent-dim text-[11px] font-medium text-accent-fg hover:bg-surface-hover disabled:opacity-40 transition-colors"
             title="Push sensor frame immediately"
           >
             <Send className="w-3 h-3" aria-hidden="true" />
@@ -181,7 +181,7 @@ export const SensorInjectorPanel: React.FC<SensorInjectorPanelProps> = ({
         <div
           role="group"
           aria-label="Sensor output encoding mode"
-          className="inline-flex rounded-lg border border-white/10 bg-zinc-950 p-0.5"
+          className="inline-flex rounded-lg border border-line bg-inset p-0.5"
         >
           {(['phys', 'adc12', 'adc10'] as const).map((m) => (
             <button
@@ -196,8 +196,8 @@ export const SensorInjectorPanel: React.FC<SensorInjectorPanelProps> = ({
               className={cn(
                 'px-2 py-0.5 rounded-md font-mono transition-colors',
                 sensorMode === m
-                  ? 'bg-cyan-500/15 text-cyan-300'
-                  : 'text-zinc-400 hover:text-zinc-200',
+                  ? 'bg-accent-dim text-accent-fg font-medium'
+                  : 'text-fg-muted hover:text-fg',
               )}
               title={
                 m === 'phys'
@@ -212,13 +212,13 @@ export const SensorInjectorPanel: React.FC<SensorInjectorPanelProps> = ({
           ))}
         </div>
 
-        <label className="inline-flex items-center gap-2 text-zinc-400 font-mono">
+        <label className="inline-flex items-center gap-2 text-fg-muted font-mono">
           <span>Rate</span>
           <select
             aria-label="Sensor TX rate in Hertz"
             value={sensorRateHz}
             onChange={(e) => onRateChange(Number(e.target.value))}
-            className="rounded-lg border border-white/10 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus:border-cyan-500/50"
+            className="rounded-lg border border-line-strong bg-inset px-2 py-0.5 text-[11px] text-fg focus:outline-none focus:border-accent"
           >
             {[10, 12, 15, 20].map((hz) => (
               <option key={hz} value={hz}>
@@ -240,21 +240,21 @@ export const SensorInjectorPanel: React.FC<SensorInjectorPanelProps> = ({
           return (
             <div
               key={ch}
-              className="rounded-xl border border-white/[0.08] bg-[#09090b] px-3 py-2 flex flex-col gap-1.5"
+              className="rounded-xl border border-line bg-inset px-3 py-2 flex flex-col gap-1.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <label
                     htmlFor={`shield-sensor-${ch}`}
-                    className="text-xs font-medium text-zinc-200"
+                    className="text-xs font-medium text-fg"
                   >
                     {bounds.label}
                   </label>
-                  <span className="text-[11px] font-mono text-cyan-300">
+                  <span className="text-[11px] font-mono text-accent-fg">
                     {val} {bounds.unit}
                   </span>
                   {adcHint && (
-                    <span className="px-1.5 py-0.5 rounded bg-zinc-900 border border-white/10 text-[10px] font-mono text-zinc-400">
+                    <span className="px-1.5 py-0.5 rounded bg-surface-2 border border-line text-[10px] font-mono text-fg-muted">
                       {adcHint}
                     </span>
                   )}
@@ -264,7 +264,7 @@ export const SensorInjectorPanel: React.FC<SensorInjectorPanelProps> = ({
                   aria-label={`${bounds.label} waveform`}
                   value={wf}
                   onChange={(e) => onWaveformChange(ch, e.target.value as SensorWaveform)}
-                  className="rounded-md border border-white/10 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-mono text-zinc-300 focus:outline-none focus:border-cyan-500/50"
+                  className="rounded-md border border-line-strong bg-surface-2 px-1.5 py-0.5 text-[10px] font-mono text-fg focus:outline-none focus:border-accent"
                 >
                   {WAVEFORM_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
@@ -283,7 +283,7 @@ export const SensorInjectorPanel: React.FC<SensorInjectorPanelProps> = ({
                   step={bounds.step}
                   value={val}
                   onChange={(e) => handleSliderChange(ch, Number(e.target.value))}
-                  className="w-full accent-cyan-400 cursor-pointer"
+                  className="w-full accent-accent cursor-pointer"
                 />
                 <input
                   type="number"
@@ -298,7 +298,7 @@ export const SensorInjectorPanel: React.FC<SensorInjectorPanelProps> = ({
                       handleSliderChange(ch, num);
                     }
                   }}
-                  className="w-16 rounded-lg border border-white/10 bg-zinc-900 px-1.5 py-0.5 text-right text-[11px] font-mono text-zinc-200 focus:outline-none focus:border-cyan-500/50"
+                  className="w-16 rounded-lg border border-line-strong bg-surface-2 px-1.5 py-0.5 text-right text-[11px] font-mono text-fg focus:outline-none focus:border-accent"
                 />
               </div>
             </div>

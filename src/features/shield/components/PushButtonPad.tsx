@@ -152,16 +152,16 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
   return (
     <section
       aria-label="Push button pad"
-      className="rounded-2xl border border-white/10 bg-[#111113] p-4 flex flex-col gap-3"
+      className="rounded-2xl border border-line bg-surface p-4 flex flex-col gap-3 shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Keyboard className="w-4 h-4 text-cyan-400" aria-hidden="true" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+          <Keyboard className="w-4 h-4 text-accent" aria-hidden="true" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
             Push Buttons ({buttonCount}×)
           </h3>
           <span
-            className="px-2 py-0.5 rounded bg-zinc-950 border border-white/10 text-[11px] font-mono text-cyan-300"
+            className="px-2 py-0.5 rounded bg-inset border border-line text-[11px] font-mono text-accent-fg"
             title="Physical pin-level bitmask sent in vs_in.mask"
           >
             mask {hexMask}
@@ -172,7 +172,7 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
           type="button"
           onClick={onReleaseAll}
           disabled={!anyPressed}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-white/10 bg-zinc-900 text-[11px] text-zinc-300 hover:bg-zinc-800 disabled:opacity-40 transition-colors"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-line bg-surface-2 text-[11px] text-fg-muted hover:text-fg hover:bg-surface-hover disabled:opacity-40 transition-colors"
           title="Release all active buttons and send release packet"
         >
           <RotateCcw className="w-3 h-3" aria-hidden="true" />
@@ -185,7 +185,7 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
         <div
           role="group"
           aria-label="Button count"
-          className="inline-flex rounded-lg border border-white/10 bg-zinc-950 p-0.5"
+          className="inline-flex rounded-lg border border-line bg-inset p-0.5"
         >
           {([4, 8] as const).map((option) => (
             <button
@@ -195,8 +195,8 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
               className={cn(
                 'px-2 py-0.5 rounded-md font-mono transition-colors',
                 buttonCount === option
-                  ? 'bg-cyan-500/15 text-cyan-300'
-                  : 'text-zinc-400 hover:text-zinc-200',
+                  ? 'bg-accent-dim text-accent-fg font-medium'
+                  : 'text-fg-muted hover:text-fg',
               )}
             >
               {option} BTN
@@ -207,7 +207,7 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
         <div
           role="group"
           aria-label="Electrical polarity"
-          className="inline-flex rounded-lg border border-white/10 bg-zinc-950 p-0.5"
+          className="inline-flex rounded-lg border border-line bg-inset p-0.5"
         >
           {(['high', 'low'] as const).map((pol) => (
             <button
@@ -217,8 +217,8 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
               className={cn(
                 'px-2 py-0.5 rounded-md font-medium transition-colors',
                 polarity === pol
-                  ? 'bg-zinc-800 text-zinc-100'
-                  : 'text-zinc-400 hover:text-zinc-200',
+                  ? 'bg-surface-2 text-fg'
+                  : 'text-fg-muted hover:text-fg',
               )}
               title={
                 pol === 'high'
@@ -234,7 +234,7 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
         <div
           role="group"
           aria-label="Switch mode"
-          className="inline-flex rounded-lg border border-white/10 bg-zinc-950 p-0.5"
+          className="inline-flex rounded-lg border border-line bg-inset p-0.5"
         >
           {(['momentary', 'toggle'] as const).map((m) => (
             <button
@@ -244,8 +244,8 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
               className={cn(
                 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium transition-colors',
                 mode === m
-                  ? 'bg-zinc-800 text-zinc-100'
-                  : 'text-zinc-400 hover:text-zinc-200',
+                  ? 'bg-surface-2 text-fg'
+                  : 'text-fg-muted hover:text-fg',
               )}
             >
               {m === 'toggle' && <ToggleLeft className="w-3 h-3" aria-hidden="true" />}
@@ -319,34 +319,34 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
               className={cn(
                 'relative select-none touch-none rounded-xl border px-3 py-2.5 flex flex-col items-start gap-1 text-left transition-all duration-75',
                 isPressed
-                  ? 'border-cyan-400/70 bg-cyan-500/15 text-zinc-50 shadow-[inset_0_2px_6px_rgba(0,0,0,0.6),0_0_12px_rgba(34,211,238,0.2)] translate-y-[1px]'
-                  : 'border-white/10 bg-[#09090b] text-zinc-300 hover:border-white/20 hover:bg-zinc-900',
+                  ? 'border-accent bg-accent-dim text-fg shadow-[inset_0_2px_6px_rgb(0_0_0/0.25)] translate-y-[1px]'
+                  : 'border-line bg-inset text-fg-muted hover:border-line-strong hover:bg-surface-hover hover:text-fg',
               )}
             >
               <div className="w-full flex items-center justify-between">
-                <span className="text-xs font-mono font-semibold">B{idx}</span>
-                <kbd className="px-1.5 py-0.5 rounded bg-zinc-900 border border-white/10 text-[10px] font-mono text-zinc-400">
+                <span className="text-xs font-mono font-semibold text-fg">B{idx}</span>
+                <kbd className="px-1.5 py-0.5 rounded bg-surface-2 border border-line text-[10px] font-mono text-fg-muted">
                   {shortcut}
                 </kbd>
               </div>
               <div className="w-full flex items-center justify-between text-[10px] font-mono">
-                <span className={isPressed ? 'text-cyan-300' : 'text-zinc-500'}>
+                <span className={isPressed ? 'text-accent-fg' : 'text-fg-subtle'}>
                   {isPressed ? 'PRESSED' : 'IDLE'}
                 </span>
-                <span className="text-zinc-400">pin={wireLevel}</span>
+                <span className="text-fg-muted">pin={wireLevel}</span>
               </div>
             </button>
           );
         })}
       </div>
 
-      <p className="text-[11px] text-zinc-500 flex items-center justify-between">
+      <p className="text-[11px] text-fg-subtle flex items-center justify-between">
         <span>
-          Keys <span className="font-mono text-zinc-300">Q/W/E/R</span>
+          Keys <span className="font-mono text-fg-muted">Q/W/E/R</span>
           {buttonCount === 8 ? (
             <>
               {' '}
-              + <span className="font-mono text-zinc-300">A/S/D/F</span>
+              + <span className="font-mono text-fg-muted">A/S/D/F</span>
             </>
           ) : null}{' '}
           dispatch in 0 ms
