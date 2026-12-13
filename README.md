@@ -15,9 +15,11 @@
   </p>
 
   <p><strong>Live App:</strong> <a href="https://openserial-studio.pages.dev/">https://openserial-studio.pages.dev/</a> (HTTPS, Web Serial and Web Bluetooth enabled)</p>
-
-  <img src="screenshot.png" width="100%" alt="OpenSerial Studio running live telemetry, Hann-windowed FFT spectrum, and IEEE-1241 metrology"/>
 </div>
+
+| Signal Dark | Signal Light |
+| :---: | :---: |
+| ![OpenSerial Studio Signal Dark theme running live telemetry, Hann-windowed FFT spectrum, and IEEE-1241 metrology](screenshot.png) | ![OpenSerial Studio Signal Light theme running live telemetry, Hann-windowed FFT spectrum, and IEEE-1241 metrology](screenshot-light.png) |
 
 ## Overview
 
@@ -71,7 +73,9 @@ Number keys `1` through `6` switch tabs, and `]` toggles the 320 px right-hand I
 | `5 · Console & Sniffer` | 10,000-line virtualized ring buffer (`@tanstack/react-virtual`), plain and regex search, stream filters (`All`, `RX`, `TX`, `MCP`), ASCII and raw HEX views, timestamps, autoscroll lock, and `.log` export. |
 | `6 · Control Panel` | Drag-and-drop control groups (`@dnd-kit/sortable`) for momentary Button, Slider, Toggle, and Numeric controls that can be pinned to any tab Inspector. |
 
-The header toggles between `USB` and `Bridge`, and the bottom Status Bar reports the detected USB bridge chip (Espressif Native USB, CH343/CH9102, CP210x, FTDI, ST-Link, RP2040, or Arduino), baud rate, protocol, `lines/s`, `kB/s`, dropped frames, and the latest RX line. Settings includes interface text scaling (`15px`, `17px`, `18px`), DTR/RTS control-line presets (`Auto`, `No Touch`, `ESP Auto-Reset`, `Native USB CDC`), a framing-noise baud suggestion banner, and a 3-second silent-port watchdog with a safe board reset recovery action. Switching ports clears stale state across all tabs automatically.
+The header combines a `USB`/`Bridge` source selector, a responsive `Ctrl+K` (`Cmd+K`) Command Palette trigger, a compact Connection Capsule, `REC`/`CSV` logging controls, `Flasher`, `</>` Code Generator, and a `Light / Dark / System` theme switcher (booted without FOUC via `public/theme-init.js`, with `@media (prefers-contrast: more)` support while keeping physical LCD, 7-segment, LED, and framebuffer canvases hardware-authentic). Press `?` at any time to open the Keyboard Shortcut Sheet, or use the Command Palette to jump between tabs, change baud rates, launch any of the four Flasher tabs directly, or copy secret-redacted diagnostics for bug reports. Non-blocking toast notifications confirm port connect/disconnect, recording, CSV export row counts, clipboard actions, and ESP/MicroPython/AVR flash outcomes, while a unified Escape overlay stack keeps active flashing locked against accidental dismissal.
+
+The bottom Status Bar reports the detected USB bridge chip (Espressif Native USB, CH343/CH9102, CP210x, FTDI, ST-Link, RP2040, or Arduino), baud rate, protocol, `lines/s`, `kB/s`, dropped frames, the latest RX line, and a `?` shortcut button. Settings includes Appearance (`Light`/`Dark`/`System`), interface text scaling (`15px`, `17px`, `18px`), DTR/RTS control-line presets (`Auto`, `No Touch`, `ESP Auto-Reset`, `Native USB CDC`), a framing-noise baud suggestion banner, and a 3-second silent-port watchdog with a safe board reset recovery action. Switching ports clears stale state across all tabs automatically.
 
 ## Browser flashing and device deploy
 
@@ -111,7 +115,7 @@ Targets tested on physical silicon are listed separately from targets compiled w
 | :--- | :--- | :--- |
 | 1. Physical silicon | ESP32-S3 (Wi-Fi, BLE 5.0, Native USB/UART), ESP8266EX (NodeMCU v2 / CP210x) | Live USB Web Serial streaming, zero-RF cold boot, on-die `Temp_C`, 2.4 GHz Wi-Fi and BLE scans, split coex cooldown, BLE GATT RF Bench (S3), Virtual Shield HIL, `80x60` Framebuffer, and `esptool-js` flashing. |
 | 2. Vendor toolchains (`arduino-cli`) | 16 prebuilt ESP targets across 7 chip families | Full `esp32:esp32` and `esp8266:esp8266` compilation to `.bin` images with SHA-256 manifest verification (`scripts/build-firmware.mjs`). |
-| 3. Host FIL and virtual-port harnesses (`npm test`) | 11 MCU firmware targets (`g++/gcc -Wall -Wextra -Werror` + Python VM), MicroPython Raw REPL, AVR STK500v1/v2, Bridge/MCP | 255 unit and integration tests verifying generated firmware against stateful HAL/radio/DMA mocks, virtual Web Serial MicroPython atomic CRC-32 uploads, virtual STK500v1/v2 Intel HEX flashing, and MCP tool contracts. |
+| 3. Host FIL and virtual-port harnesses (`npm test`) | 11 MCU firmware targets (`g++/gcc -Wall -Wextra -Werror` + Python VM), MicroPython Raw REPL, AVR STK500v1/v2, Bridge/MCP, Signal UI theme/shortcuts | 277 unit and integration tests verifying generated firmware against stateful HAL/radio/DMA mocks, virtual Web Serial MicroPython atomic CRC-32 uploads, virtual STK500v1/v2 Intel HEX flashing, MCP tool contracts, WCAG AA theme contrast, zero hardcoded palette leaks, command palette ranking, overlay stack locking, and diagnostics secret redaction. |
 
 Physical bench spot checks on RP2040 Pico, Arduino Uno/Nano, Mega 2560, STM32, and ESP32 variants beyond S3 and ESP8266 are welcome from contributors.
 
@@ -163,7 +167,10 @@ npm run bridge -- --no-mcp --static-dir ./dist --ws-host 127.0.0.1 --ws-port 876
 # Optional flags/env: OPENSERIAL_BRIDGE_TOKEN=<secret> --allow-origin https://openserial-studio.pages.dev --show-all-ports
 
 # Rebuild all 16 prebuilt firmware targets across 7 ESP chips into public/firmware/
-npm run firmware:build -- --version 3.9.0
+npm run firmware:build -- --version 3.9.1
+
+# Regenerate README Dark/Light Telemetry and Web Flasher screenshots (Playwright)
+node scripts/capture-screenshots.mjs
 
 # Deploy static frontend (including prebuilt firmware binaries) to Cloudflare Pages
 npm run build && npx wrangler pages deploy dist --branch main
