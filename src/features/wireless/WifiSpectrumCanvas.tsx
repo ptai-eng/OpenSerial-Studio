@@ -7,6 +7,9 @@ import {
   type WifiApRecord,
   type WifiChannelAnalysis,
 } from '../../lib/rf';
+import { useCanvasPalette } from '../../hooks/useCanvasPalette';
+import { hashSeriesColor } from '../../lib/theme/canvasPalette';
+import { withAlpha } from '../../lib/theme/colorUtils';
 
 interface WifiSpectrumCanvasProps {
   aps: readonly WifiApRecord[];
@@ -20,33 +23,6 @@ const MAX_FREQ_MHZ = 2486;
 const MIN_DBM = RF_NOISE_FLOOR_DBM; // -100
 const MAX_DBM = -20;
 const PLOT_PAD = { top: 20, right: 16, bottom: 38, left: 48 } as const;
-
-// Disciplined hardware-instrument trace colors (no generic purple gradients)
-const TRACE_PALETTE = [
-  '#22d3ee', // cyan-400
-  '#34d399', // emerald-400
-  '#f59e0b', // amber-500
-  '#38bdf8', // sky-400
-  '#fb7185', // rose-400
-  '#2dd4bf', // teal-400
-  '#facc15', // yellow-400
-  '#60a5fa', // blue-400
-];
-
-function hashBssidColor(bssid: string): string {
-  let h = 0;
-  for (let i = 0; i < bssid.length; i++) {
-    h = (h * 31 + bssid.charCodeAt(i)) >>> 0;
-  }
-  return TRACE_PALETTE[h % TRACE_PALETTE.length];
-}
-
-function hexToRgba(hex: string, alpha: number): string {
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
 
 interface HoverReadout {
   xPx: number;
@@ -62,6 +38,7 @@ export const WifiSpectrumCanvas: React.FC<WifiSpectrumCanvasProps> = ({
   selectedBssid,
   onSelectBssid,
 }) => {
+  const palette = useCanvasPalette();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState<{ width: number; height: number }>({ width: 640, height: 240 });
@@ -128,11 +105,11 @@ export const WifiSpectrumCanvas: React.FC<WifiSpectrumCanvasProps> = ({
     ctx.clearRect(0, 0, size.width, size.height);
 
     // Background
-    ctx.fillStyle = '#09090b';
+    ctx.fillStyle = palette.bg;
     ctx.fillRect(0, 0, size.width, size.height);
 
     // Plot area subtle fill
-    ctx.fillStyle = '#0d0d11';
+    ctx.fillStyle = palette.plot;
     ctx.fillRect(pad.left, pad.top, plotW, plotH);
 
     // Recommended cleanest channel band highlight (20 MHz wide)
@@ -140,11 +117,11 @@ export const WifiSpectrumCanvas: React.FC<WifiSpectrumCanvasProps> = ({
     if (Number.isFinite(bestCenterFreq)) {
       const bandX0 = Math.max(pad.left, freqToX(bestCenterFreq - 10));
       const bandX1 = Math.min(pad.left + plotW, freqToX(bestCenterFreq + 10));
-      ctx.fillStyle = 'rgba(34, 211, 238, 0.075)';
+      ctx.fillStyle = withAlpha(palette.accent, 0.08);
       ctx.fillRect(bandX0, pad.top, bandX1 - bandX0, plotH);
 
-      ctx.font = '600 10px "JetBrains Mono", "Geist Mono", monospace';
-      ctx.fillStyle = 'rgba(34, 211, 238, 0.85)';
+      ctx.font = '600 10px "Geist Mono Variable", "JetBrains Mono", monospace';
+      ctx.fillStyle = palette.accentFg;
       ctx.textAlign = 'center';
       ctx.fillText(
         `BEST CH ${analysis.bestChannel} (${analysis.bestScore})`,
@@ -154,26 +131,26 @@ export const WifiSpectrumCanvas: React.FC<WifiSpectrumCanvasProps> = ({
     }
 
     // Horizontal dBm gridlines
-    ctx.font = '10px "JetBrains Mono", "Geist Mono", monospace';
+    ctx.font = '10px "Geist Mono Variable", "JetBrains Mono", monospace';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     for (let dbm = MAX_DBM; dbm >= MIN_DBM; dbm -= 20) {
       const y = dbmToY(dbm);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+      ctx.strokeStyle = palette.grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(pad.left, y);
       ctx.lineTo(pad.left + plotW, y);
       ctx.stroke();
 
-      ctx.fillStyle = '#71717a';
+      ctx.fillStyle = palette.label;
       ctx.fillText(`${dbm}`, pad.left - 8, y);
     }
 
     // Y-axis unit label
     ctx.save();
-    ctx.fillStyle = '#52525b';
-    ctx.font = '9px "JetBrains Mono", "Geist Mono", monospace';
+    ctx.fillStyle = palette.label;
+    ctx.font = '9px "Geist Mono Variable", "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
     ctx.fillText('dBm', 6, pad.top - 8);
     ctx.restore();
@@ -186,7 +163,7 @@ export const WifiSpectrumCanvas: React.FC<WifiSpectrumCanvasProps> = ({
       const isPlan = planSet.has(ch);
 
       ctx.save();
-      ctx.strokeStyle = isPlan ? 'rgba(34, 211, 238, 0.22)' : 'rgba(255, 255, 255, 0.04)';
+      ctx.strokeStyle = isPlan ? withAlpha(palette.accent, 0.28) : palette.grid;
       ctx.lineWidth = 1;
       if (isPlan) ctx.setLineDash([3, 4]);
       ctx.beginPath();
@@ -199,14 +176,14 @@ export const WifiSpectrumCanvas: React.FC<WifiSpectrumCanvasProps> = ({
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.font = isPlan
-        ? '600 10px "JetBrains Mono", "Geist Mono", monospace'
-        : '10px "JetBrains Mono", "Geist Mono", monospace';
-      ctx.fillStyle = isPlan ? '#22d3ee' : '#71717a';
+        ? '600 10px "Geist Mono Variable", "JetBrains Mono", monospace'
+        : '10px "Geist Mono Variable", "JetBrains Mono", monospace';
+      ctx.fillStyle = isPlan ? palette.accentFg : palette.label;
       ctx.fillText(`${ch}`, x, pad.top + plotH + 6);
 
       if (ch === 1 || ch === 6 || ch === 11 || ch === 13) {
-        ctx.font = '9px "JetBrains Mono", "Geist Mono", monospace';
-        ctx.fillStyle = '#52525b';
+        ctx.font = '9px "Geist Mono Variable", "JetBrains Mono", monospace';
+        ctx.fillStyle = palette.label;
         ctx.fillText(`${f}`, x, pad.top + plotH + 20);
       }
     }
@@ -223,7 +200,11 @@ export const WifiSpectrumCanvas: React.FC<WifiSpectrumCanvasProps> = ({
     for (let i = 0; i < orderedAps.length; i++) {
       const ap = orderedAps[i];
       const isSelected = ap.bssid === selectedBssid;
-      const color = isSelected ? '#22d3ee' : ap.stale ? '#71717a' : hashBssidColor(ap.bssid);
+      const color = isSelected
+        ? palette.accent
+        : ap.stale
+          ? palette.fgSubtle
+          : hashSeriesColor(palette, ap.bssid);
       const centerFreq = occupiedFreqCenterMhz(ap.ch, ap.sec);
       const spanHalf = ap.bw === 40 ? 22 : 12;
       const fStart = centerFreq - spanHalf;
@@ -239,10 +220,10 @@ export const WifiSpectrumCanvas: React.FC<WifiSpectrumCanvasProps> = ({
       ctx.lineTo(freqToX(fEnd), baseY);
       ctx.closePath();
 
-      ctx.fillStyle = hexToRgba(color, isSelected ? 0.24 : ap.stale ? 0.05 : 0.12);
+      ctx.fillStyle = withAlpha(color, isSelected ? 0.22 : ap.stale ? 0.06 : 0.12);
       ctx.fill();
 
-      ctx.strokeStyle = hexToRgba(color, isSelected ? 1.0 : ap.stale ? 0.4 : 0.85);
+      ctx.strokeStyle = withAlpha(color, isSelected ? 1.0 : ap.stale ? 0.45 : 0.88);
       ctx.lineWidth = isSelected ? 2 : 1.25;
       if (ap.stale) ctx.setLineDash([4, 3]);
       else ctx.setLineDash([]);
@@ -255,18 +236,18 @@ export const WifiSpectrumCanvas: React.FC<WifiSpectrumCanvasProps> = ({
         const peakY = dbmToY(ap.rssi);
         const label = ap.ssid || '<hidden>';
         ctx.font = isSelected
-          ? '600 10px "JetBrains Mono", "Geist Mono", monospace'
-          : '10px "JetBrains Mono", "Geist Mono", monospace';
+          ? '600 10px "Geist Mono Variable", "JetBrains Mono", monospace'
+          : '10px "Geist Mono Variable", "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
-        ctx.fillStyle = isSelected ? '#22d3ee' : 'rgba(228, 228, 231, 0.85)';
+        ctx.fillStyle = isSelected ? palette.accentFg : withAlpha(palette.fg, 0.88);
         ctx.fillText(label.slice(0, 18), peakX, Math.max(pad.top + 12, peakY - 4));
       }
     }
 
     // Hover crosshair
     if (hover) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.strokeStyle = withAlpha(palette.fg, 0.3);
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
@@ -279,7 +260,7 @@ export const WifiSpectrumCanvas: React.FC<WifiSpectrumCanvasProps> = ({
         const yPeak = dbmToY(
           evaluateWifiSpectralMaskDbm(hover.freqMhz, hover.ap.ch, hover.ap.sec, hover.ap.rssi),
         );
-        ctx.fillStyle = '#22d3ee';
+        ctx.fillStyle = palette.accent;
         ctx.beginPath();
         ctx.arc(hover.xPx, yPeak, 3.5, 0, Math.PI * 2);
         ctx.fill();
@@ -289,10 +270,10 @@ export const WifiSpectrumCanvas: React.FC<WifiSpectrumCanvasProps> = ({
     ctx.restore();
 
     // Plot border
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.strokeStyle = palette.axis;
     ctx.lineWidth = 1;
     ctx.strokeRect(pad.left, pad.top, plotW, plotH);
-  }, [orderedAps, analysis, selectedBssid, size, hover, plotW, plotH]);
+  }, [orderedAps, analysis, selectedBssid, size, hover, plotW, plotH, palette]);
 
   const pickAtClientPoint = (clientX: number, clientY: number): HoverReadout | null => {
     const canvas = canvasRef.current;

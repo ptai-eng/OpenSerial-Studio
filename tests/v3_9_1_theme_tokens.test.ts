@@ -19,6 +19,13 @@ import {
   parseCssColor,
   withAlpha,
 } from '../src/lib/theme/colorUtils.ts';
+import {
+  DARK_CANVAS_PALETTE,
+  LIGHT_CANVAS_PALETTE,
+  hashSeriesColor,
+  readCanvasPalette,
+  resetCanvasPaletteCache,
+} from '../src/lib/theme/canvasPalette.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 
@@ -293,5 +300,57 @@ describe('v3.9.1 CSP, headers, index.html, and PWA config', () => {
     assert.ok(viteCfg.includes("'theme-init.js'"), 'vite.config.ts includeAssets must contain theme-init.js');
     assert.ok(viteCfg.includes("theme_color: '#08090b'"), 'PWA manifest theme_color must be #08090b');
     assert.ok(viteCfg.includes("background_color: '#08090b'"), 'PWA manifest background_color must be #08090b');
+  });
+});
+
+describe('v3.9.1 canvasPalette & dynamic chart/canvas themes', () => {
+  const tokensCss = fs.readFileSync(path.join(repoRoot, 'src', 'styles', 'tokens.css'), 'utf8');
+  const darkVars = extractCssBlockVars(tokensCss, /@theme\s*\{/);
+  const lightVars = extractCssBlockVars(tokensCss, /:root\[data-theme='light'\]\s*\{/);
+
+  it('keeps DARK_CANVAS_PALETTE and LIGHT_CANVAS_PALETTE synchronized with tokens.css', () => {
+    for (const [palette, vars, label] of [
+      [DARK_CANVAS_PALETTE, darkVars, 'dark'],
+      [LIGHT_CANVAS_PALETTE, lightVars, 'light'],
+    ] as const) {
+      assert.equal(palette.bg, vars['--color-canvas-bg'], `${label}.bg mismatch`);
+      assert.equal(palette.plot, vars['--color-canvas-plot'], `${label}.plot mismatch`);
+      assert.equal(palette.grid, vars['--color-canvas-grid'], `${label}.grid mismatch`);
+      assert.equal(palette.axis, vars['--color-canvas-axis'], `${label}.axis mismatch`);
+      assert.equal(palette.label, vars['--color-canvas-label'], `${label}.label mismatch`);
+      assert.equal(palette.accent, vars['--color-accent'], `${label}.accent mismatch`);
+      assert.equal(palette.accentFg, vars['--color-accent-fg'], `${label}.accentFg mismatch`);
+      assert.equal(palette.warnFg, vars['--color-warn-fg'], `${label}.warnFg mismatch`);
+      for (let i = 0; i < 8; i++) {
+        assert.equal(palette.series[i], vars[`--color-chart-${i + 1}`], `${label}.series[${i}] mismatch`);
+      }
+    }
+  });
+
+  it('deterministically hashes keys into the 8-color series palette and returns dark fallback outside DOM', () => {
+    resetCanvasPaletteCache();
+    const fallback = readCanvasPalette(0);
+    assert.deepEqual(fallback, DARK_CANVAS_PALETTE);
+
+    const a = hashSeriesColor(DARK_CANVAS_PALETTE, 'AA:BB:CC:DD:EE:01');
+    const b = hashSeriesColor(DARK_CANVAS_PALETTE, 'AA:BB:CC:DD:EE:01');
+    assert.equal(a, b);
+    assert.ok(DARK_CANVAS_PALETTE.series.includes(a));
+    assert.ok(LIGHT_CANVAS_PALETTE.series.includes(hashSeriesColor(LIGHT_CANVAS_PALETTE, 'AA:BB:CC:DD:EE:01')));
+  });
+
+  it('contains zero hardcoded hex or rgba colors in ChartWidget, WifiSpectrumCanvas, RfBenchCanvas, and ServoDial', () => {
+    const targets = [
+      'src/components/widgets/ChartWidget.tsx',
+      'src/features/wireless/WifiSpectrumCanvas.tsx',
+      'src/features/wireless/RfBenchCanvas.tsx',
+      'src/features/shield/components/ServoDial.tsx',
+    ];
+    const hexOrRgbaRe = /#[0-9a-fA-F]{3,8}\b|rgba?\(\s*\d+/g;
+    for (const rel of targets) {
+      const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+      const matches = src.match(hexOrRgbaRe) ?? [];
+      assert.deepEqual(matches, [], `${rel} should not hardcode hex/rgba colors: ${matches.join(', ')}`);
+    }
   });
 });

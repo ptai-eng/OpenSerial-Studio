@@ -3,6 +3,8 @@ import {
   computeRssiThroughputCorrelation,
   type WifiScatterPoint,
 } from '../../lib/rfBench';
+import { useCanvasPalette } from '../../hooks/useCanvasPalette';
+import { withAlpha } from '../../lib/theme/colorUtils';
 
 export interface TimeSeriesPoint {
   seq: number;
@@ -35,6 +37,7 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
   scatterPoints = [],
   emptyMessage = 'Run a benchmark to populate live telemetry',
 }) => {
+  const palette = useCanvasPalette();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState<{ width: number; height: number }>({ width: 640, height: 220 });
@@ -77,12 +80,16 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
     const plotW = Math.max(40, W - PAD.left - PAD.right);
     const plotH = Math.max(40, H - PAD.top - PAD.bottom);
 
-    // Matte dark background
-    ctx.fillStyle = '#09090b';
+    // Canvas background
+    ctx.fillStyle = palette.bg;
     ctx.fillRect(0, 0, W, H);
 
+    // Plot subtle inset fill
+    ctx.fillStyle = palette.plot;
+    ctx.fillRect(PAD.left, PAD.top, plotW, plotH);
+
     // Subtle instrument grid
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.strokeStyle = palette.grid;
     ctx.lineWidth = 1;
     const yTicks = 4;
     for (let i = 0; i <= yTicks; i++) {
@@ -102,14 +109,14 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
     }
 
     // Plot border
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.strokeStyle = palette.axis;
     ctx.strokeRect(PAD.left + 0.5, PAD.top + 0.5, plotW, plotH);
 
-    ctx.font = '10px "Geist Mono", ui-monospace, monospace';
+    ctx.font = '10px "Geist Mono Variable", ui-monospace, monospace';
 
     if (mode === 'timeseries') {
       if (series.length === 0) {
-        ctx.fillStyle = '#71717a';
+        ctx.fillStyle = palette.label;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(emptyMessage, PAD.left + plotW / 2, PAD.top + plotH / 2);
@@ -138,7 +145,7 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
       };
 
       // Left Y-axis ticks (Primary throughput)
-      ctx.fillStyle = '#22d3ee';
+      ctx.fillStyle = palette.accentFg;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       for (let i = 0; i <= yTicks; i++) {
@@ -147,9 +154,9 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
         ctx.fillText(val >= 100 ? val.toFixed(0) : val.toFixed(1), PAD.left - 6, y);
       }
 
-      // Right Y-axis ticks (Secondary RSSI or RTT)
+      // Right Y-axis ticks (Secondary RSSI or RTT — uses warnFg for WCAG AA on light canvas)
       if (hasSecondary) {
-        ctx.fillStyle = '#f59e0b';
+        ctx.fillStyle = palette.warnFg;
         ctx.textAlign = 'left';
         for (let i = 0; i <= yTicks; i++) {
           const val = secMax - ((secMax - secMin) * i) / yTicks;
@@ -163,7 +170,7 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
       }
 
       // X-axis sample labels
-      ctx.fillStyle = '#a1a1aa';
+      ctx.fillStyle = palette.label;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       const firstSeq = series[0].seq;
@@ -183,7 +190,7 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
       }
       ctx.lineTo(xOf(series.length - 1), PAD.top + plotH);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(34, 211, 238, 0.12)';
+      ctx.fillStyle = withAlpha(palette.accent, 0.13);
       ctx.fill();
 
       // Primary line
@@ -194,7 +201,7 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
-      ctx.strokeStyle = '#22d3ee';
+      ctx.strokeStyle = palette.accent;
       ctx.lineWidth = 1.75;
       ctx.stroke();
 
@@ -219,7 +226,7 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
             ctx.lineTo(x, y);
           }
         }
-        ctx.strokeStyle = '#f59e0b';
+        ctx.strokeStyle = palette.warn;
         ctx.lineWidth = 1.4;
         ctx.stroke();
         ctx.restore();
@@ -228,10 +235,10 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
       // Top-left legend
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#22d3ee';
+      ctx.fillStyle = palette.accentFg;
       ctx.fillText(`● ${primaryLabel} (${primaryUnit})`, PAD.left + 4, 11);
       if (hasSecondary) {
-        ctx.fillStyle = '#f59e0b';
+        ctx.fillStyle = palette.warnFg;
         ctx.fillText(`-- ${secondaryLabel} (${secondaryUnit})`, PAD.left + 160, 11);
       }
       return;
@@ -239,7 +246,7 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
 
     // Scatter mode: RSSI (X: -95..-30 dBm) vs Throughput (Y: 0..maxMbps)
     if (scatterPoints.length === 0) {
-      ctx.fillStyle = '#71717a';
+      ctx.fillStyle = palette.label;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(emptyMessage, PAD.left + plotW / 2, PAD.top + plotH / 2);
@@ -255,7 +262,7 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
       PAD.top + plotH - (Math.max(0, Math.min(maxMbps, mbps)) / maxMbps) * plotH;
 
     // Y ticks (Mbps)
-    ctx.fillStyle = '#22d3ee';
+    ctx.fillStyle = palette.accentFg;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     for (let i = 0; i <= yTicks; i++) {
@@ -265,7 +272,7 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
     }
 
     // X ticks (dBm)
-    ctx.fillStyle = '#a1a1aa';
+    ctx.fillStyle = palette.label;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     for (let i = 0; i <= xTicks; i++) {
@@ -297,7 +304,7 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
         const maxPtX = Math.max(...scatterPoints.map((p) => p.rssi));
         ctx.save();
         ctx.setLineDash([5, 4]);
-        ctx.strokeStyle = 'rgba(52, 211, 153, 0.7)';
+        ctx.strokeStyle = withAlpha(palette.ok, 0.75);
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.moveTo(xRssi(minPtX), yMbps(slope * minPtX + intercept));
@@ -307,12 +314,13 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
       }
     }
 
-    // Scatter points: Wi-Fi Only = cyan circle, BLE Coex = rose diamond
+    // Scatter points: Wi-Fi Only = accent circle, BLE Coex = rose/series[4] diamond
+    const coexColor = palette.series[4];
     for (const pt of scatterPoints) {
       const x = xRssi(pt.rssi);
       const y = yMbps(pt.mbps);
       if (pt.coex) {
-        ctx.fillStyle = 'rgba(251, 113, 133, 0.85)';
+        ctx.fillStyle = withAlpha(coexColor, 0.88);
         ctx.beginPath();
         ctx.moveTo(x, y - 4);
         ctx.lineTo(x + 4, y);
@@ -321,7 +329,7 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
         ctx.closePath();
         ctx.fill();
       } else {
-        ctx.fillStyle = 'rgba(34, 211, 238, 0.85)';
+        ctx.fillStyle = withAlpha(palette.accent, 0.85);
         ctx.beginPath();
         ctx.arc(x, y, 3.2, 0, Math.PI * 2);
         ctx.fill();
@@ -331,9 +339,9 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
     // Top legend
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#22d3ee';
+    ctx.fillStyle = palette.accentFg;
     ctx.fillText('● Wi-Fi Only (Mbps)', PAD.left + 4, 11);
-    ctx.fillStyle = '#fb7185';
+    ctx.fillStyle = coexColor;
     ctx.fillText('◆ BLE Coex Stress', PAD.left + 152, 11);
   }, [
     mode,
@@ -347,6 +355,7 @@ export const RfBenchCanvas: React.FC<RfBenchCanvasProps> = ({
     corr,
     size,
     emptyMessage,
+    palette,
   ]);
 
   return (

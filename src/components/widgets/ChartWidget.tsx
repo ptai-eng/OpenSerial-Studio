@@ -19,6 +19,9 @@ import {
   type PeakInterpolationMethod,
 } from '../../lib/dsp';
 import type { ChartType } from '../../lib/workspace';
+import { useCanvasPalette } from '../../hooks/useCanvasPalette';
+import { withAlpha } from '../../lib/theme/colorUtils';
+import type { CanvasPalette } from '../../lib/theme/canvasPalette';
 
 export type { ChartType };
 
@@ -43,18 +46,26 @@ function resolveGaugeCeiling(value: number, history: DataPoint[]): number {
   return Math.ceil(maxObserved / 100) * 100;
 }
 
-const GaugeChart = ({ value, ceiling }: { value: number; ceiling: number }) => {
+const GaugeChart = ({
+  value,
+  ceiling,
+  palette,
+}: {
+  value: number;
+  ceiling: number;
+  palette: CanvasPalette;
+}) => {
   const normalized = Math.min(Math.max(value / ceiling, 0), 1) * 100;
   const angle = (normalized / 100) * 180 - 90;
 
   return (
     <div className="flex-1 w-full h-full flex flex-col items-center justify-center relative overflow-hidden">
-      <svg viewBox="0 0 200 120" className="w-full h-full max-w-[200px] drop-shadow-xl">
+      <svg viewBox="0 0 200 120" className="w-full h-full max-w-[200px]">
         {/* Background Arc */}
         <path
           d="M 20 100 A 80 80 0 0 1 180 100"
           fill="none"
-          stroke="rgba(255,255,255,0.05)"
+          stroke={palette.line}
           strokeWidth="16"
           strokeLinecap="round"
         />
@@ -62,7 +73,7 @@ const GaugeChart = ({ value, ceiling }: { value: number; ceiling: number }) => {
         <path
           d="M 20 100 A 80 80 0 0 1 180 100"
           fill="none"
-          stroke="#22d3ee"
+          stroke={palette.accent}
           strokeWidth="16"
           strokeLinecap="round"
           strokeDasharray="251.2"
@@ -72,14 +83,14 @@ const GaugeChart = ({ value, ceiling }: { value: number; ceiling: number }) => {
 
         {/* Needle */}
         <g transform={`translate(100, 100) rotate(${angle})`} className="transition-transform duration-150">
-          <polygon points="-4,0 4,0 0,-70" fill="#f4f4f5" />
-          <circle cx="0" cy="0" r="8" fill="#18181b" stroke="#f4f4f5" strokeWidth="2" />
+          <polygon points="-4,0 4,0 0,-70" fill={palette.fg} />
+          <circle cx="0" cy="0" r="8" fill={palette.surface2} stroke={palette.fg} strokeWidth="2" />
         </g>
 
-        <text x="20" y="115" fill="#71717a" fontSize="11" fontFamily="monospace" textAnchor="middle">
+        <text x="20" y="115" fill={palette.label} fontSize="11" fontFamily="monospace" textAnchor="middle">
           0
         </text>
-        <text x="180" y="115" fill="#71717a" fontSize="11" fontFamily="monospace" textAnchor="middle">
+        <text x="180" y="115" fill={palette.label} fontSize="11" fontFamily="monospace" textAnchor="middle">
           {ceiling}
         </text>
       </svg>
@@ -102,6 +113,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
   displayType,
   onChangeType,
 }) => {
+  const palette = useCanvasPalette();
   const [fallbackData, setFallbackData] = useState<DataPoint[]>([]);
   const [showMenu, setShowMenu] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -316,29 +328,31 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
         {displayType === 'line' && (
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={activeData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} vertical={false} />
               <XAxis dataKey="time" hide />
               <YAxis
                 domain={['auto', 'auto']}
-                tick={{ fill: '#71717a', fontSize: 10 }}
+                tick={{ fill: palette.label, fontSize: 10 }}
                 axisLine={false}
                 tickLine={false}
                 width={38}
               />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: '#18181b',
-                  borderColor: 'rgba(255,255,255,0.1)',
+                  backgroundColor: palette.surface,
+                  borderColor: palette.lineStrong,
+                  color: palette.fg,
                   borderRadius: '8px',
                   fontSize: '12px',
                 }}
-                itemStyle={{ color: '#22d3ee' }}
+                labelStyle={{ color: palette.fgMuted }}
+                itemStyle={{ color: palette.accentFg }}
                 animationDuration={80}
               />
               <Line
                 type="monotone"
                 dataKey="value"
-                stroke="#22d3ee"
+                stroke={palette.accent}
                 strokeWidth={2}
                 dot={false}
                 isAnimationActive={false}
@@ -350,67 +364,74 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
         {displayType === 'bar' && (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={activeData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} vertical={false} />
               <XAxis dataKey="time" hide />
               <YAxis
                 domain={['auto', 'auto']}
-                tick={{ fill: '#71717a', fontSize: 10 }}
+                tick={{ fill: palette.label, fontSize: 10 }}
                 axisLine={false}
                 tickLine={false}
                 width={38}
               />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: '#18181b',
-                  borderColor: 'rgba(255,255,255,0.1)',
+                  backgroundColor: palette.surface,
+                  borderColor: palette.lineStrong,
+                  color: palette.fg,
                   borderRadius: '8px',
                   fontSize: '12px',
                 }}
-                itemStyle={{ color: '#10b981' }}
+                labelStyle={{ color: palette.fgMuted }}
+                itemStyle={{ color: palette.okFg }}
                 animationDuration={80}
-                cursor={{ fill: 'rgba(255,255,255,0.05)' }}
+                cursor={{ fill: withAlpha(palette.fg, 0.06) }}
               />
-              <Bar dataKey="value" fill="#10b981" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+              <Bar dataKey="value" fill={palette.ok} radius={[2, 2, 0, 0]} isAnimationActive={false} />
             </BarChart>
           </ResponsiveContainer>
         )}
 
-        {displayType === 'gauge' && <GaugeChart value={activeValue} ceiling={gaugeCeiling} />}
+        {displayType === 'gauge' && (
+          <GaugeChart value={activeValue} ceiling={gaugeCeiling} palette={palette} />
+        )}
 
         {displayType === 'fft' && (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={acSpectrum}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} vertical={false} />
               <XAxis
                 dataKey="frequency"
-                tick={{ fill: '#71717a', fontSize: 9 }}
+                tick={{ fill: palette.label, fontSize: 9 }}
                 axisLine={false}
                 tickLine={false}
                 tickFormatter={(v) => `${Number(v).toFixed(0)}Hz`}
               />
               <YAxis
                 domain={[0, 'auto']}
-                tick={{ fill: '#71717a', fontSize: 10 }}
+                tick={{ fill: palette.label, fontSize: 10 }}
                 axisLine={false}
                 tickLine={false}
                 width={38}
               />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: '#18181b',
-                  borderColor: 'rgba(168,85,247,0.3)',
+                  backgroundColor: palette.surface,
+                  borderColor: palette.lineStrong,
+                  color: palette.fg,
                   borderRadius: '8px',
                   fontSize: '11px',
                 }}
+                labelStyle={{ color: palette.fgMuted }}
+                itemStyle={{ color: palette.accentFg }}
                 labelFormatter={(freq) => `Frequency: ${Number(freq).toFixed(2)} Hz`}
                 formatter={(val, _name, item) => {
                   const db = item?.payload?.decibels ?? 0;
                   return [`${Number(val).toFixed(4)} (${db} dB)`, 'Magnitude |X(f)|'];
                 }}
                 animationDuration={80}
-                cursor={{ fill: 'rgba(34,211,238,0.08)' }}
+                cursor={{ fill: withAlpha(palette.accent, 0.1) }}
               />
-              <Bar dataKey="magnitude" fill="#22d3ee" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+              <Bar dataKey="magnitude" fill={palette.accent} radius={[2, 2, 0, 0]} isAnimationActive={false} />
             </BarChart>
           </ResponsiveContainer>
         )}
