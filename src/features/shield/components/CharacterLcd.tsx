@@ -31,36 +31,36 @@ const THEME_STYLES: Record<
   }
 > = {
   green: {
-    bezel: 'border-emerald-950/80 bg-[#17210b]',
-    screenOn: 'bg-[#8ea91a] shadow-[inset_0_2px_10px_rgba(0,0,0,0.45)]',
-    screenOff: 'bg-[#36420d] shadow-[inset_0_2px_10px_rgba(0,0,0,0.65)]',
-    textOn: 'text-[#141c03]',
-    textOff: 'text-[#141c03]/70',
-    cellOn: 'bg-[#141c03]/[0.06]',
-    cellOff: 'bg-[#141c03]/[0.04]',
-    cursorClass: 'border-b-2 border-[#141c03] bg-[#141c03]/15',
+    bezel: 'border-emerald-950/80 bg-[#17210b]', // theme-exempt: hardware
+    screenOn: 'bg-[#8ea91a] shadow-[inset_0_2px_10px_rgba(0,0,0,0.45)]', // theme-exempt: hardware
+    screenOff: 'bg-[#36420d] shadow-[inset_0_2px_10px_rgba(0,0,0,0.65)]', // theme-exempt: hardware
+    textOn: 'text-[#141c03]', // theme-exempt: hardware
+    textOff: 'text-[#141c03]/70', // theme-exempt: hardware
+    cellOn: 'bg-[#141c03]/[0.06]', // theme-exempt: hardware
+    cellOff: 'bg-[#141c03]/[0.04]', // theme-exempt: hardware
+    cursorClass: 'border-b-2 border-[#141c03] bg-[#141c03]/15', // theme-exempt: hardware
     label: 'Green',
   },
   blue: {
-    bezel: 'border-sky-950/90 bg-[#081b33]',
-    screenOn: 'bg-[#0b4b8c] shadow-[inset_0_2px_10px_rgba(0,0,0,0.45)]',
-    screenOff: 'bg-[#07192f] shadow-[inset_0_2px_10px_rgba(0,0,0,0.65)]',
-    textOn: 'text-[#eef7ff]',
-    textOff: 'text-[#7aa5d6]/60',
-    cellOn: 'bg-white/[0.06]',
-    cellOff: 'bg-white/[0.03]',
-    cursorClass: 'border-b-2 border-white bg-white/20',
+    bezel: 'border-sky-950/90 bg-[#081b33]', // theme-exempt: hardware
+    screenOn: 'bg-[#0b4b8c] shadow-[inset_0_2px_10px_rgba(0,0,0,0.45)]', // theme-exempt: hardware
+    screenOff: 'bg-[#07192f] shadow-[inset_0_2px_10px_rgba(0,0,0,0.65)]', // theme-exempt: hardware
+    textOn: 'text-[#eef7ff]', // theme-exempt: hardware
+    textOff: 'text-[#7aa5d6]/60', // theme-exempt: hardware
+    cellOn: 'bg-white/[0.06]', // theme-exempt: hardware
+    cellOff: 'bg-white/[0.03]', // theme-exempt: hardware
+    cursorClass: 'border-b-2 border-white bg-white/20', // theme-exempt: hardware
     label: 'Blue',
   },
   oled: {
-    bezel: 'border-white/10 bg-[#050608]',
-    screenOn: 'bg-[#06090f] shadow-[inset_0_2px_12px_rgba(0,0,0,0.8)]',
-    screenOff: 'bg-[#040507] shadow-[inset_0_2px_12px_rgba(0,0,0,0.9)]',
-    textOn: 'text-cyan-300 drop-shadow-[0_0_4px_rgba(34,211,238,0.45)]',
-    textOff: 'text-cyan-950/60',
-    cellOn: 'bg-cyan-400/[0.04]',
-    cellOff: 'bg-white/[0.02]',
-    cursorClass: 'border-b-2 border-cyan-300 bg-cyan-300/20',
+    bezel: 'border-line-strong bg-[#050608]', // theme-exempt: hardware
+    screenOn: 'bg-[#06090f] shadow-[inset_0_2px_12px_rgba(0,0,0,0.8)]', // theme-exempt: hardware
+    screenOff: 'bg-[#040507] shadow-[inset_0_2px_12px_rgba(0,0,0,0.9)]', // theme-exempt: hardware
+    textOn: 'text-cyan-300 drop-shadow-[0_0_4px_rgba(34,211,238,0.45)]', // theme-exempt: hardware
+    textOff: 'text-cyan-950/60', // theme-exempt: hardware
+    cellOn: 'bg-cyan-400/[0.04]', // theme-exempt: hardware
+    cellOff: 'bg-white/[0.02]', // theme-exempt: hardware
+    cursorClass: 'border-b-2 border-cyan-300 bg-cyan-300/20', // theme-exempt: hardware
     label: 'OLED',
   },
 };
@@ -100,20 +100,20 @@ export const CharacterLcd: React.FC<CharacterLcdProps> = ({
   return (
     <section
       aria-label="Character LCD display"
-      className="rounded-2xl border border-white/10 bg-[#111113] p-4 flex flex-col gap-3"
+      className="rounded-2xl border border-line bg-surface p-4 flex flex-col gap-3 shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Monitor className="w-4 h-4 text-cyan-400" aria-hidden="true" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+          <Monitor className="w-4 h-4 text-accent" aria-hidden="true" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
             Character LCD ({size})
           </h3>
           <span
             className={cn(
               'px-1.5 py-0.5 rounded text-[10px] font-mono border',
               backlight
-                ? 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300'
-                : 'border-white/10 bg-zinc-900 text-zinc-500',
+                ? 'border-accent-border bg-accent-dim text-accent-fg'
+                : 'border-line bg-inset text-fg-subtle',
             )}
           >
             {backlight ? 'BL ON' : 'BL OFF'}
@@ -124,7 +124,7 @@ export const CharacterLcd: React.FC<CharacterLcdProps> = ({
           <div
             role="group"
             aria-label="LCD geometry"
-            className="inline-flex rounded-lg border border-white/10 bg-zinc-950 p-0.5"
+            className="inline-flex rounded-lg border border-line bg-inset p-0.5"
           >
             {(['16x2', '20x4'] as const).map((option) => (
               <button
@@ -132,10 +132,10 @@ export const CharacterLcd: React.FC<CharacterLcdProps> = ({
                 type="button"
                 onClick={() => onSizeChange(option)}
                 className={cn(
-                  'px-2 py-0.5 rounded-md text-[11px] font-mono transition-colors',
+                  'px-2 py-0.5 rounded-md text-[11px] font-mono border transition-colors',
                   size === option
-                    ? 'bg-cyan-500/15 text-cyan-300'
-                    : 'text-zinc-400 hover:text-zinc-200',
+                    ? 'bg-accent-dim text-accent-fg border-accent-border font-medium'
+                    : 'text-fg-muted hover:text-fg border-transparent',
                 )}
               >
                 {option}
@@ -146,7 +146,7 @@ export const CharacterLcd: React.FC<CharacterLcdProps> = ({
           <div
             role="group"
             aria-label="LCD color theme"
-            className="inline-flex rounded-lg border border-white/10 bg-zinc-950 p-0.5"
+            className="inline-flex rounded-lg border border-line bg-inset p-0.5"
           >
             {(['green', 'blue', 'oled'] as const).map((option) => (
               <button
@@ -154,10 +154,10 @@ export const CharacterLcd: React.FC<CharacterLcdProps> = ({
                 type="button"
                 onClick={() => onThemeChange(option)}
                 className={cn(
-                  'px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors',
+                  'px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors',
                   theme === option
-                    ? 'bg-zinc-800 text-zinc-100'
-                    : 'text-zinc-400 hover:text-zinc-200',
+                    ? 'bg-accent-dim text-accent-fg border-accent-border'
+                    : 'text-fg-muted hover:text-fg border-transparent',
                 )}
               >
                 {THEME_STYLES[option].label}
@@ -168,14 +168,14 @@ export const CharacterLcd: React.FC<CharacterLcdProps> = ({
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-white/10 bg-zinc-900 text-[11px] text-zinc-300 hover:bg-zinc-800 transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-line bg-surface-2 text-[11px] text-fg-muted hover:bg-surface-hover hover:text-fg transition-colors"
             title="Copy LCD text to clipboard"
             aria-label="Copy LCD text"
           >
             {copied ? (
               <>
-                <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
-                <span className="text-emerald-300">Copied</span>
+                <Check className="w-3 h-3 text-ok" aria-hidden="true" />
+                <span className="text-ok-fg">Copied</span>
               </>
             ) : (
               <>
@@ -232,7 +232,7 @@ export const CharacterLcd: React.FC<CharacterLcdProps> = ({
         </div>
       </div>
 
-      <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
+      <div className="flex items-center justify-between text-[11px] font-mono text-fg-subtle">
         <span>
           Cursor ({cursorRow}, {cursorCol})
         </span>

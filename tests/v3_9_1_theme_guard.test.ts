@@ -10,11 +10,11 @@ import path from 'node:path';
  */
 const MAX_ALLOWED = 0;
 
-const HARDWARE_EXEMPT_FILES = new Set([
-  'CharacterLcd.tsx',
-  'SevenSegmentDisplay.tsx',
-  'LedBank.tsx',
-]);
+/**
+ * Hardware optical surfaces (LCD glass, 7-seg viewport, framebuffer canvas) MUST use
+ * explicit per-line `// theme-exempt: hardware` annotations rather than whole-file bypasses
+ * so outer card shells and controls can never silently stay dark in Light Mode.
+ */
 
 const HARDCODED_COLOR_RE =
   /\b(?:bg|text|border|ring|divide|from|to|via|fill|stroke|outline|placeholder|caret|accent|shadow)-(?:zinc|neutral|gray|slate|white|black|cyan|sky|teal|blue|emerald|green|amber|yellow|orange|red|rose|purple|violet|indigo|pink|lime|fuchsia|stone)(?:-\d+)?(?:\/\d+)?\b|-\[#[0-9a-fA-F]{3,8}\]/g;
@@ -44,9 +44,6 @@ function collectViolations(): Violation[] {
   const violations: Violation[] = [];
 
   for (const fullPath of files) {
-    const base = path.basename(fullPath);
-    if (HARDWARE_EXEMPT_FILES.has(base)) continue;
-
     const rel = path.relative(process.cwd(), fullPath).replace(/\\/g, '/');
     const lines = fs.readFileSync(fullPath, 'utf8').split(/\r?\n/);
 
@@ -124,6 +121,9 @@ test('v3.9.1 theme guard: hardcoded palette classes stay within ratcheting budge
     'src/features/shield/components/SensorInjectorPanel.tsx',
     'src/features/shield/components/VirtualBuzzer.tsx',
     'src/features/shield/components/ServoDial.tsx',
+    'src/features/shield/components/CharacterLcd.tsx',
+    'src/features/shield/components/SevenSegmentDisplay.tsx',
+    'src/features/shield/components/LedBank.tsx',
     'src/components/command/CommandPalette.tsx',
     'src/components/command/ShortcutSheet.tsx',
     'src/components/feedback/Toaster.tsx',

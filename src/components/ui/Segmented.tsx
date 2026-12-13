@@ -62,7 +62,7 @@ export function Segmented<T extends string>({
       role="radiogroup"
       aria-label={ariaLabel}
       className={cn(
-        'inline-flex items-center bg-surface border border-line rounded-lg p-0.5 gap-0.5 shrink-0',
+        'inline-flex items-center bg-inset border border-line rounded-lg p-0.5 gap-0.5 shrink-0',
         fullWidth && 'w-full grid',
         className,
       )}
@@ -89,13 +89,13 @@ export function Segmented<T extends string>({
               'inline-flex items-center justify-center gap-1.5 rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
               size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-xs',
               selected
-                ? 'bg-surface-2 text-fg font-medium shadow-card border border-line'
+                ? 'bg-accent-dim text-accent-fg font-semibold shadow-card border border-accent-border'
                 : 'text-fg-muted hover:text-fg border border-transparent',
             )}
           >
             {opt.icon && (
               <span
-                className={cn('shrink-0 inline-flex items-center', selected ? 'text-accent' : 'text-fg-subtle')}
+                className={cn('shrink-0 inline-flex items-center', selected ? 'text-accent-fg' : 'text-fg-subtle')}
                 aria-hidden="true"
               >
                 {opt.icon}

@@ -24,17 +24,17 @@ export const ServoDial: React.FC<ServoDialProps> = ({ deg }) => {
       className="rounded-2xl border border-line bg-surface p-4 flex flex-col gap-3 shadow-card"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Gauge className="w-4 h-4 text-accent" aria-hidden="true" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
-            Servo Actuator (0–180°)
+        <div className="flex items-center gap-2 min-w-0">
+          <Gauge className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg truncate">
+            Servo (0–180°)
           </h3>
         </div>
-        <div className="flex items-center gap-1.5 font-mono text-[11px]">
-          <span className="px-2 py-0.5 rounded bg-accent-dim border border-accent-border text-accent-fg">
+        <div className="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
+          <span className="px-2 py-0.5 rounded bg-accent-dim border border-accent-border text-accent-fg whitespace-nowrap shrink-0">
             {safeDeg}°
           </span>
-          <span className="px-2 py-0.5 rounded bg-inset border border-line text-fg-muted">
+          <span className="px-2 py-0.5 rounded bg-inset border border-line text-fg-muted whitespace-nowrap shrink-0">
             {pulseUs} µs
           </span>
         </div>

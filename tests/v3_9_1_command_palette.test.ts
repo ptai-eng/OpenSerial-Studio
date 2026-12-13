@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   MAX_RECENT_COMMANDS,
   filterAndRankCommands,
@@ -278,4 +280,19 @@ test('P4 diagnostics: strictly allowlists safe fields and redacts leaked secrets
   assert.ok(!serialized.includes('AT+CWJAP'), 'serial logs must never appear in diagnostics');
   assert.ok(snap.detectedChip.includes('[REDACTED]'));
   assert.ok(snap.browser.includes('[REDACTED]'));
+});
+
+test('v3.9.2 regression: CommandPalette and Escape handler blur input immediately on close', () => {
+  const hotkeysSrc = fs.readFileSync(path.resolve('src/hooks/useHotkeys.ts'), 'utf8');
+  const paletteSrc = fs.readFileSync(path.resolve('src/components/command/CommandPalette.tsx'), 'utf8');
+  assert.match(
+    hotkeysSrc,
+    /target === 'commandPalette'[\s\S]{0,160}document\.activeElement\.blur\(\)/,
+    'useHotkeys must blur active element synchronously when closing commandPalette via Escape',
+  );
+  assert.match(
+    paletteSrc,
+    /inputRef\.current\.blur\(\)/,
+    'CommandPalette must blur its input immediately when isOpen becomes false',
+  );
 });

@@ -247,18 +247,14 @@ export const CanvasWidget: React.FC<CanvasWidgetProps> = ({
         </div>
       </div>
 
-      {/* Canvas Viewport (Pixelated Scaling) — hardware dark well */}
-      <div
-        className={
-          'relative flex-1 min-h-[260px] bg-[#08090b] flex items-center justify-center p-3 overflow-hidden select-none' // theme-exempt: hardware
-        }
-      >
+      {/* Canvas Viewport (Pixelated Scaling) — theme-aware stage around dark optical framebuffer */}
+      <div className="relative flex-1 min-h-[260px] bg-inset bg-[radial-gradient(var(--color-line-strong)_1px,transparent_1px)] [background-size:14px_14px] flex items-center justify-center p-3 overflow-hidden select-none">
         <canvas
           ref={canvasRef}
           width={resolution.width}
           height={resolution.height}
           className={
-            'h-[260px] w-auto object-contain rounded-lg border border-white/10 shadow-2xl' // theme-exempt: hardware
+            'h-[260px] w-auto object-contain rounded-lg bg-[#08090b] border border-line-strong shadow-pop' // theme-exempt: hardware
           }
           style={{
             imageRendering: 'pixelated',
@@ -267,13 +263,11 @@ export const CanvasWidget: React.FC<CanvasWidgetProps> = ({
         />
 
         {pixelCount === 0 && (
-          <div
-            className={
-              'absolute inset-0 flex flex-col items-center justify-center text-zinc-400 pointer-events-none' // theme-exempt: hardware
-            }
-          >
-            <Maximize2 className="w-8 h-8 mb-2 opacity-30 animate-pulse" />
-            <p className="text-xs font-mono">Waiting for GPU pixel packets ([0xAA, 0x55, X, Y, R, G, B, Core])...</p>
+          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-4">
+            <div className="flex flex-col items-center text-center px-3.5 py-2.5 rounded-xl bg-surface/90 border border-line text-fg-muted shadow-card backdrop-blur-xs">
+              <Maximize2 className="w-7 h-7 mb-1.5 opacity-50 animate-pulse text-accent" />
+              <p className="text-xs font-mono">Waiting for GPU pixel packets ([0xAA, 0x55, X, Y, R, G, B, Core])...</p>
+            </div>
           </div>
         )}
       </div>

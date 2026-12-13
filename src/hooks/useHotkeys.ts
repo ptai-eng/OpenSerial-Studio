@@ -33,6 +33,9 @@ export function useHotkeys() {
         if (!target) return;
         e.preventDefault();
         if (target === 'commandPalette') {
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
           useCommandStore.getState().closePalette();
         } else if (target === 'shortcutSheet') {
           useCommandStore.getState().closeShortcutSheet();

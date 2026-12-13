@@ -199,10 +199,10 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
               type="button"
               onClick={() => onButtonCountChange(option)}
               className={cn(
-                'px-2 py-0.5 rounded-md font-mono transition-colors',
+                'px-2 py-0.5 rounded-md font-mono border transition-colors',
                 buttonCount === option
-                  ? 'bg-accent-dim text-accent-fg font-medium'
-                  : 'text-fg-muted hover:text-fg',
+                  ? 'bg-accent-dim text-accent-fg border-accent-border font-medium'
+                  : 'text-fg-muted hover:text-fg border-transparent',
               )}
             >
               {option} BTN
@@ -221,10 +221,10 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
               type="button"
               onClick={() => onPolarityChange(pol)}
               className={cn(
-                'px-2 py-0.5 rounded-md font-medium transition-colors',
+                'px-2 py-0.5 rounded-md font-medium border transition-colors',
                 polarity === pol
-                  ? 'bg-surface-2 text-fg'
-                  : 'text-fg-muted hover:text-fg',
+                  ? 'bg-accent-dim text-accent-fg border-accent-border'
+                  : 'text-fg-muted hover:text-fg border-transparent',
               )}
               title={
                 pol === 'high'
@@ -248,10 +248,10 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
               type="button"
               onClick={() => onModeChange(m)}
               className={cn(
-                'inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium transition-colors',
+                'inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium border transition-colors',
                 mode === m
-                  ? 'bg-surface-2 text-fg'
-                  : 'text-fg-muted hover:text-fg',
+                  ? 'bg-accent-dim text-accent-fg border-accent-border'
+                  : 'text-fg-muted hover:text-fg border-transparent',
               )}
             >
               {m === 'toggle' && <ToggleLeft className="w-3 h-3" aria-hidden="true" />}

@@ -868,10 +868,10 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
                         className={cn(
                           'rounded-md px-1 py-1 text-center font-mono border text-[10px]',
                           isBest
-                            ? 'bg-accent-dim border-accent-border text-accent-fg'
+                            ? 'bg-accent-dim border-accent-border text-accent-fg font-semibold shadow-card'
                             : inPlan
-                              ? 'bg-surface-2 border-line text-fg'
-                              : 'bg-surface border-line/60 text-fg-subtle',
+                              ? 'bg-surface border-line-strong text-fg shadow-card'
+                              : 'bg-transparent border-line/70 text-fg-subtle',
                         )}
                       >
                         <div className="font-semibold">C{c.channel}</div>

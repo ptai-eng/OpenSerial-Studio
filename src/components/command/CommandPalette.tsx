@@ -72,6 +72,11 @@ export const CommandPalette: React.FC = () => {
       return () => window.cancelAnimationFrame(raf);
     }
 
+    // Immediately blur search input so hotkeys ('?', '1'-'6', ']') work during exit animation
+    if (inputRef.current && document.activeElement === inputRef.current) {
+      inputRef.current.blur();
+    }
+
     const prev = previousFocusRef.current;
     previousFocusRef.current = null;
     if (prev && prev.isConnected && !hasOpenOverlay(getOverlaySnapshot())) {

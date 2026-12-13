@@ -58,7 +58,7 @@ export const DARK_CANVAS_PALETTE: CanvasPalette = {
 export const LIGHT_CANVAS_PALETTE: CanvasPalette = {
   bg: '#ffffff',
   plot: '#fafbfc',
-  grid: '#eceff3',
+  grid: '#dce2eb',
   axis: '#cbd2dc',
   label: '#5c6675',
   surface: '#ffffff',

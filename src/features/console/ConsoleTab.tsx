@@ -351,10 +351,10 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               type="button"
               onClick={() => setStreamFilter(mode)}
               className={cn(
-                'px-2 py-0.5 rounded text-[0.6875rem] font-mono uppercase transition-colors',
+                'px-2 py-0.5 rounded text-[0.6875rem] font-mono uppercase border transition-colors',
                 streamFilter === mode
-                  ? 'bg-surface text-accent-fg font-bold shadow-card'
-                  : 'text-fg-muted hover:text-fg'
+                  ? 'bg-accent-dim text-accent-fg border-accent-border font-bold'
+                  : 'text-fg-muted hover:text-fg border-transparent'
               )}
             >
               {mode}

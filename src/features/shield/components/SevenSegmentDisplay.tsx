@@ -99,24 +99,24 @@ export const SevenSegmentDisplay: React.FC<SevenSegmentDisplayProps> = ({
   return (
     <section
       aria-label={`7-segment display showing ${value || 'blank'}`}
-      className="rounded-2xl border border-white/10 bg-[#111113] p-4 flex flex-col gap-3"
+      className="rounded-2xl border border-line bg-surface p-4 flex flex-col gap-3 shadow-card"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Hash className="w-4 h-4 text-cyan-400" aria-hidden="true" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+        <div className="flex items-center gap-2 min-w-0">
+          <Hash className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg truncate">
             7-Segment ({digits}D)
           </h3>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="px-2 py-0.5 rounded bg-zinc-950 border border-white/10 text-[11px] font-mono text-zinc-300">
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="px-2 py-0.5 rounded bg-inset border border-line text-[11px] font-mono text-fg whitespace-nowrap">
             {value || '----'}
           </span>
           <div
             role="group"
             aria-label="7-segment digit count"
-            className="inline-flex rounded-lg border border-white/10 bg-zinc-950 p-0.5"
+            className="inline-flex rounded-lg border border-line bg-inset p-0.5"
           >
             {([4, 8] as const).map((option) => (
               <button
@@ -124,10 +124,10 @@ export const SevenSegmentDisplay: React.FC<SevenSegmentDisplayProps> = ({
                 type="button"
                 onClick={() => onDigitsChange(option)}
                 className={cn(
-                  'px-2 py-0.5 rounded-md text-[11px] font-mono transition-colors',
+                  'px-2 py-0.5 rounded-md text-[11px] font-mono border transition-colors',
                   digits === option
-                    ? 'bg-cyan-500/15 text-cyan-300'
-                    : 'text-zinc-400 hover:text-zinc-200',
+                    ? 'bg-accent-dim text-accent-fg border-accent-border font-medium'
+                    : 'text-fg-muted hover:text-fg border-transparent',
                 )}
               >
                 {option}D
@@ -137,7 +137,12 @@ export const SevenSegmentDisplay: React.FC<SevenSegmentDisplayProps> = ({
         </div>
       </div>
 
-      <div className="rounded-xl border border-white/10 bg-[#060709] px-3 py-3 flex items-center justify-center gap-1.5 overflow-x-auto">
+      {/* Physical recessed optical 7-segment LED viewport */}
+      <div
+        className={
+          'rounded-xl border border-line-strong bg-[#0a0c10] px-3 py-3 flex items-center justify-center gap-1.5 overflow-x-auto shadow-inner' // theme-exempt: hardware
+        }
+      >
         {cells.map((cell, idx) => {
           const mask = getSegmentMask(cell.char);
           return (
@@ -155,7 +160,7 @@ export const SevenSegmentDisplay: React.FC<SevenSegmentDisplayProps> = ({
                     <polygon
                       key={seg.bit}
                       points={seg.points}
-                      fill={isLit ? '#22d3ee' : 'rgba(255,255,255,0.06)'}
+                      fill={isLit ? '#22d3ee' : 'rgba(255,255,255,0.12)'} // theme-exempt: hardware
                     />
                   );
                 })}
@@ -163,7 +168,7 @@ export const SevenSegmentDisplay: React.FC<SevenSegmentDisplayProps> = ({
                   cx="33.5"
                   cy="50.5"
                   r="2.4"
-                  fill={cell.dp ? '#22d3ee' : 'rgba(255,255,255,0.06)'}
+                  fill={cell.dp ? '#22d3ee' : 'rgba(255,255,255,0.12)'} // theme-exempt: hardware
                 />
               </svg>
               {cell.colon && (

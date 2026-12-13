@@ -189,15 +189,15 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
           </select>
 
           {/* View mode toggle */}
-          <div className="flex items-center bg-surface border border-line rounded-lg p-0.5">
+          <div className="flex items-center bg-inset border border-line rounded-lg p-0.5">
             <button
               type="button"
               onClick={() => handleViewModeChange('rgb')}
               className={cn(
-                'flex items-center gap-1.5 px-2.5 py-1 rounded text-xs transition-colors',
+                'flex items-center gap-1.5 px-2.5 py-1 rounded text-xs border transition-colors',
                 viewMode === 'rgb'
-                  ? 'bg-surface-2 text-accent-fg font-semibold'
-                  : 'text-fg-muted hover:text-fg'
+                  ? 'bg-accent-dim text-accent-fg border-accent-border font-semibold'
+                  : 'text-fg-muted hover:text-fg border-transparent'
               )}
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -207,10 +207,10 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
               type="button"
               onClick={() => handleViewModeChange('heatmap')}
               className={cn(
-                'flex items-center gap-1.5 px-2.5 py-1 rounded text-xs transition-colors',
+                'flex items-center gap-1.5 px-2.5 py-1 rounded text-xs border transition-colors',
                 viewMode === 'heatmap'
-                  ? 'bg-surface-2 text-accent-fg font-semibold'
-                  : 'text-fg-muted hover:text-fg'
+                  ? 'bg-accent-dim text-accent-fg border-accent-border font-semibold'
+                  : 'text-fg-muted hover:text-fg border-transparent'
               )}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -220,17 +220,17 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
         </div>
 
         {/* Middle: Zoom Controls */}
-        <div className="flex items-center bg-surface border border-line rounded-lg p-0.5 font-mono text-[0.6875rem]">
+        <div className="flex items-center bg-inset border border-line rounded-lg p-0.5 font-mono text-[0.6875rem]">
           {(['1x', '2x', '4x', 'fit'] as const).map((z) => (
             <button
               key={z}
               type="button"
               onClick={() => setZoom(z)}
               className={cn(
-                'px-2 py-0.5 rounded transition-colors uppercase',
+                'px-2 py-0.5 rounded border transition-colors uppercase',
                 zoom === z
-                  ? 'bg-surface-2 text-fg font-bold'
-                  : 'text-fg-subtle hover:text-fg'
+                  ? 'bg-accent-dim text-accent-fg border-accent-border font-bold'
+                  : 'text-fg-subtle hover:text-fg border-transparent'
               )}
             >
               {z}
@@ -259,12 +259,8 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
         </div>
       </div>
 
-      {/* 2. Canvas Viewport with Subtle Checkerboard Pattern (hardware-dark pixel well) */}
-      <div
-        className={
-          'flex-1 overflow-auto bg-[#09090b] bg-[radial-gradient(#18181b_1px,transparent_1px)] [background-size:12px_12px] flex items-center justify-center p-6 relative select-none' // theme-exempt: hardware
-        }
-      >
+      {/* 2. Canvas Viewport Stage (theme-aware workbench grid around dark optical display) */}
+      <div className="flex-1 overflow-auto bg-inset bg-[radial-gradient(var(--color-line-strong)_1px,transparent_1px)] [background-size:14px_14px] flex items-center justify-center p-6 relative select-none">
         <canvas
           ref={canvasRef}
           width={resolution.width}
@@ -272,11 +268,11 @@ export const FramebufferTab: React.FC<FramebufferTabProps> = ({
           onMouseMove={handleMouseMove}
           onMouseLeave={handleMouseLeave}
           className={cn(
-            'border border-white/10 rounded-lg shadow-2xl transition-all', // theme-exempt: hardware
+            'bg-[#08090b] border border-line-strong rounded-lg shadow-pop transition-all', // theme-exempt: hardware
             zoom === '1x' && 'w-auto h-auto',
             zoom === '2x' && 'w-[320px] md:w-[640px] h-auto',
             zoom === '4x' && 'w-[640px] md:w-[960px] h-auto',
-            zoom === 'fit' && 'w-full max-w-2xl max-h-[62vh] h-auto object-contain aspect-[4/3] shadow-2xl'
+            zoom === 'fit' && 'w-full max-w-2xl max-h-[62vh] h-auto object-contain aspect-[4/3]'
           )}
           style={{
             imageRendering: 'pixelated',
