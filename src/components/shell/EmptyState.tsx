@@ -46,12 +46,12 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     <div
       data-testid={testId}
       className={cn(
-        'w-full max-w-xl mx-auto my-auto px-6 py-8 flex flex-col items-center text-center',
+        'w-full max-w-xl mx-auto my-auto px-6 py-5 flex flex-col items-center text-center',
         className,
       )}
     >
       {(badge || status === 'waiting') && (
-        <div className="flex items-center gap-2 mb-4">
+        <div className="flex items-center gap-2 mb-3">
           {badge && (
             <Badge tone="accent" dot={status === 'waiting'} pulse={status === 'waiting'}>
               {badge}
@@ -66,7 +66,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       )}
 
       {Icon && (
-        <div className="w-11 h-11 rounded-xl bg-surface border border-line shadow-card flex items-center justify-center mb-4">
+        <div className="w-11 h-11 rounded-xl bg-surface border border-line shadow-card flex items-center justify-center mb-3">
           {status === 'waiting' ? (
             <Loader2 className="w-5 h-5 text-accent animate-spin" aria-hidden="true" />
           ) : (
@@ -75,12 +75,14 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         </div>
       )}
 
-      <h3 className="text-base font-semibold text-fg tracking-tight mb-2">{title}</h3>
-      <p className="text-xs text-fg-muted max-w-md leading-relaxed mb-6">{description}</p>
+      <h3 className="text-base font-semibold text-fg tracking-tight mb-1.5">{title}</h3>
+      <p className="text-xs text-fg-muted max-w-md leading-relaxed mb-4">{description}</p>
 
       {code && (
-        <Card inset className="w-full p-3.5 text-left mb-6 overflow-x-auto">
-          <pre className="font-mono text-[0.6875rem] leading-relaxed text-fg-muted">{code}</pre>
+        <Card inset className="w-full p-3.5 text-left mb-4 overflow-x-auto">
+          <pre className="font-mono text-[0.6875rem] leading-relaxed text-fg-muted whitespace-pre-wrap break-words">
+            {code}
+          </pre>
         </Card>
       )}
 
@@ -103,7 +105,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       )}
 
       {hint && (
-        <p className="mt-5 text-[0.6875rem] text-fg-subtle flex items-center gap-1.5">
+        <p className="mt-4 text-[0.6875rem] text-fg-subtle flex items-center gap-1.5">
           <Kbd keys={hint.kbd} />
           <span>{hint.text}</span>
         </p>

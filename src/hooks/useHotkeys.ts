@@ -54,7 +54,7 @@ export function useHotkeys() {
       const snapshot = getOverlaySnapshot();
 
       // '?' toggles the Keyboard Shortcuts sheet when no other overlay is blocking
-      if (e.key === '?' && canToggleShortcutSheet(snapshot)) {
+      if ((e.key === '?' || (e.key === '/' && e.shiftKey)) && canToggleShortcutSheet(snapshot)) {
         e.preventDefault();
         useCommandStore.getState().toggleShortcutSheet();
         return;
