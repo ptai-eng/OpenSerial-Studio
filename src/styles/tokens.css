@@ -55,9 +55,31 @@
   --color-canvas-axis: rgb(255 255 255 / 0.14);
   --color-canvas-label: #828b97;
 
+  /* Virtual Shield hardware display tokens (dark = glowing LED/OLED, light = daylight reflective LCD/E-Ink) */
+  --color-seg7-off: rgb(255 255 255 / 0.12);
+  --color-lcd-green-on: #8ea91a;
+  --color-lcd-green-off: #36420d;
+  --color-lcd-green-fg: #141c03;
+  --color-lcd-green-fg-off: rgb(20 28 3 / 0.70);
+  --color-lcd-green-cell: rgb(20 28 3 / 0.06);
+  --color-lcd-green-cell-off: rgb(20 28 3 / 0.04);
+  --color-lcd-blue-on: #0b4b8c;
+  --color-lcd-blue-off: #07192f;
+  --color-lcd-blue-fg: #eef7ff;
+  --color-lcd-blue-fg-off: rgb(122 165 214 / 0.60);
+  --color-lcd-blue-cell: rgb(255 255 255 / 0.06);
+  --color-lcd-blue-cell-off: rgb(255 255 255 / 0.03);
+  --color-lcd-oled-on: #06090f;
+  --color-lcd-oled-off: #040507;
+  --color-lcd-oled-fg: #67e8f9;
+  --color-lcd-oled-fg-off: rgb(8 51 68 / 0.60);
+  --color-lcd-oled-cell: rgb(34 211 238 / 0.04);
+  --color-lcd-oled-cell-off: rgb(255 255 255 / 0.02);
+
   /* Elevation */
   --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04);
   --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 0 0 1px var(--color-line);
+  --shadow-lcd-glass: inset 0 2px 10px rgb(0 0 0 / 0.55);
 }
 
 :root[data-theme='light'] {
@@ -99,8 +121,29 @@
   --color-canvas-axis: #cbd2dc;
   --color-canvas-label: #5c6675;
 
+  --color-seg7-off: rgb(15 23 42 / 0.11);
+  --color-lcd-green-on: #b7d052;
+  --color-lcd-green-off: #dfe7c6;
+  --color-lcd-green-fg: #182304;
+  --color-lcd-green-fg-off: rgb(24 35 4 / 0.55);
+  --color-lcd-green-cell: rgb(24 35 4 / 0.06);
+  --color-lcd-green-cell-off: rgb(24 35 4 / 0.04);
+  --color-lcd-blue-on: #1558a8;
+  --color-lcd-blue-off: #dbeafe;
+  --color-lcd-blue-fg: #f4f9ff;
+  --color-lcd-blue-fg-off: rgb(21 88 168 / 0.60);
+  --color-lcd-blue-cell: rgb(255 255 255 / 0.08);
+  --color-lcd-blue-cell-off: rgb(21 88 168 / 0.06);
+  --color-lcd-oled-on: #e6ecf2;
+  --color-lcd-oled-off: #dde4ec;
+  --color-lcd-oled-fg: #0c4a6e;
+  --color-lcd-oled-fg-off: rgb(12 74 110 / 0.48);
+  --color-lcd-oled-cell: rgb(15 23 42 / 0.05);
+  --color-lcd-oled-cell-off: rgb(15 23 42 / 0.03);
+
   --shadow-card: 0 1px 2px rgb(16 24 40 / 0.05);
   --shadow-pop: 0 12px 32px -8px rgb(16 24 40 / 0.18), 0 0 0 1px var(--color-line);
+  --shadow-lcd-glass: inset 0 1px 3px rgb(15 23 42 / 0.14);
 }
 
 :root {

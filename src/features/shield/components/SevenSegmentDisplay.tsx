@@ -104,8 +104,8 @@ export const SevenSegmentDisplay: React.FC<SevenSegmentDisplayProps> = ({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Hash className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg truncate">
-            7-Segment ({digits}D)
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg whitespace-nowrap">
+            7-Segment
           </h3>
         </div>
 
@@ -137,12 +137,8 @@ export const SevenSegmentDisplay: React.FC<SevenSegmentDisplayProps> = ({
         </div>
       </div>
 
-      {/* Physical recessed optical 7-segment LED viewport */}
-      <div
-        className={
-          'rounded-xl border border-line-strong bg-[#0a0c10] px-3 py-3 flex items-center justify-center gap-1.5 overflow-x-auto shadow-inner' // theme-exempt: hardware
-        }
-      >
+      {/* Adaptive 7-segment display viewport (LED dark / reflective LCD light) */}
+      <div className="rounded-xl border border-line bg-inset px-3 py-3 flex items-center justify-center gap-1.5 overflow-x-auto shadow-inner">
         {cells.map((cell, idx) => {
           const mask = getSegmentMask(cell.char);
           return (
@@ -160,7 +156,7 @@ export const SevenSegmentDisplay: React.FC<SevenSegmentDisplayProps> = ({
                     <polygon
                       key={seg.bit}
                       points={seg.points}
-                      fill={isLit ? '#22d3ee' : 'rgba(255,255,255,0.12)'} // theme-exempt: hardware
+                      fill={isLit ? 'var(--color-accent-fg)' : 'var(--color-seg7-off)'}
                     />
                   );
                 })}
@@ -168,13 +164,13 @@ export const SevenSegmentDisplay: React.FC<SevenSegmentDisplayProps> = ({
                   cx="33.5"
                   cy="50.5"
                   r="2.4"
-                  fill={cell.dp ? '#22d3ee' : 'rgba(255,255,255,0.12)'} // theme-exempt: hardware
+                  fill={cell.dp ? 'var(--color-accent-fg)' : 'var(--color-seg7-off)'}
                 />
               </svg>
               {cell.colon && (
                 <svg width="8" height={digits === 8 ? 44 : 54} viewBox="0 0 8 56" aria-hidden="true">
-                  <circle cx="4" cy="18" r="2.2" fill="#22d3ee" />
-                  <circle cx="4" cy="38" r="2.2" fill="#22d3ee" />
+                  <circle cx="4" cy="18" r="2.2" fill="var(--color-accent-fg)" />
+                  <circle cx="4" cy="38" r="2.2" fill="var(--color-accent-fg)" />
                 </svg>
               )}
             </div>

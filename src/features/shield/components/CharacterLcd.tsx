@@ -19,7 +19,6 @@ interface CharacterLcdProps {
 const THEME_STYLES: Record<
   LcdTheme,
   {
-    bezel: string;
     screenOn: string;
     screenOff: string;
     textOn: string;
@@ -31,36 +30,33 @@ const THEME_STYLES: Record<
   }
 > = {
   green: {
-    bezel: 'border-emerald-950/80 bg-[#17210b]', // theme-exempt: hardware
-    screenOn: 'bg-[#8ea91a] shadow-[inset_0_2px_10px_rgba(0,0,0,0.45)]', // theme-exempt: hardware
-    screenOff: 'bg-[#36420d] shadow-[inset_0_2px_10px_rgba(0,0,0,0.65)]', // theme-exempt: hardware
-    textOn: 'text-[#141c03]', // theme-exempt: hardware
-    textOff: 'text-[#141c03]/70', // theme-exempt: hardware
-    cellOn: 'bg-[#141c03]/[0.06]', // theme-exempt: hardware
-    cellOff: 'bg-[#141c03]/[0.04]', // theme-exempt: hardware
-    cursorClass: 'border-b-2 border-[#141c03] bg-[#141c03]/15', // theme-exempt: hardware
+    screenOn: 'bg-lcd-green-on',
+    screenOff: 'bg-lcd-green-off',
+    textOn: 'text-lcd-green-fg',
+    textOff: 'text-lcd-green-fg-off',
+    cellOn: 'bg-lcd-green-cell',
+    cellOff: 'bg-lcd-green-cell-off',
+    cursorClass: 'border-b-2 border-lcd-green-fg bg-lcd-green-fg/15',
     label: 'Green',
   },
   blue: {
-    bezel: 'border-sky-950/90 bg-[#081b33]', // theme-exempt: hardware
-    screenOn: 'bg-[#0b4b8c] shadow-[inset_0_2px_10px_rgba(0,0,0,0.45)]', // theme-exempt: hardware
-    screenOff: 'bg-[#07192f] shadow-[inset_0_2px_10px_rgba(0,0,0,0.65)]', // theme-exempt: hardware
-    textOn: 'text-[#eef7ff]', // theme-exempt: hardware
-    textOff: 'text-[#7aa5d6]/60', // theme-exempt: hardware
-    cellOn: 'bg-white/[0.06]', // theme-exempt: hardware
-    cellOff: 'bg-white/[0.03]', // theme-exempt: hardware
-    cursorClass: 'border-b-2 border-white bg-white/20', // theme-exempt: hardware
+    screenOn: 'bg-lcd-blue-on',
+    screenOff: 'bg-lcd-blue-off',
+    textOn: 'text-lcd-blue-fg',
+    textOff: 'text-lcd-blue-fg-off',
+    cellOn: 'bg-lcd-blue-cell',
+    cellOff: 'bg-lcd-blue-cell-off',
+    cursorClass: 'border-b-2 border-lcd-blue-fg bg-lcd-blue-fg/20',
     label: 'Blue',
   },
   oled: {
-    bezel: 'border-line-strong bg-[#050608]', // theme-exempt: hardware
-    screenOn: 'bg-[#06090f] shadow-[inset_0_2px_12px_rgba(0,0,0,0.8)]', // theme-exempt: hardware
-    screenOff: 'bg-[#040507] shadow-[inset_0_2px_12px_rgba(0,0,0,0.9)]', // theme-exempt: hardware
-    textOn: 'text-cyan-300 drop-shadow-[0_0_4px_rgba(34,211,238,0.45)]', // theme-exempt: hardware
-    textOff: 'text-cyan-950/60', // theme-exempt: hardware
-    cellOn: 'bg-cyan-400/[0.04]', // theme-exempt: hardware
-    cellOff: 'bg-white/[0.02]', // theme-exempt: hardware
-    cursorClass: 'border-b-2 border-cyan-300 bg-cyan-300/20', // theme-exempt: hardware
+    screenOn: 'bg-lcd-oled-on',
+    screenOff: 'bg-lcd-oled-off',
+    textOn: 'text-lcd-oled-fg',
+    textOff: 'text-lcd-oled-fg-off',
+    cellOn: 'bg-lcd-oled-cell',
+    cellOff: 'bg-lcd-oled-cell-off',
+    cursorClass: 'border-b-2 border-lcd-oled-fg bg-lcd-oled-fg/20',
     label: 'OLED',
   },
 };
@@ -187,11 +183,11 @@ export const CharacterLcd: React.FC<CharacterLcdProps> = ({
         </div>
       </div>
 
-      {/* Physical module PCB frame + glass viewport */}
-      <div className={cn('rounded-xl border p-2.5', palette.bezel)}>
+      {/* Recessed module frame + adaptive LCD/OLED glass viewport */}
+      <div className="rounded-xl border border-line bg-inset p-2">
         <div
           className={cn(
-            'rounded-lg px-2.5 py-2.5 transition-colors duration-150 overflow-x-auto',
+            'rounded-lg border border-line-strong/60 px-2.5 py-2.5 shadow-lcd-glass transition-colors duration-150 overflow-x-auto',
             backlight ? palette.screenOn : palette.screenOff,
           )}
         >

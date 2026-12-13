@@ -182,6 +182,10 @@ describe('v3.9.1 theme tokens & WCAG 2.1 contrast', () => {
         },
         { name: 'chart-3 (RSSI axis) / canvas-bg', fg: vars['--color-chart-3'], bg: vars['--color-canvas-bg'], min: 4.5 },
         { name: 'canvas-label / canvas-bg', fg: vars['--color-canvas-label'], bg: vars['--color-canvas-bg'], min: 4.5 },
+        { name: 'seg7 lit (accent-fg) / inset', fg: vars['--color-accent-fg'], bg: vars['--color-inset'], min: 4.5 },
+        { name: 'lcd-green-fg / lcd-green-on', fg: vars['--color-lcd-green-fg'], bg: vars['--color-lcd-green-on'], min: 4.5 },
+        { name: 'lcd-blue-fg / lcd-blue-on', fg: vars['--color-lcd-blue-fg'], bg: vars['--color-lcd-blue-on'], min: 4.5 },
+        { name: 'lcd-oled-fg / lcd-oled-on', fg: vars['--color-lcd-oled-fg'], bg: vars['--color-lcd-oled-on'], min: 4.5 },
       ];
 
       for (const c of checks) {
@@ -339,12 +343,14 @@ describe('v3.9.1 canvasPalette & dynamic chart/canvas themes', () => {
     assert.ok(LIGHT_CANVAS_PALETTE.series.includes(hashSeriesColor(LIGHT_CANVAS_PALETTE, 'AA:BB:CC:DD:EE:01')));
   });
 
-  it('contains zero hardcoded hex or rgba colors in ChartWidget, WifiSpectrumCanvas, RfBenchCanvas, and ServoDial', () => {
+  it('contains zero hardcoded hex or rgba colors in ChartWidget, WifiSpectrumCanvas, RfBenchCanvas, ServoDial, CharacterLcd, and SevenSegmentDisplay', () => {
     const targets = [
       'src/components/widgets/ChartWidget.tsx',
       'src/features/wireless/WifiSpectrumCanvas.tsx',
       'src/features/wireless/RfBenchCanvas.tsx',
       'src/features/shield/components/ServoDial.tsx',
+      'src/features/shield/components/CharacterLcd.tsx',
+      'src/features/shield/components/SevenSegmentDisplay.tsx',
     ];
     const hexOrRgbaRe = /#[0-9a-fA-F]{3,8}\b|rgba?\(\s*\d+/g;
     for (const rel of targets) {

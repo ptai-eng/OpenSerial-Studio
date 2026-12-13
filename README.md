@@ -77,7 +77,7 @@ Boards running an All-in-One Studio sketch or prebuilt binary announce themselve
 
 ### Navigation, themes, and port recovery
 
-The top bar holds the `USB`/`Bridge` toggle, connection controls, `REC`/`CSV` logging, `Flasher`, `</>` Code Generator, and theme switcher (`Light`, `Dark`, or `System`). Theme preference loads before first paint through `public/theme-init.js` to avoid flashing the wrong palette, honors `@media (prefers-contrast: more)`, and leaves optical hardware surfaces (LCD glass, 7-segment window, and framebuffer canvas) dark even in Light mode.
+The top bar holds the `USB`/`Bridge` toggle, connection controls, `REC`/`CSV` logging, `Flasher`, `</>` Code Generator, and theme switcher (`Light`, `Dark`, or `System`). Theme preference loads before first paint through `public/theme-init.js` to avoid flashing the wrong palette, honors `@media (prefers-contrast: more)`, and adapts Virtual Shield displays (Character LCD, 7-segment, and LED bank) to each theme while keeping the raw RGB framebuffer canvas dark.
 
 Press `Ctrl+K` (`Cmd+K` on macOS) to open the Command Palette for jumping between tabs, changing baud rates, opening any of the four Flasher tabs, or copying redacted diagnostics for bug reports. Press `?` for the shortcut sheet. Toast notifications report connect/disconnect events, recording state, CSV export row counts, clipboard actions, and flash outcomes. While a flash operation is running, `Escape` will not dismiss the flash modal.
 
