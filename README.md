@@ -175,7 +175,7 @@ npm run bridge -- --no-mcp --static-dir ./dist --ws-host 127.0.0.1 --ws-port 876
 # Optional flags/env: OPENSERIAL_BRIDGE_TOKEN=<secret> --allow-origin https://openserial-studio.pages.dev --show-all-ports
 
 # Rebuild all 16 prebuilt firmware targets across 7 ESP chips into public/firmware/
-npm run firmware:build -- --version 3.9.2
+npm run firmware:build -- --version 3.9.3
 
 # Regenerate README Dark/Light Telemetry and Web Flasher screenshots (Playwright)
 node scripts/capture-screenshots.mjs

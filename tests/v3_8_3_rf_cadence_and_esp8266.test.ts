@@ -2081,7 +2081,7 @@ describe('v3.8.3 post-fix universal MCU, readLoop & RF UI hardening', () => {
     // package.json and package-lock.json version match
     const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
     const pkgLock = JSON.parse(fs.readFileSync(path.resolve('package-lock.json'), 'utf8'));
-    assert.equal(pkg.version, '3.9.2');
+    assert.equal(pkg.version, '3.9.3');
     assert.equal(pkgLock.version, pkg.version);
     assert.equal(pkgLock.packages?.['']?.version, pkg.version);
   });
