@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { Code2, Loader2, X, Zap } from 'lucide-react';
 import type { CodegenPlatform } from '../../lib/codegen';
 import type {
@@ -8,7 +8,7 @@ import type {
   FlashPortReleaseResult,
   UsbPortInfo,
 } from '../../hooks/useWebSerial';
-import type { SourceMode } from '../../store/useStudioStore';
+import { useStudioStore, type SourceMode } from '../../store/useStudioStore';
 
 const WebFlasherPanel = lazy(() => import('./WebFlasherPanel'));
 
@@ -45,7 +45,8 @@ export const WebFlasherModal: React.FC<WebFlasherModalProps> = ({
   initialSourceTab,
   onOpenCodeTab,
 }) => {
-  const [isFlashing, setIsFlashing] = useState(false);
+  const isFlashing = useStudioStore((s) => s.isFlashing);
+  const setIsFlashing = useStudioStore((s) => s.setIsFlashing);
 
   useEffect(() => {
     if (!isFlashing) return;
@@ -58,15 +59,10 @@ export const WebFlasherModal: React.FC<WebFlasherModalProps> = ({
   }, [isFlashing]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isFlashing) {
-        onClose();
-      }
+    return () => {
+      useStudioStore.getState().setIsFlashing(false);
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isFlashing, onClose]);
+  }, []);
 
   if (!isOpen) return null;
 

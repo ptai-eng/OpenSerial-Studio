@@ -14,6 +14,12 @@ import type { CodegenPlatform } from './lib/codegen';
 import { CodeGeneratorModal } from './components/widgets/CodeGeneratorModal';
 import { WebFlasherModal, type FlashSourceTab } from './features/flasher/WebFlasherModal';
 import { SettingsModal } from './components/widgets/SettingsModal';
+import { CommandPalette } from './components/command/CommandPalette';
+import { ShortcutSheet } from './components/command/ShortcutSheet';
+import { Toaster } from './components/feedback/Toaster';
+import { useStudioCommands } from './app/useStudioCommands';
+import { useCommandStore } from './store/commandStore';
+import { pushToast } from './store/toastStore';
 import {
   BaudSuggestionBanner,
   type BaudScanNotice,
@@ -182,28 +188,65 @@ function App() {
   const setStudioDevice = useStudioStore((s) => s.setStudioDevice);
   const isCodeGenOpen = useStudioStore((s) => s.isCodeGenOpen);
   const openCodeGen = useStudioStore((s) => s.openCodeGen);
-  const [isFlasherOpen, setIsFlasherOpen] = useState(false);
+  const isFlasherOpen = useStudioStore((s) => s.isFlasherOpen);
+  const openFlasher = useStudioStore((s) => s.openFlasher);
   const [flasherInitialTab, setFlasherInitialTab] = useState<FlashSourceTab>('prebuilt');
   const [codeGenPlatform, setCodeGenPlatform] = useState<CodegenPlatform | undefined>(undefined);
   const openCodeGenWithPlatform = useCallback(
     (platform?: CodegenPlatform) => {
-      setIsFlasherOpen(false);
+      openFlasher(false);
       setCodeGenPlatform(platform);
       openCodeGen(true);
     },
-    [openCodeGen],
+    [openCodeGen, openFlasher],
   );
   const openWebFlasherModal = useCallback(
     (tab?: FlashSourceTab) => {
       openCodeGen(false);
       setCodeGenPlatform(undefined);
       setFlasherInitialTab(tab ?? 'prebuilt');
-      setIsFlasherOpen(true);
+      openFlasher(true);
     },
-    [openCodeGen],
+    [openCodeGen, openFlasher],
   );
   const isSettingsOpen = useStudioStore((s) => s.isSettingsOpen);
   const openSettings = useStudioStore((s) => s.openSettings);
+
+  const handleStartRecording = useCallback(() => {
+    startRecording();
+    pushToast({
+      variant: 'info',
+      title: 'Recording telemetry started',
+      key: 'rec-status',
+    });
+  }, [startRecording]);
+
+  const handleStopRecording = useCallback(() => {
+    stopRecording();
+    pushToast({
+      variant: 'info',
+      title: 'Recording stopped',
+      description:
+        logCount > 0 ? `${logCount.toLocaleString()} rows captured — ready to export CSV.` : undefined,
+      key: 'rec-status',
+    });
+  }, [stopRecording, logCount]);
+
+  const handleExportCSV = useCallback(() => {
+    const exportedRows = exportCSV();
+    if (exportedRows > 0) {
+      pushToast({
+        variant: 'ok',
+        title: 'Telemetry CSV exported',
+        description: `${exportedRows.toLocaleString()} ${exportedRows === 1 ? 'row' : 'rows'} saved.`,
+        key: 'csv-export',
+      });
+    }
+  }, [exportCSV]);
+
+  const handleConnect = useCallback(() => {
+    connect(baudRate, { wsUrl: bridgeWsUrl, wsToken: bridgeToken, controlLinesMode });
+  }, [connect, baudRate, bridgeWsUrl, bridgeToken, controlLinesMode]);
 
   // Apply root typography scale (15px Compact / 17px Default / 18px Large)
   useEffect(() => {
@@ -512,6 +555,68 @@ function App() {
   const [incomingPixelsBatch, setIncomingPixelsBatch] = useState<PixelData[]>([]);
   const [hasPixels, setHasPixels] = useState(false);
   const [logs, setLogs] = useState<TerminalLogEntry[]>([]);
+
+  const handleClearConsole = useCallback(() => {
+    logsBuffer.current = [];
+    setLogs([]);
+    clearLogs();
+  }, [clearLogs]);
+
+  useStudioCommands({
+    status,
+    isRecording,
+    logCount,
+    onConnect: handleConnect,
+    onDisconnect: disconnect,
+    onSelectTransportMode: setTransportMode,
+    onReconnectWithBaud: (rate) => {
+      reconnectWithBaud(rate);
+    },
+    onStartRecording: handleStartRecording,
+    onStopRecording: handleStopRecording,
+    onExportCSV: handleExportCSV,
+    onClearConsole: handleClearConsole,
+    onOpenCodeGen: () => openCodeGenWithPlatform(undefined),
+    onOpenWebFlasher: openWebFlasherModal,
+  });
+
+  // Connection lifecycle toasts (skip initial mount)
+  const prevToastStatusRef = useRef(status);
+  useEffect(() => {
+    const prev = prevToastStatusRef.current;
+    prevToastStatusRef.current = status;
+    if (prev === status) return;
+
+    if (status === 'connected') {
+      const target =
+        sourceMode === 'bridge'
+          ? bridgeStatus?.activePort || 'Local Bridge'
+          : activeDeviceDesc.chipLabel || 'USB Serial';
+      pushToast({
+        variant: 'ok',
+        title: 'Connected',
+        description: `${target} @ ${baudRate.toLocaleString()} bps`,
+        key: 'conn-status',
+      });
+    } else if (
+      status === 'disconnected' &&
+      (prev === 'connected' || prev === 'released_for_flash')
+    ) {
+      pushToast({
+        variant: 'info',
+        title: 'Disconnected',
+        description: 'Serial session closed.',
+        key: 'conn-status',
+      });
+    } else if (status === 'error' && error) {
+      pushToast({
+        variant: 'error',
+        title: 'Connection error',
+        description: error,
+        key: 'conn-error',
+      });
+    }
+  }, [status, sourceMode, bridgeStatus?.activePort, activeDeviceDesc.chipLabel, baudRate, error]);
 
   const bufferSizeRef = useRef<number>(bufferSize);
   bufferSizeRef.current = bufferSize;
@@ -1314,17 +1419,16 @@ function App() {
         onSelectBridgePort={(port) => selectBridgePort(port, baudRate)}
         onReleaseBridgePort={releaseBridgePort}
         onRefreshBridgePorts={refreshBridgePorts}
-        onConnect={() =>
-          connect(baudRate, { wsUrl: bridgeWsUrl, wsToken: bridgeToken, controlLinesMode })
-        }
+        onConnect={handleConnect}
         onDisconnect={disconnect}
         onOpenCodeGen={() => openCodeGenWithPlatform(undefined)}
         onOpenWebFlasher={() => openWebFlasherModal('prebuilt')}
         onOpenSettings={() => openSettings(true)}
+        onOpenCommandPalette={() => useCommandStore.getState().openPalette()}
         isRecording={isRecording}
-        onStartRecording={startRecording}
-        onStopRecording={stopRecording}
-        onExportCSV={exportCSV}
+        onStartRecording={handleStartRecording}
+        onStopRecording={handleStopRecording}
+        onExportCSV={handleExportCSV}
         logCount={logCount}
       />
 
@@ -1707,11 +1811,7 @@ function App() {
             <ConsoleTab
               logs={logs}
               isActive={activeTab === 'console'}
-              onClear={() => {
-                logsBuffer.current = [];
-                setLogs([]);
-                clearLogs();
-              }}
+              onClear={handleClearConsole}
               onSend={handleWrite}
               onSendBytes={handleWriteBytes}
             />
@@ -1748,7 +1848,7 @@ function App() {
 
       <WebFlasherModal
         isOpen={isFlasherOpen}
-        onClose={() => setIsFlasherOpen(false)}
+        onClose={() => openFlasher(false)}
         flasherSession={flasherSession}
         initialSourceTab={flasherInitialTab}
         onOpenCodeTab={openCodeGenWithPlatform}
@@ -1795,6 +1895,9 @@ function App() {
         onExportProfile={handleExportProfile}
         onImportProfile={handleImportProfile}
       />
+      <CommandPalette />
+      <ShortcutSheet />
+      <Toaster />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useStudioStore } from '../../store/useStudioStore';
+import { useCommandStore } from '../../store/commandStore';
 import { redactBridgeUrl, resolveEffectiveBridgeWsUrl } from '../../lib/bridgeUrl';
 import { formatConsoleAsciiText } from '../../lib/parser';
 import { cn } from '../../lib/utils';
@@ -134,6 +135,16 @@ export const StatusBar: React.FC = () => {
         ) : (
           <span className="text-fg-subtle italic">No incoming data</span>
         )}
+        <span className="text-fg-subtle hidden sm:inline">·</span>
+        <button
+          type="button"
+          onClick={() => useCommandStore.getState().openShortcutSheet()}
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+          className="hidden sm:inline-flex items-center justify-center w-5 h-5 rounded text-[0.6875rem] font-mono text-fg-subtle hover:text-fg hover:bg-surface-hover transition-colors shrink-0 cursor-pointer"
+        >
+          ?
+        </button>
       </div>
     </div>
   );

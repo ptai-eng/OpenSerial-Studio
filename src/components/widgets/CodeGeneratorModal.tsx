@@ -18,6 +18,7 @@ import {
   type CodegenPlatform,
 } from '../../lib/codegen';
 import { copyTextToClipboard } from '../../lib/clipboard';
+import { pushToast } from '../../store/toastStore';
 import { useVirtualShieldStore } from '../../store/virtualShieldStore';
 import type { FlashSourceTab } from '../../features/flasher/WebFlasherModal';
 
@@ -137,17 +138,6 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
     }
   }, [isOpen, initialPlatform]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
 
   const code =
@@ -186,6 +176,12 @@ export const CodeGeneratorModal: React.FC<CodeGeneratorModalProps> = ({
     if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+      pushToast({
+        variant: 'ok',
+        title: 'Firmware code copied',
+        description: currentPlatform.label,
+        key: 'codegen-copy',
+      });
     }
   };
 

@@ -83,8 +83,9 @@ export function useDataLogger(options?: DataLoggerOptions) {
     [maxRecords]
   );
 
-  const exportCSV = useCallback(() => {
-    if (loggedDataRef.current.length === 0) return;
+  const exportCSV = useCallback((): number => {
+    const count = loggedDataRef.current.length;
+    if (count === 0) return 0;
 
     const keys = new Set<string>();
     keys.add('_timestamp');
@@ -118,6 +119,7 @@ export function useDataLogger(options?: DataLoggerOptions) {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+    return count;
   }, []);
 
   return {

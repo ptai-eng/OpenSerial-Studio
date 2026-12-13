@@ -5,6 +5,8 @@ import {
   type ButtonMode,
   type ButtonPolarity,
 } from '../../../lib/virtualShield';
+import { hasOpenOverlay } from '../../../lib/overlayStack';
+import { getOverlaySnapshot, useAnyOverlayOpen } from '../../../hooks/useAnyOverlayOpen';
 import { cn } from '../../../lib/utils';
 
 interface PushButtonPadProps {
@@ -98,21 +100,24 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
     };
   }, [onReleaseAll]);
 
-  // Release held momentary buttons if user switches away from Tab #3 or disconnects
+  const anyOverlayOpen = useAnyOverlayOpen();
+
+  // Release held momentary buttons if user switches away from Tab #3, disconnects, or opens an overlay
   useEffect(() => {
-    if ((isActiveTab && isConnected) || mode !== 'momentary') return;
+    if ((isActiveTab && isConnected && !anyOverlayOpen) || mode !== 'momentary') return;
     const anyPressed = buttonStatesRef.current.slice(0, buttonCount).some(Boolean);
     if (anyPressed) {
       onReleaseAll();
     }
-  }, [isActiveTab, isConnected, mode, buttonCount, onReleaseAll]);
+  }, [isActiveTab, isConnected, anyOverlayOpen, mode, buttonCount, onReleaseAll]);
 
-  // Keyboard shortcuts Q/W/E/R (+ A/S/D/F for 8 buttons), active only on Tab #3 outside inputs
+  // Keyboard shortcuts Q/W/E/R (+ A/S/D/F for 8 buttons), active only on Tab #3 outside inputs & overlays
   useEffect(() => {
     if (!isActiveTab) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (hasOpenOverlay(getOverlaySnapshot())) return;
       if (isEditableTarget(e.target)) return;
 
       const idx = KEY_TO_INDEX[e.key.toLowerCase()];
@@ -128,6 +133,7 @@ export const PushButtonPad: React.FC<PushButtonPadProps> = ({
 
     const handleKeyUp = (e: KeyboardEvent) => {
       if (modeRef.current !== 'momentary') return;
+      if (hasOpenOverlay(getOverlaySnapshot())) return;
       if (isEditableTarget(e.target)) return;
 
       const idx = KEY_TO_INDEX[e.key.toLowerCase()];

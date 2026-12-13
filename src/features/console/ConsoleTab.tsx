@@ -20,6 +20,9 @@ import {
 } from './logFilter';
 import { formatConsoleAsciiText, parseHexInput, toHexString } from '../../lib/parser';
 import { copyTextToClipboard } from '../../lib/clipboard';
+import { hasOpenOverlay } from '../../lib/overlayStack';
+import { getOverlaySnapshot } from '../../hooks/useAnyOverlayOpen';
+import { pushToast } from '../../store/toastStore';
 import { useStudioStore } from '../../store/useStudioStore';
 import type { TerminalLogItem, TerminalLogEntry } from '../../components/widgets/TerminalLog';
 import { cn } from '../../lib/utils';
@@ -79,19 +82,29 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const cmdInputRef = useRef<HTMLInputElement>(null);
 
-  // Hotkey support for / to focus search and Ctrl+L to clear
+  // Hotkey support for / to focus search and Ctrl+L to clear (gated by overlay stack)
   useEffect(() => {
     if (!isActive) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+      if (hasOpenOverlay(getOverlaySnapshot())) return;
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'l') {
         e.preventDefault();
         onClear();
         setAllLogs([]);
       } else if (
         e.key === '/' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
         document.activeElement !== searchInputRef.current &&
-        document.activeElement !== cmdInputRef.current
+        document.activeElement !== cmdInputRef.current &&
+        !(
+          document.activeElement instanceof HTMLElement &&
+          (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) ||
+            document.activeElement.isContentEditable)
+        )
       ) {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -180,6 +193,12 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
     if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+      pushToast({
+        variant: 'ok',
+        title: 'Console logs copied',
+        description: `${filteredLogs.length.toLocaleString()} visible ${filteredLogs.length === 1 ? 'line' : 'lines'} copied.`,
+        key: 'console-copy',
+      });
     }
   };
 

@@ -65,6 +65,7 @@ import {
   type FlashProgress,
 } from '../../lib/espFlasher';
 import { useRfStore } from '../../store/rfStore';
+import { pushToast } from '../../store/toastStore';
 
 interface WebFlasherPanelProps {
   flasherSession?: FlasherModalSession;
@@ -359,8 +360,22 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
           signal: controller.signal,
         });
         if (result.ok) {
-          setDetectedChipBadge(result.platformInfo || result.chipName || 'MicroPython');
+          const targetLabel = result.platformInfo || result.chipName || 'MicroPython';
+          setDetectedChipBadge(targetLabel);
           setNeedsUserReconnect(result.needsUserReconnect);
+          pushToast({
+            variant: 'ok',
+            title: 'MicroPython script deployed',
+            description: `${mpyTargetFileName} written to ${targetLabel}.`,
+            key: 'flash-outcome',
+          });
+        } else if (!result.aborted) {
+          pushToast({
+            variant: 'error',
+            title: 'MicroPython deploy failed',
+            description: result.error || 'Could not deploy script over Raw REPL.',
+            key: 'flash-outcome',
+          });
         }
         return;
       }
@@ -380,8 +395,22 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
           signal: controller.signal,
         });
         if (result.ok) {
-          setDetectedChipBadge(result.chipName || getAvrBoardProfile(avrBoardId).mcuName);
+          const chipLabel = result.chipName || getAvrBoardProfile(avrBoardId).mcuName;
+          setDetectedChipBadge(chipLabel);
           setNeedsUserReconnect(result.needsUserReconnect);
+          pushToast({
+            variant: 'ok',
+            title: 'AVR firmware flashed',
+            description: `${chipLabel} programmed successfully.`,
+            key: 'flash-outcome',
+          });
+        } else if (!result.aborted) {
+          pushToast({
+            variant: 'error',
+            title: 'AVR flash failed',
+            description: result.error || 'STK500 flash error.',
+            key: 'flash-outcome',
+          });
         }
         return;
       }
@@ -429,10 +458,24 @@ export const WebFlasherPanel: React.FC<WebFlasherPanelProps> = ({
             });
 
       if (result.ok) {
+        const chipLabel = result.resolvedChip ?? result.chipName ?? 'ESP board';
         if (result.resolvedChip || result.chipName) {
           setDetectedChipBadge(result.resolvedChip ?? result.chipName ?? '');
         }
         setNeedsUserReconnect(result.needsUserReconnect);
+        pushToast({
+          variant: 'ok',
+          title: 'ESP firmware flashed',
+          description: `${chipLabel} programmed successfully.`,
+          key: 'flash-outcome',
+        });
+      } else if (!result.aborted) {
+        pushToast({
+          variant: 'error',
+          title: 'ESP flash failed',
+          description: result.error || 'Unable to write firmware image.',
+          key: 'flash-outcome',
+        });
       }
     } finally {
       if (flashAbortRef.current === controller) {

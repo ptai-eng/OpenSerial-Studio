@@ -149,6 +149,7 @@ export interface StudioState {
   // Modals & UI State
   isCodeGenOpen: boolean;
   isSettingsOpen: boolean;
+  isFlasherOpen: boolean;
   isFlashing: boolean;
   studioDevice: StudioDeviceState | null;
   studioModeOverride: StudioModeOverride;
@@ -190,6 +191,7 @@ export interface StudioState {
   markNewShield: (val: boolean) => void;
   openCodeGen: (open: boolean) => void;
   openSettings: (open: boolean) => void;
+  openFlasher: (open: boolean) => void;
   saveWorkspace: () => void;
 }
 
@@ -233,6 +235,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   isCodeGenOpen: false,
   isSettingsOpen: false,
+  isFlasherOpen: false,
   isFlashing: false,
   studioDevice: null,
   studioModeOverride: 'auto',
@@ -417,6 +420,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   openCodeGen: (isCodeGenOpen) => set({ isCodeGenOpen }),
 
   openSettings: (isSettingsOpen) => set({ isSettingsOpen }),
+
+  openFlasher: (isFlasherOpen) => set({ isFlasherOpen }),
 
   saveWorkspace: () => {
     const s = get();

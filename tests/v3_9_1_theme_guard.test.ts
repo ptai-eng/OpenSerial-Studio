@@ -124,6 +124,9 @@ test('v3.9.1 theme guard: hardcoded palette classes stay within ratcheting budge
     'src/features/shield/components/SensorInjectorPanel.tsx',
     'src/features/shield/components/VirtualBuzzer.tsx',
     'src/features/shield/components/ServoDial.tsx',
+    'src/components/command/CommandPalette.tsx',
+    'src/components/command/ShortcutSheet.tsx',
+    'src/components/feedback/Toaster.tsx',
   ];
 
   for (const f of zeroFiles) {
