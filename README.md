@@ -1,6 +1,8 @@
+<p align="center">
+  <img src="assets/openserial_hero_banner.svg" alt="OpenSerial Studio — Browser Serial Workbench, DSP, RF Lab &amp; MCU Flasher" width="100%"/>
+</p>
+
 <div align="center">
-  <img src="./public/logo.svg" width="76" height="76" alt="OpenSerial Studio Logo"/>
-  <br/>
   <h1>OpenSerial Studio</h1>
   <p>Serial plotter, FFT analyzer, RF monitor, virtual breadboard, and browser flasher for embedded boards, with an optional MCP bridge.</p>
 
