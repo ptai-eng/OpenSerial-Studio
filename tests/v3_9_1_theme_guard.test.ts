@@ -127,9 +127,20 @@ test('v3.9.1 theme guard: hardcoded palette classes stay within ratcheting budge
     'src/components/command/CommandPalette.tsx',
     'src/components/command/ShortcutSheet.tsx',
     'src/components/feedback/Toaster.tsx',
+    'src/components/shell/AppBanners.tsx',
+    'src/components/ui/LazyChunkErrorBoundary.tsx',
+    'src/features/flasher/EspPrebuiltFlashTab.tsx',
+    'src/features/flasher/EspLocalBinFlashTab.tsx',
+    'src/features/flasher/WifiNvsProvisionSection.tsx',
+    'src/features/wireless/WifiBenchSetupCard.tsx',
+    'src/features/wireless/WifiLanBenchSection.tsx',
+    'src/features/wireless/BleGattBenchSection.tsx',
+    'src/features/wireless/WirelessEmptyStates.tsx',
+    'src/features/wireless/RfDeviceTables.tsx',
   ];
 
   for (const f of zeroFiles) {
+    assert.ok(fs.existsSync(path.resolve(f)), `Expected theme-guarded file to exist: ${f}`);
     const count = byFile.get(f) ?? 0;
     assert.equal(count, 0, `${f} must have 0 hardcoded palette classes, found ${count}`);
   }

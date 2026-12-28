@@ -29,6 +29,31 @@ export default defineConfig({
   preview: {
     proxy: BRIDGE_DEV_PROXY,
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler|zustand|clsx|tailwind-merge)[\\/]/,
+              priority: 40,
+            },
+            {
+              name: 'vendor-motion',
+              test: /[\\/]node_modules[\\/](?:framer-motion|motion-dom|motion-utils)[\\/]/,
+              priority: 35,
+            },
+            {
+              name: 'vendor-recharts',
+              test: /[\\/]node_modules[\\/](?:recharts|victory-vendor|d3-[^\\/]+|@reduxjs[\\/]toolkit|redux|react-redux|immer|reselect|decimal\.js-light|es-toolkit|eventemitter3|tiny-invariant|use-sync-external-store)[\\/]/,
+              priority: 30,
+            },
+          ],
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),

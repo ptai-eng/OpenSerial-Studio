@@ -2053,9 +2053,12 @@ describe('v3.8.3 post-fix universal MCU, readLoop & RF UI hardening', () => {
     const wirelessSrc = fs.readFileSync(path.resolve('src/features/wireless/WirelessTab.tsx'), 'utf8');
     assert.ok(wirelessSrc.includes('onSend(`${JSON.stringify(payload)}\\n`)'));
     assert.ok(wirelessSrc.includes('disabled={!isConnected || !uiCaps.hasAnyRadio}'));
-    const benchSrc = fs.readFileSync(path.resolve('src/features/wireless/RfBenchPanel.tsx'), 'utf8');
-    assert.ok(benchSrc.includes('disabled={wifiRunning || !uiCaps.hasBle}'));
-    assert.ok(benchSrc.includes('disabled={!isConnected || !validWifiHost || !uiCaps.hasWifi}'));
+    const benchWifiSrc = fs.readFileSync(
+      path.resolve('src/features/wireless/WifiLanBenchSection.tsx'),
+      'utf8',
+    );
+    assert.ok(benchWifiSrc.includes('disabled={wifiRunning || !uiCaps.hasBle}'));
+    assert.ok(benchWifiSrc.includes('disabled={!isConnected || !validWifiHost || !uiCaps.hasWifi}'));
 
     // Codegen invariants for ESP32, ESP8266, MicroPython
     const esp32Code = generateEsp32AllInOneCode();
@@ -2081,7 +2084,7 @@ describe('v3.8.3 post-fix universal MCU, readLoop & RF UI hardening', () => {
     // package.json and package-lock.json version match
     const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
     const pkgLock = JSON.parse(fs.readFileSync(path.resolve('package-lock.json'), 'utf8'));
-    assert.equal(pkg.version, '3.9.3');
+    assert.equal(pkg.version, '3.10.0');
     assert.equal(pkgLock.version, pkg.version);
     assert.equal(pkgLock.packages?.['']?.version, pkg.version);
   });
@@ -2503,11 +2506,28 @@ describe('v3.8.3 Windows usbser.sys control signals & port-switch reset hardenin
       true,
     );
 
-    // 7. Source seam verification: App.tsx must not clear session refs on disconnect and useWebSerial must use serialSignals
-    const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
-    assert.ok(appSrc.includes('stepSessionResetTracker('));
-    assert.ok(!appSrc.includes('prevConnectedSessionRef.current = null;'));
-    assert.ok(!appSrc.includes('prevBridgePortRef.current = null;'));
+    // 7. Source seam verification: session tracker must stay in useSerialPipeline and no file in App.tsx / src/app/* may clear session refs on disconnect
+    const pipelineSrc = fs.readFileSync(path.resolve('src/app/useSerialPipeline.ts'), 'utf8');
+    assert.ok(pipelineSrc.includes('stepSessionResetTracker('));
+    const appDir = path.resolve('src/app');
+    const appFiles = [
+      path.resolve('src/App.tsx'),
+      ...fs
+        .readdirSync(appDir)
+        .filter((name) => name.endsWith('.ts') || name.endsWith('.tsx'))
+        .map((name) => path.join(appDir, name)),
+    ];
+    for (const file of appFiles) {
+      const src = fs.readFileSync(file, 'utf8');
+      assert.ok(
+        !src.includes('prevConnectedSessionRef.current = null;'),
+        `${path.basename(file)} must not clear prevConnectedSessionRef`,
+      );
+      assert.ok(
+        !src.includes('prevBridgePortRef.current = null;'),
+        `${path.basename(file)} must not clear prevBridgePortRef`,
+      );
+    }
 
     const serialHookSrc = fs.readFileSync(path.resolve('src/hooks/useWebSerial.ts'), 'utf8');
     assert.ok(serialHookSrc.includes("from '../lib/serialSignals'"));
@@ -2732,6 +2752,10 @@ describe('v3.8.3 Windows usbser.sys control signals & port-switch reset hardenin
 
     // Source seam verification for watchdog banner + Control Lines UI wiring
     const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+    const appBannersSrc = fs.readFileSync(
+      path.resolve('src/components/shell/AppBanners.tsx'),
+      'utf8',
+    );
     const settingsSrc = fs.readFileSync(
       path.resolve('src/components/widgets/SettingsModal.tsx'),
       'utf8',
@@ -2741,7 +2765,9 @@ describe('v3.8.3 Windows usbser.sys control signals & port-switch reset hardenin
       'utf8',
     );
     const serialHookSrc = fs.readFileSync(path.resolve('src/hooks/useWebSerial.ts'), 'utf8');
-    assert.ok(appSrc.includes('<SilentPortWatchdogBanner'));
+    assert.ok(appSrc.includes('<AppBanners'));
+    assert.ok(appBannersSrc.includes('<SilentPortWatchdogBanner'));
+    assert.ok(appBannersSrc.includes('controlLinesMode={watchdog.controlLinesMode}'));
     assert.ok(appSrc.includes('onReconnectWithSettings='));
     assert.ok(appSrc.includes('currentControlLinesMode={controlLinesMode}'));
     assert.ok(settingsSrc.includes('Control Lines (DTR / RTS)'));
@@ -3011,22 +3037,27 @@ describe('v3.8.3 Windows usbser.sys control signals & port-switch reset hardenin
       false,
     );
 
-    // Source seam verification for WirelessTab, RfBenchPanel, and App resetLiveDeviceData
+    // Source seam verification for WirelessTab, EmptyStates, BleGattBenchSection, and useSerialPipeline resetLiveDeviceData
     const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+    const pipelineSrc = fs.readFileSync(path.resolve('src/app/useSerialPipeline.ts'), 'utf8');
     const wirelessSrc = fs.readFileSync(
       path.resolve('src/features/wireless/WirelessTab.tsx'),
       'utf8',
     );
-    const benchSrc = fs.readFileSync(
-      path.resolve('src/features/wireless/RfBenchPanel.tsx'),
+    const emptyStatesSrc = fs.readFileSync(
+      path.resolve('src/features/wireless/WirelessEmptyStates.tsx'),
       'utf8',
     );
-    assert.ok(appSrc.includes('clearRf({ resetViewMode: true })'));
-    assert.ok(appSrc.includes('radioBrownoutTripped={radioBrownoutTripped}'));
-    assert.ok(wirelessSrc.includes('data-testid="wireless-initial-scan-card"'));
+    const bleBenchSrc = fs.readFileSync(
+      path.resolve('src/features/wireless/BleGattBenchSection.tsx'),
+      'utf8',
+    );
+    assert.ok(pipelineSrc.includes('clearRf({ resetViewMode: true })'));
+    assert.ok(appSrc.includes('radioBrownoutTripped={'));
+    assert.ok(emptyStatesSrc.includes('data-testid="wireless-initial-scan-card"'));
     assert.ok(wirelessSrc.includes('data-testid="wireless-scanning-pill"'));
     assert.ok(wirelessSrc.includes('onClick={() => clearRf()}'));
-    assert.ok(benchSrc.includes('shouldAutoWakeBleAdvertising'));
-    assert.ok(benchSrc.includes('handleConnectBle'));
+    assert.ok(bleBenchSrc.includes('shouldAutoWakeBleAdvertising'));
+    assert.ok(bleBenchSrc.includes('handleConnectBle'));
   });
 });

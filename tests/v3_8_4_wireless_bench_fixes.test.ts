@@ -217,11 +217,19 @@ describe('v3.8.4 Wireless RF Stability, Guided Wi-Fi iperf-mini & ESP8266 Bench 
       path.resolve('src/features/wireless/WirelessTab.tsx'),
       'utf8',
     );
-    const benchSrc = fs.readFileSync(
-      path.resolve('src/features/wireless/RfBenchPanel.tsx'),
+    const wifiBenchSrc = fs.readFileSync(
+      path.resolve('src/features/wireless/WifiLanBenchSection.tsx'),
       'utf8',
     );
-    const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+    const wifiSetupSrc = fs.readFileSync(
+      path.resolve('src/features/wireless/WifiBenchSetupCard.tsx'),
+      'utf8',
+    );
+    const bleBenchSrc = fs.readFileSync(
+      path.resolve('src/features/wireless/BleGattBenchSection.tsx'),
+      'utf8',
+    );
+    const pipelineSrc = fs.readFileSync(path.resolve('src/app/useSerialPipeline.ts'), 'utf8');
     const statusBarSrc = fs.readFileSync(
       path.resolve('src/components/shell/StatusBar.tsx'),
       'utf8',
@@ -233,19 +241,19 @@ describe('v3.8.4 Wireless RF Stability, Guided Wi-Fi iperf-mini & ESP8266 Bench 
       'WirelessTab.handleViewMode must trigger Wi-Fi scan when returning to coex with 0 APs',
     );
     // B2: Guided Wi-Fi Bench with loopback guard, inline USB provisioning & ACK timeout
-    assert.ok(benchSrc.includes('isLoopbackRfBenchHost'));
-    assert.ok(benchSrc.includes('buildWifiSetCommand'));
-    assert.ok(benchSrc.includes('data-testid="rf-bench-loopback-warning"'));
-    assert.ok(benchSrc.includes('data-testid="rf-bench-ack-error"'));
-    // B4: RfBenchPanel passes rfMode + hasObservedBle and avoids hardcoding ESP32-S3 banner blindly
-    assert.ok(benchSrc.includes('rfMode'));
-    assert.ok(benchSrc.includes('hasObservedBle'));
-    // B6: StatusBar zeroes rates immediately when disconnected and App resets rateMeter on disconnect
+    assert.ok(wifiBenchSrc.includes('isLoopbackRfBenchHost'));
+    assert.ok(wifiSetupSrc.includes('buildWifiSetCommand'));
+    assert.ok(wifiBenchSrc.includes('data-testid="rf-bench-loopback-warning"'));
+    assert.ok(wifiBenchSrc.includes('data-testid="rf-bench-ack-error"'));
+    // B4: BleGattBenchSection uses rfMode + hasObservedBle and avoids hardcoding ESP32-S3 banner blindly
+    assert.ok(bleBenchSrc.includes('rfMode'));
+    assert.ok(bleBenchSrc.includes('hasObservedBle'));
+    // B6: StatusBar zeroes rates immediately when disconnected and useSerialPipeline resets rateMeter on disconnect
     assert.ok(statusBarSrc.includes("status !== 'connected'"));
     assert.ok(
-      appSrc.includes("} else if (status === 'disconnected') {") &&
-        appSrc.slice(appSrc.indexOf("} else if (status === 'disconnected') {")).includes('rateMeter.reset()'),
-      'App.tsx must reset rateMeter when status becomes disconnected',
+      pipelineSrc.includes("} else if (status === 'disconnected') {") &&
+        pipelineSrc.slice(pipelineSrc.indexOf("} else if (status === 'disconnected') {")).includes('rateMeter.reset()'),
+      'useSerialPipeline.ts must reset rateMeter when status becomes disconnected',
     );
     // B5-CLS: View Switcher must appear BEFORE the scan status pills so toolbar buttons never jump horizontally
     const switcherIdx = wirelessSrc.indexOf('data-testid="wireless-view-switcher"');

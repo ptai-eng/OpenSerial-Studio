@@ -204,7 +204,12 @@ describe('v3.8.0 Phase 2: Multi-Platform All-in-One Codegen Templates', () => {
       path.resolve(import.meta.dirname, '..', 'src', 'features', 'flasher', 'WebFlasherPanel.tsx'),
       'utf8',
     );
-    assert.ok(flasherSrc.includes('isBleOnlyH2Target') && flasherSrc.includes('ESP32-H2 Notice:'));
+    const nvsSrc = fs.readFileSync(
+      path.resolve(import.meta.dirname, '..', 'src', 'features', 'flasher', 'WifiNvsProvisionSection.tsx'),
+      'utf8',
+    );
+    assert.ok(flasherSrc.includes('isBleOnlyH2Target'));
+    assert.ok(nvsSrc.includes('isBleOnlyH2Target') && nvsSrc.includes('ESP32-H2 Notice:'));
   });
 });
 

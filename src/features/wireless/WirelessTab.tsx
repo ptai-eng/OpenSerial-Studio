@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   Bluetooth,
   Code2,
   Download,
@@ -8,7 +7,6 @@ import {
   Loader2,
   Pause,
   Play,
-  Radio,
   RefreshCw,
   Search,
   Trash2,
@@ -36,8 +34,18 @@ import {
 import { useRfStore, type RfViewMode } from '../../store/rfStore';
 import { useStudioStore } from '../../store/useStudioStore';
 import { WifiSpectrumCanvas } from './WifiSpectrumCanvas';
-import { RfBenchPanel } from './RfBenchPanel';
+import { WirelessEmptyStates } from './WirelessEmptyStates';
+import { RfDeviceTables } from './RfDeviceTables';
+import {
+  LazyChunkErrorBoundary,
+  TabLoadingFallback,
+} from '../../components/ui/LazyChunkErrorBoundary';
+import { downloadCsvFile } from './wirelessUtils';
 import { cn } from '../../lib/utils';
+
+const RfBenchPanel = lazy(() =>
+  import('./RfBenchPanel').then((m) => ({ default: m.RfBenchPanel })),
+);
 
 interface WirelessTabProps {
   isActive: boolean;
@@ -54,64 +62,6 @@ interface WirelessTabProps {
 
 type WifiSortKey = 'rssi' | 'ch' | 'ssid' | 'lastSeenMs';
 type BleSortKey = 'rssi' | 'name' | 'packetCount' | 'lastSeenMs';
-
-function downloadCsvFile(filename: string, content: string): void {
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
-function formatAge(lastSeenMs: number, nowMs: number): string {
-  const sec = Math.max(0, Math.floor((nowMs - lastSeenMs) / 1000));
-  if (sec < 1) return 'now';
-  if (sec < 60) return `${sec}s ago`;
-  return `${Math.floor(sec / 60)}m ${sec % 60}s`;
-}
-
-function rssiPercent(rssi: number): number {
-  return Math.max(0, Math.min(100, Math.round(((rssi + 100) / 70) * 100)));
-}
-
-function rssiColorClass(rssi: number): string {
-  if (rssi >= -55) return 'bg-ok';
-  if (rssi >= -72) return 'bg-accent';
-  if (rssi >= -84) return 'bg-warn';
-  return 'bg-err';
-}
-
-const MiniSparkline: React.FC<{ samples: readonly number[] }> = ({ samples }) => {
-  if (samples.length < 2) {
-    return <span className="inline-block w-12 h-3.5 text-[10px] text-fg-subtle font-mono">—</span>;
-  }
-  const w = 48;
-  const h = 14;
-  const pts = samples
-    .map((v, idx) => {
-      const x = (idx / (samples.length - 1)) * w;
-      const norm = Math.max(0, Math.min(1, (v + 100) / 70));
-      const y = h - norm * (h - 2) - 1;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-  return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="inline-block align-middle shrink-0">
-      <polyline
-        fill="none"
-        stroke="var(--color-accent)"
-        strokeWidth="1.25"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        points={pts}
-      />
-    </svg>
-  );
-};
 
 export const WirelessTab: React.FC<WirelessTabProps> = ({
   isActive,
@@ -132,13 +82,11 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
   const viewMode = useRfStore((s) => s.viewMode);
   const channelPlan = useRfStore((s) => s.channelPlan);
   const selectedBssid = useRfStore((s) => s.selectedBssid);
-  const selectedBleMac = useRfStore((s) => s.selectedBleMac);
   const droppedDeviceEvents = useRfStore((s) => s.droppedDeviceEvents);
   const toggleFrozen = useRfStore((s) => s.toggleFrozen);
   const setViewMode = useRfStore((s) => s.setViewMode);
   const setChannelPlan = useRfStore((s) => s.setChannelPlan);
   const setSelectedBssid = useRfStore((s) => s.setSelectedBssid);
-  const setSelectedBleMac = useRfStore((s) => s.setSelectedBleMac);
   const studioDevice = useStudioStore((s) => s.studioDevice);
   const studioModeOverride = useStudioStore((s) => s.studioModeOverride);
   const uiCaps = useMemo(() => getWirelessUiCapabilities(studioDevice), [studioDevice]);
@@ -360,23 +308,6 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
       handshakeGraceActive,
     ],
   );
-  const isInitialScanning = !hasAnyData && viewMode !== 'bench' && emptyState === 'scanning_initial';
-  const [scanElapsedMs, setScanElapsedMs] = useState(0);
-
-  useEffect(() => {
-    if (!isInitialScanning) {
-      setScanElapsedMs(0);
-      return;
-    }
-    const startedAt = Date.now();
-    setScanElapsedMs(0);
-    const id = window.setInterval(() => {
-      setScanElapsedMs(Date.now() - startedAt);
-    }, 200);
-    return () => window.clearInterval(id);
-  }, [isInitialScanning]);
-
-  const scanElapsedSec = scanElapsedMs / 1000;
 
   return (
     <div className="h-full w-full flex flex-col bg-bg text-fg overflow-hidden">
@@ -610,155 +541,28 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {viewMode === 'bench' ? (
-          <RfBenchPanel
-            isConnected={isConnected}
-            sourceMode={sourceMode}
-            radioBrownoutTripped={radioBrownoutTripped}
-            onSend={onSend}
-            onWriteRedactedUsb={onWriteRedactedUsb}
+          <LazyChunkErrorBoundary label="RF Bench">
+            <Suspense fallback={<TabLoadingFallback label="Loading RF Bench..." />}>
+              <RfBenchPanel
+                isConnected={isConnected}
+                sourceMode={sourceMode}
+                radioBrownoutTripped={radioBrownoutTripped}
+                onSend={onSend}
+                onWriteRedactedUsb={onWriteRedactedUsb}
+                onOpenCodeGen={onOpenCodeGen}
+              />
+            </Suspense>
+          </LazyChunkErrorBoundary>
+        ) : !hasAnyData ? (
+          <WirelessEmptyStates
+            emptyState={emptyState}
+            viewMode={viewMode}
+            handshakeGraceActive={handshakeGraceActive}
+            uiCaps={uiCaps}
+            onSendJsonCmd={sendJsonCmd}
+            onSetViewMode={setViewMode}
             onOpenCodeGen={onOpenCodeGen}
           />
-        ) : !hasAnyData ? (
-          emptyState === 'scanning_initial' ? (
-            <div className="h-full min-h-[340px] flex items-center justify-center">
-              <div
-                data-testid="wireless-initial-scan-card"
-                className="max-w-lg w-full rounded-2xl border border-accent-border bg-surface p-6 text-center space-y-4 shadow-card"
-              >
-                <div className="mx-auto w-11 h-11 rounded-xl bg-accent-dim border border-accent-border flex items-center justify-center">
-                  <Loader2 className="w-5 h-5 text-accent animate-spin" />
-                </div>
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-center gap-2">
-                    <h2 className="text-base font-semibold text-fg">
-                      {!studioDevice && handshakeGraceActive
-                        ? 'Waiting for Board & RF Sweep...'
-                        : viewMode === 'ble'
-                          ? 'Scanning BLE Advertisers...'
-                          : viewMode === 'wifi' || !uiCaps.hasBle
-                            ? 'Scanning 2.4 GHz Wi-Fi Channels...'
-                            : 'Scanning 2.4 GHz Wi-Fi & BLE...'}
-                    </h2>
-                    <span className="px-2 py-0.5 rounded-md bg-accent-dim border border-accent-border text-[11px] font-mono text-accent-fg tabular-nums">
-                      {scanElapsedSec.toFixed(1)}s
-                    </span>
-                  </div>
-                  <p className="text-xs text-fg-muted leading-relaxed">
-                    {!studioDevice && handshakeGraceActive
-                      ? 'Waiting for board boot/handshake and initial 2.4 GHz Wi-Fi sweep (typically 2–6s on ESP8266 / ESP32)...'
-                      : viewMode === 'ble'
-                        ? 'Waking BLE radio and listening for nearby GATT/beacon advertisers (typically 2–3s on first sweep)...'
-                        : viewMode === 'wifi' || !uiCaps.hasBle
-                          ? 'Initializing 2.4 GHz Wi-Fi STA and sweeping channels 1–13 (typically 2–3s on first sweep)...'
-                          : 'Initializing 2.4 GHz Wi-Fi + BLE radios and sweeping channels 1–13 (typically 3–5s on first sweep)...'}
-                  </p>
-                </div>
-
-                {scanElapsedSec >= 8 && (
-                  <div className="rounded-xl bg-warn-dim border border-warn-border px-3.5 py-2.5 text-xs text-warn-fg space-y-2">
-                    <p>
-                      Taking longer than expected. Trigger an immediate sweep or inspect{' '}
-                      <span className="font-mono text-fg font-semibold">Console &amp; Sniffer</span> for firmware output.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        sendJsonCmd(
-                          viewMode === 'ble' ? buildRfScanBleCommand(3000) : buildRfScanWifiCommand(),
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-warn/20 hover:bg-warn/30 text-warn-fg border border-warn-border transition-colors"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      Trigger Scan Now
-                    </button>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  {uiCaps.supportsRfBench && (
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('bench')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-surface-2 text-fg border border-line-strong hover:bg-surface-hover transition-colors"
-                    >
-                      <Bluetooth className="w-3.5 h-3.5 text-accent" />
-                      Open RF Bench
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onOpenCodeGen(uiCaps.recommendedFirmwarePlatform)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-surface-2 text-fg-muted border border-line hover:bg-surface-hover hover:text-fg transition-colors"
-                  >
-                    <Code2 className="w-3.5 h-3.5" />
-                    {uiCaps.firmwareButtonLabel}
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : emptyState === 'radio_paused_brownout' ? (
-            <div className="h-full min-h-[340px] flex items-center justify-center">
-              <div
-                data-testid="wireless-brownout-paused-card"
-                className="max-w-lg w-full rounded-2xl border border-warn-border bg-warn-dim p-6 text-center space-y-3 shadow-card"
-              >
-                <div className="mx-auto w-11 h-11 rounded-xl bg-warn/15 border border-warn-border flex items-center justify-center">
-                  <AlertTriangle className="w-5 h-5 text-warn" />
-                </div>
-                <div className="space-y-1.5">
-                  <h2 className="text-base font-semibold text-warn-fg">
-                    RF Auto-Sync Paused (USB Brownout Protection)
-                  </h2>
-                  <p className="text-xs text-fg-muted leading-relaxed">
-                    Wi-Fi/BLE auto-activation was paused after a USB 5V brownout reset. Use a shorter data cable or direct PC USB port, then click{' '}
-                    <span className="font-semibold text-fg">Resume Radio Sync</span> in the banner above.
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="h-full min-h-[340px] flex items-center justify-center">
-              <div className="max-w-lg w-full rounded-2xl border border-line bg-surface p-6 text-center space-y-4 shadow-card">
-                <div className="mx-auto w-11 h-11 rounded-xl bg-accent-dim border border-accent-border flex items-center justify-center">
-                  <Radio className="w-5 h-5 text-accent" />
-                </div>
-                <div className="space-y-1.5">
-                  <h2 className="text-base font-semibold text-fg">
-                    Wireless &amp; RF Lab — Awaiting RF Stream
-                  </h2>
-                  <p className="text-xs text-fg-muted leading-relaxed">
-                    Connect an ESP32-S3 running the Wireless &amp; RF Bench sketch (115200 bps) or switch to{' '}
-                    <span className="font-mono text-accent-fg">Bridge → sim://wireless_rf</span> to inspect 2.4 GHz
-                    channel congestion and BLE advertisers in real time.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  {uiCaps.supportsRfBench && (
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('bench')}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-surface-2 text-fg border border-line-strong hover:bg-surface-hover transition-colors"
-                    >
-                      <Bluetooth className="w-4 h-4 text-accent" />
-                      Open RF Bench (BLE GATT / Wi-Fi)
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onOpenCodeGen(uiCaps.recommendedFirmwarePlatform)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-accent-dim text-accent-fg border border-accent-border hover:bg-accent/20 transition-colors"
-                  >
-                    <Code2 className="w-4 h-4" />
-                    Generate {uiCaps.firmwareButtonLabel}
-                  </button>
-                </div>
-                <div className="rounded-xl bg-inset border border-line px-3 py-2 text-[11px] font-mono text-fg-muted text-left overflow-x-auto">
-                  npm run bridge -- --sim wireless_rf --no-mcp
-                </div>
-              </div>
-            </div>
-          )
         ) : (
           <>
             {/* 4-Card KPI Strip */}
@@ -884,224 +688,17 @@ export const WirelessTab: React.FC<WirelessTabProps> = ({
             )}
 
             {/* Data Tables */}
-            <div
-              className={cn(
-                'grid gap-4',
-                showWifi && showBle ? 'grid-cols-1 2xl:grid-cols-2' : 'grid-cols-1',
-              )}
-            >
-              {/* Wi-Fi AP Table */}
-              {showWifi && (
-                <div className="rounded-xl border border-line bg-surface shadow-card overflow-hidden flex flex-col">
-                  <div className="px-4 py-2.5 border-b border-line flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Wifi className="w-3.5 h-3.5 text-accent" />
-                      <h3 className="text-xs font-semibold text-fg">
-                        Wi-Fi Access Points ({filteredWifi.length})
-                      </h3>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleExportWifiCsv}
-                      disabled={filteredWifi.length === 0}
-                      className="text-[11px] font-mono text-fg-muted hover:text-accent-fg disabled:opacity-40"
-                    >
-                      CSV ↓
-                    </button>
-                  </div>
-                  <div className="overflow-x-auto max-h-[340px] overflow-y-auto">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="sticky top-0 bg-surface-2 text-[11px] text-fg-subtle uppercase tracking-wider border-b border-line">
-                        <tr>
-                          <th className="px-3 py-2 whitespace-nowrap cursor-pointer hover:text-fg" onClick={() => toggleWifiSort('ssid')}>
-                            SSID
-                          </th>
-                          <th className="px-3 py-2 whitespace-nowrap">BSSID</th>
-                          <th className="px-3 py-2 whitespace-nowrap cursor-pointer hover:text-fg" onClick={() => toggleWifiSort('ch')}>
-                            Ch / BW
-                          </th>
-                          <th className="px-3 py-2 whitespace-nowrap cursor-pointer hover:text-fg" onClick={() => toggleWifiSort('rssi')}>
-                            RSSI
-                          </th>
-                          <th className="px-3 py-2 whitespace-nowrap">Auth</th>
-                          <th className="px-3 py-2 whitespace-nowrap cursor-pointer hover:text-fg" onClick={() => toggleWifiSort('lastSeenMs')}>
-                            Seen
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line font-mono">
-                        {filteredWifi.map((ap) => {
-                          const selected = ap.bssid === selectedBssid;
-                          const bwLabel =
-                            ap.bw === 40 ? (ap.sec === 'above' ? 'HT40+' : 'HT40−') : 'HT20';
-                          return (
-                            <tr
-                              key={ap.bssid}
-                              onClick={() => setSelectedBssid(selected ? null : ap.bssid)}
-                              className={cn(
-                                'cursor-pointer transition-colors hover:bg-surface-hover',
-                                selected && 'bg-accent-dim',
-                                ap.stale && 'opacity-45',
-                              )}
-                            >
-                              <td className="px-3 py-2 font-sans max-w-[160px] truncate">
-                                {ap.ssid ? (
-                                  <span className="text-fg font-medium">{ap.ssid}</span>
-                                ) : (
-                                  <span className="italic text-fg-subtle">‹hidden›</span>
-                                )}
-                              </td>
-                              <td className="px-3 py-2 text-[11px] text-fg-muted">{ap.bssid}</td>
-                              <td className="px-3 py-2 whitespace-nowrap">
-                                <span className="text-fg">Ch {ap.ch}</span>
-                                <span
-                                  className={cn(
-                                    'ml-1.5 px-1.5 py-0.5 rounded text-[10px] border',
-                                    ap.bw === 40
-                                      ? 'bg-warn-dim text-warn-fg border-warn-border'
-                                      : 'bg-surface-2 text-fg-muted border-line',
-                                  )}
-                                >
-                                  {bwLabel}
-                                </span>
-                              </td>
-                              <td className="px-3 py-2 whitespace-nowrap">
-                                <div className="flex items-center gap-2">
-                                  <span className="w-12 text-right text-fg">{ap.rssi} dBm</span>
-                                  <div className="w-10 h-1.5 rounded-full bg-surface-2 overflow-hidden shrink-0">
-                                    <div
-                                      className={cn('h-full rounded-full', rssiColorClass(ap.rssi))}
-                                      style={{ width: `${rssiPercent(ap.rssi)}%` }}
-                                    />
-                                  </div>
-                                  <MiniSparkline samples={ap.rssiHistory} />
-                                </div>
-                              </td>
-                              <td className="px-3 py-2 text-[11px] text-fg-muted">{ap.auth}</td>
-                              <td className="px-3 py-2 text-[11px] text-fg-subtle whitespace-nowrap">
-                                {ap.stale ? 'stale' : formatAge(ap.lastSeenMs, nowMs)}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* BLE Advertisers Table */}
-              {showBle && (
-                <div className="rounded-xl border border-line bg-surface shadow-card overflow-hidden flex flex-col">
-                  <div className="px-4 py-2.5 border-b border-line flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Bluetooth className="w-3.5 h-3.5 text-accent" />
-                      <h3 className="text-xs font-semibold text-fg">
-                        BLE Advertisers ({filteredBle.length})
-                      </h3>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleExportBleCsv}
-                      disabled={filteredBle.length === 0}
-                      className="text-[11px] font-mono text-fg-muted hover:text-accent-fg disabled:opacity-40"
-                    >
-                      CSV ↓
-                    </button>
-                  </div>
-                  <div className="overflow-x-auto max-h-[340px] overflow-y-auto">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="sticky top-0 bg-surface-2 text-[11px] text-fg-subtle uppercase tracking-wider border-b border-line">
-                        <tr>
-                          <th className="px-3 py-2 whitespace-nowrap cursor-pointer hover:text-fg" onClick={() => toggleBleSort('name')}>
-                            Name
-                          </th>
-                          <th className="px-3 py-2 whitespace-nowrap">MAC</th>
-                          <th className="px-3 py-2 whitespace-nowrap cursor-pointer hover:text-fg" onClick={() => toggleBleSort('rssi')}>
-                            RSSI
-                          </th>
-                          <th className="px-3 py-2 whitespace-nowrap">Tx Pwr</th>
-                          <th className="px-3 py-2 whitespace-nowrap">Services</th>
-                          <th className="px-3 py-2 whitespace-nowrap cursor-pointer hover:text-fg" onClick={() => toggleBleSort('packetCount')}>
-                            Pkts / Seen
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line font-mono">
-                        {filteredBle.map((dev) => {
-                          const selected = dev.mac === selectedBleMac;
-                          return (
-                            <tr
-                              key={dev.mac}
-                              onClick={() => setSelectedBleMac(selected ? null : dev.mac)}
-                              className={cn(
-                                'cursor-pointer transition-colors hover:bg-surface-hover',
-                                selected && 'bg-accent-dim',
-                                dev.stale && 'opacity-45',
-                              )}
-                            >
-                              <td className="px-3 py-2 font-sans max-w-[140px] truncate">
-                                {dev.name ? (
-                                  <span className="text-fg font-medium">{dev.name}</span>
-                                ) : (
-                                  <span className="italic text-fg-subtle">‹unnamed›</span>
-                                )}
-                              </td>
-                              <td className="px-3 py-2 text-[11px] text-fg-muted whitespace-nowrap">
-                                <span>{dev.mac}</span>
-                                {dev.addrType === 'random' && (
-                                  <span
-                                    className="ml-1.5 px-1 py-0.2 rounded text-[9px] bg-surface-2 text-fg-muted border border-line"
-                                    title="Random / possibly rotating private address (RPA)"
-                                  >
-                                    random
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-3 py-2 whitespace-nowrap">
-                                <div className="flex items-center gap-2">
-                                  <span className="w-12 text-right text-fg">{dev.rssi} dBm</span>
-                                  <div className="w-8 h-1.5 rounded-full bg-surface-2 overflow-hidden shrink-0">
-                                    <div
-                                      className={cn('h-full rounded-full', rssiColorClass(dev.rssi))}
-                                      style={{ width: `${rssiPercent(dev.rssi)}%` }}
-                                    />
-                                  </div>
-                                  <MiniSparkline samples={dev.rssiHistory} />
-                                </div>
-                              </td>
-                              <td className="px-3 py-2 text-[11px] text-fg-muted whitespace-nowrap">
-                                {dev.txPwr === null ? '—' : `${dev.txPwr} dBm`}
-                              </td>
-                              <td className="px-3 py-2">
-                                <div className="flex flex-wrap gap-1 max-w-[160px]">
-                                  {dev.svc.length === 0 ? (
-                                    <span className="text-fg-subtle">—</span>
-                                  ) : (
-                                    dev.svc.slice(0, 3).map((u) => (
-                                      <span
-                                        key={u}
-                                        title={u}
-                                        className="px-1.5 py-0.2 rounded bg-surface-2 border border-line text-[10px] text-accent-fg"
-                                      >
-                                        {u.length > 8 ? `${u.slice(0, 8)}…` : u}
-                                      </span>
-                                    ))
-                                  )}
-                                </div>
-                              </td>
-                              <td className="px-3 py-2 text-[11px] text-fg-subtle whitespace-nowrap">
-                                {dev.packetCount} · {dev.stale ? 'stale' : formatAge(dev.lastSeenMs, nowMs)}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
+            <RfDeviceTables
+              showWifi={showWifi}
+              showBle={showBle}
+              filteredWifi={filteredWifi}
+              filteredBle={filteredBle}
+              nowMs={nowMs}
+              onToggleWifiSort={toggleWifiSort}
+              onToggleBleSort={toggleBleSort}
+              onExportWifiCsv={handleExportWifiCsv}
+              onExportBleCsv={handleExportBleCsv}
+            />
           </>
         )}
       </div>

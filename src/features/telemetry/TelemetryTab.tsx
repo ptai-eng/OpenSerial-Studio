@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Activity, RotateCcw, LayoutGrid, Columns2, Square, Zap, Loader2 } from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
-import { ChartWidget } from '../../components/widgets/ChartWidget';
 import { TextWidget } from '../../components/widgets/TextWidget';
 import { EmptyState } from '../../components/shell/EmptyState';
+import { LazyChunkErrorBoundary } from '../../components/ui/LazyChunkErrorBoundary';
 import { cn } from '../../lib/utils';
+
+const loadChartWidget = () => import('../../components/widgets/ChartWidget');
+const LazyChartWidget = lazy(() => loadChartWidget().then((m) => ({ default: m.ChartWidget })));
 
 interface TelemetryTabProps {
   isActive: boolean;
@@ -30,8 +33,15 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
   const bufferMode = useStudioStore((s) => s.bufferMode);
   const baudRate = useStudioStore((s) => s.baudRate);
   const activeProtocol = useStudioStore((s) => s.activeProtocol);
+  const status = useStudioStore((s) => s.status);
 
   const [columns, setColumns] = useState<1 | 2 | 3>(2);
+
+  useEffect(() => {
+    if (status === 'connecting' || status === 'connected') {
+      void loadChartWidget();
+    }
+  }, [status]);
 
   const widgetList = Array.from(widgets.values());
 
@@ -162,15 +172,27 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
                   : undefined;
               const currentDisplayType = savedPref || fallbackType || 'line';
               return (
-                <ChartWidget
-                  key={widget.id}
-                  label={widget.label}
-                  value={widget.value as number}
-                  unit={widget.unit}
-                  history={widget.history}
-                  displayType={currentDisplayType}
-                  onChangeType={(type) => setWidgetPref(widget.id, type)}
-                />
+                <LazyChunkErrorBoundary key={widget.id} label="Chart Widget">
+                  <Suspense
+                    fallback={
+                      <div
+                        className={cn(
+                          'rounded-xl border border-line bg-surface shadow-card animate-pulse',
+                          currentDisplayType === 'fft' ? 'min-h-[330px]' : 'h-76',
+                        )}
+                      />
+                    }
+                  >
+                    <LazyChartWidget
+                      label={widget.label}
+                      value={widget.value as number}
+                      unit={widget.unit}
+                      history={widget.history}
+                      displayType={currentDisplayType}
+                      onChangeType={(type) => setWidgetPref(widget.id, type)}
+                    />
+                  </Suspense>
+                </LazyChunkErrorBoundary>
               );
             }
             return <TextWidget key={widget.id} label={widget.label} value={widget.value} />;
