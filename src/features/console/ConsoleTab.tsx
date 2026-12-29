@@ -30,7 +30,6 @@ import { cn } from '../../lib/utils';
 type LineEnding = '\n' | '\r\n' | '\r' | '';
 
 interface ConsoleTabProps {
-  logs: TerminalLogItem[];
   isActive: boolean;
   onClear: () => void;
   onSend: (payload: string) => void;

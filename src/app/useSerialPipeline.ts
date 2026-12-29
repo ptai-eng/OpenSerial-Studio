@@ -17,7 +17,6 @@ import {
   extractPixelsFromJson,
   RESOLUTION_PRESETS,
   StatefulBinaryDemuxer,
-  type PixelData,
 } from '../lib/framebuffer';
 import {
   extractWidgetsFromBatch,
@@ -73,8 +72,6 @@ export interface UseSerialPipelineParams {
 }
 
 export interface UseSerialPipelineResult {
-  logs: TerminalLogEntry[];
-  incomingPixelsBatch: PixelData[];
   hasPixels: boolean;
   handleClearConsole: () => void;
   handleClearDashboard: () => void;
@@ -151,12 +148,10 @@ export function useSerialPipeline({
   const lastAnnouncedBoardRef = useRef<string | null>(null);
 
   // Fast Buffering Queues between 50ms UI frames
-  const logsBuffer = useRef<TerminalLogEntry[]>([]);
   const payloadQueueRef = useRef<ParsedTelemetryFrame[]>([]);
   const telemetryTimestampsRef = useRef<number[]>([]);
   const latestRawChunkRef = useRef<Uint8Array | null>(null);
   const binaryDemuxerRef = useRef<StatefulBinaryDemuxer>(new StatefulBinaryDemuxer());
-  const incomingPixelsBufferRef = useRef<PixelData[]>([]);
   const rfEventsBufferRef = useRef<RfEvent[]>([]);
   const rfBenchEventsBufferRef = useRef<RfBenchEvent[]>([]);
   const shieldEventsBufferRef = useRef<VirtualShieldPatch[]>([]);
@@ -168,9 +163,7 @@ export function useSerialPipeline({
     }),
   );
 
-  const [incomingPixelsBatch, setIncomingPixelsBatch] = useState<PixelData[]>([]);
   const [hasPixels, setHasPixels] = useState(false);
-  const [logs, setLogs] = useState<TerminalLogEntry[]>([]);
 
   useEffect(() => {
     const scheduler = shieldTxSchedulerRef.current;
@@ -204,8 +197,6 @@ export function useSerialPipeline({
         pendingN: null,
         pendingSinceMs: null,
       };
-      logsBuffer.current = [];
-      setLogs([]);
       clearLogs();
       useStudioStore.getState().rateMeter.reset();
       if (clearRecorder) {
@@ -219,10 +210,8 @@ export function useSerialPipeline({
     clearTelemetryAndLogs(!isRecordingRef.current);
     framebufferStore.clear();
     framebufferStore.resetStudioResolutionAuto();
-    incomingPixelsBufferRef.current = [];
     binaryDemuxerRef.current = new StatefulBinaryDemuxer();
     latestRawChunkRef.current = null;
-    setIncomingPixelsBatch([]);
     setHasPixels(false);
     rfEventsBufferRef.current = [];
     rfBenchEventsBufferRef.current = [];
@@ -296,7 +285,6 @@ export function useSerialPipeline({
       if (pixels.length > 0) {
         const studioState = useStudioStore.getState();
         studioState.rateMeter.record(0, pixels.length * 8);
-        incomingPixelsBufferRef.current.push(...pixels);
         framebufferStore.putPixels(pixels);
         setHasPixels(true);
         markNewPixels(true);
@@ -316,7 +304,6 @@ export function useSerialPipeline({
         isMcpTx,
         rawBytes,
       };
-      logsBuffer.current.push(entry);
       pushLog(entry);
 
       if (!isMcpTx) {
@@ -349,7 +336,6 @@ export function useSerialPipeline({
         if (studioAnnouncement) {
           if (hasStudioBoardChanged(lastAnnouncedBoardRef.current, studioAnnouncement.board)) {
             resetLiveDeviceData();
-            logsBuffer.current.push(entry);
             pushLog(entry);
           }
           lastAnnouncedBoardRef.current = studioAnnouncement.board;
@@ -376,7 +362,6 @@ export function useSerialPipeline({
             const parsedObj = JSON.parse(data);
             const pxs = extractPixelsFromJson(parsedObj);
             if (pxs.length > 0) {
-              incomingPixelsBufferRef.current.push(...pxs);
               framebufferStore.putPixels(pxs);
               setHasPixels(true);
               markNewPixels(true);
@@ -455,11 +440,6 @@ export function useSerialPipeline({
   // UI Refresh Loop (20 FPS = 50ms)
   useEffect(() => {
     const interval = setInterval(() => {
-      if (logsBuffer.current.length > 0) {
-        const incomingLogs = logsBuffer.current;
-        logsBuffer.current = [];
-        setLogs((prev) => [...prev, ...incomingLogs].slice(-500));
-      }
       if (payloadQueueRef.current.length > 0) {
         const batch = payloadQueueRef.current;
         payloadQueueRef.current = [];
@@ -468,11 +448,6 @@ export function useSerialPipeline({
         setWidgets((currentWidgets) =>
           extractWidgetsFromBatch(batch, currentWidgets, bufferSizeRef.current),
         );
-      }
-      if (incomingPixelsBufferRef.current.length > 0) {
-        const drained = incomingPixelsBufferRef.current;
-        incomingPixelsBufferRef.current = [];
-        setIncomingPixelsBatch(drained);
       }
       if (rfEventsBufferRef.current.length > 0) {
         const rfBatch = rfEventsBufferRef.current;
@@ -518,8 +493,6 @@ export function useSerialPipeline({
   }, [status, sessionId, readLoop]);
 
   const handleClearConsole = useCallback(() => {
-    logsBuffer.current = [];
-    setLogs([]);
     clearLogs();
   }, [clearLogs]);
 
@@ -529,7 +502,6 @@ export function useSerialPipeline({
 
   const handleClearCanvas = useCallback(() => {
     framebufferStore.clear();
-    setIncomingPixelsBatch([]);
     setHasPixels(false);
   }, []);
 
@@ -541,7 +513,6 @@ export function useSerialPipeline({
         isTx: true,
         rawBytes: new TextEncoder().encode(data),
       };
-      logsBuffer.current.push(entry);
       pushLog(entry);
       write(data);
     },
@@ -556,7 +527,6 @@ export function useSerialPipeline({
         isTx: true,
         rawBytes: bytes,
       };
-      logsBuffer.current.push(entry);
       pushLog(entry);
       writeBytes(bytes);
     },
@@ -576,7 +546,6 @@ export function useSerialPipeline({
       if (!outcome.ok) {
         return { ok: false, error: outcome.error };
       }
-      logsBuffer.current.push(outcome.entry);
       pushLog(outcome.entry);
       return { ok: true };
     },
@@ -605,8 +574,6 @@ export function useSerialPipeline({
   );
 
   return {
-    logs,
-    incomingPixelsBatch,
     hasPixels,
     handleClearConsole,
     handleClearDashboard,

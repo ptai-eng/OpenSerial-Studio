@@ -1,9 +1,7 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { realpath } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, WebSocket } from 'ws';
 import { VirtualMcuSimulator, type SimulationScenario } from './virtualMcu.ts';
-import { BRIDGE_VERSION } from './version.ts';
 import {
   RF_BENCH_DEFAULT_HOST,
   RF_BENCH_DEFAULT_TCP_PORT,
@@ -13,63 +11,38 @@ import {
 } from './rfBenchServer.ts';
 import {
   ALLOWED_SIM_SCENARIOS,
-  filterPhysicalLinuxPorts,
-  isAllowedLinuxRealDevicePath,
-  isHostAllowed,
-  isOriginAllowed,
-  isTokenValid,
   isValidBaudRate,
-  mergeLinuxByIdPorts,
-  probeLinuxTtySRealDriverSet,
-  readLinuxSerialById,
   sendJson,
-  serveStatic,
   type HostTrustOptions,
 } from './httpServer.ts';
 import {
-  parseSerialPayloadDetailed,
-  extractWidgetsFromBatch,
-  splitSerialFrames,
-  shouldFlushUnframedBuffer,
-  toHexString,
-  parseHexInput,
-  type ParsedTelemetryFrame,
-  type WidgetConfig,
-} from '../src/lib/parser.ts';
+  attachPhysicalPortStreamHandlers,
+  buildHostTrustOptions,
+  createDefaultVirtualPorts,
+  enumerateBridgePorts,
+  handleBridgeHttpRequest,
+  validateWsUpgradeRequest,
+  verifyPhysicalSerialPortTarget,
+  type SerialPortInfo,
+} from './muxTransport.ts';
 import {
-  analyzeSignalAndSpectrum,
-  type SignalMetrics,
-} from '../src/lib/dsp.ts';
+  BridgeTelemetryState,
+  type ConsoleLogEntry,
+  type RfTelemetrySummary,
+  type TelemetrySummaryResponse,
+  type VirtualShieldTelemetrySummary,
+} from './telemetryState.ts';
+import { parseHexInput, toHexString } from '../src/lib/parser.ts';
 import { StatefulBinaryDemuxer } from '../src/lib/framebuffer.ts';
 import { redactSensitiveSerialText } from '../src/lib/firmwareManifest.ts';
-import {
-  parseStudioAnnouncement,
-  type StudioDeviceState,
-} from '../src/lib/studioSync.ts';
-import {
-  applyVirtualShieldPatch,
-  createInitialShieldOutputState,
-  parseVirtualShieldEvent,
-  type VirtualShieldOutputState,
-} from '../src/lib/virtualShield.ts';
-import {
-  applyRfBatch,
-  createInitialRfDataState,
-  parseRfEvent,
-  type RfDataState,
-} from '../src/lib/rf.ts';
 
-export interface SerialPortInfo {
-  path: string;
-  manufacturer?: string;
-  serialNumber?: string;
-  vendorId?: string;
-  productId?: string;
-  pnpId?: string;
-  isVirtual?: boolean;
-  byIdPath?: string;
-  label?: string;
-}
+export type {
+  ConsoleLogEntry,
+  RfTelemetrySummary,
+  SerialPortInfo,
+  TelemetrySummaryResponse,
+  VirtualShieldTelemetrySummary,
+};
 
 export interface SerialMultiplexerOptions {
   wsPort?: number;
@@ -100,92 +73,6 @@ export interface MultiplexerStatus {
   rfBench?: RfBenchServerStatus;
 }
 
-export interface ConsoleLogEntry {
-  timestamp: number;
-  direction: 'rx' | 'tx';
-  origin?: 'web' | 'mcp';
-  text: string;
-}
-
-export interface VirtualShieldTelemetrySummary {
-  lcdRows: string[];
-  lcdBacklight: boolean;
-  seg7: string;
-  leds: boolean[];
-  rgb: [number, number, number];
-  servoDeg: number;
-  buzzer: {
-    freq: number;
-    on: boolean;
-  };
-  rxPacketCount: number;
-  lastRxAtMs: number | null;
-}
-
-export interface RfTelemetrySummary {
-  mode: RfDataState['mode'];
-  scanning: boolean;
-  autoScan: boolean;
-  wifiSaved: boolean | null;
-  savedSsid: string;
-  completedScans: number;
-  totalRfEvents: number;
-  wifiApCount: number;
-  bleDeviceCount: number;
-  topWifiAps: Array<{
-    ssid: string;
-    bssid: string;
-    ch: number;
-    bw: number;
-    rssi: number;
-    auth: string;
-    stale: boolean;
-  }>;
-  topBleDevices: Array<{
-    mac: string;
-    name: string;
-    rssi: number;
-    advType: string;
-    packetCount: number;
-    stale: boolean;
-  }>;
-  wifiApsTruncated: boolean;
-  bleDevicesTruncated: boolean;
-}
-
-export interface TelemetrySummaryResponse {
-  activePort: string | null;
-  status: string;
-  channels: Record<string, {
-    latestValue: number | string | boolean;
-    unit?: string;
-    metrics?: SignalMetrics;
-    sampleCount: number;
-  }>;
-  recentFrames?: ParsedTelemetryFrame[];
-  studioDevice: StudioDeviceState | null;
-  virtualShield: VirtualShieldTelemetrySummary | null;
-  rf: RfTelemetrySummary | null;
-  recentLogs: ConsoleLogEntry[];
-  coverage: {
-    completeness: 'complete' | 'partial';
-    bufferedFrames: number;
-    droppedFrames: number;
-    bufferedLogs: number;
-    droppedLogs: number;
-    hasStudioDevice: boolean;
-    hasVirtualShield: boolean;
-    hasRfState: boolean;
-  };
-  residual_unknowns: string[];
-  _meta: {
-    provenance: {
-      untrusted_content: boolean;
-      source: string;
-    };
-  };
-}
-
 export class SerialMultiplexer {
   public status: MultiplexerStatus['status'] = 'disconnected';
   public activePort: string | null = null;
@@ -198,28 +85,10 @@ export class SerialMultiplexer {
   private simulator: VirtualMcuSimulator | null = null;
   private physicalPort: any = null;
   private demuxer: StatefulBinaryDemuxer = new StatefulBinaryDemuxer();
-  private cachedPorts: SerialPortInfo[] = [
-    { path: 'sim://dsp_harmonics', manufacturer: 'OpenSerial Simulation', isVirtual: true },
-    { path: 'sim://pid_motor', manufacturer: 'OpenSerial Simulation', isVirtual: true },
-    { path: 'sim://iot_env', manufacturer: 'OpenSerial Simulation', isVirtual: true },
-    { path: 'sim://raymarcher_gpu', manufacturer: 'OpenSerial Simulation', isVirtual: true },
-    { path: 'sim://wireless_rf', manufacturer: 'OpenSerial Simulation', isVirtual: true },
-    { path: 'sim://virtual_shield', manufacturer: 'OpenSerial Simulation', isVirtual: true },
-  ];
+  private cachedPorts: SerialPortInfo[] = createDefaultVirtualPorts();
+  private telemetry = new BridgeTelemetryState(256);
 
-  private frameBuffer: ParsedTelemetryFrame[] = [];
-  private widgetsMap: Map<string, WidgetConfig> = new Map();
-  private rawBytesBuffer: Uint8Array[] = [];
-  private studioDevice: StudioDeviceState | null = null;
-  private virtualShieldState: VirtualShieldOutputState | null = null;
-  private rfState: RfDataState | null = null;
-  private consoleLogs: ConsoleLogEntry[] = [];
-  private droppedConsoleLogs = 0;
-
-  private totalFramesReceived = 0;
   private totalCommandsSent = 0;
-  private droppedFrames = 0;
-  private maxBufferedFrames = 256;
   private connectSeq = 0;
 
   // Rate Limiting & DoS caps
@@ -230,10 +99,6 @@ export class SerialMultiplexer {
   private static readonly MAX_TX_BYTES = 4096;
   private static readonly MAX_TX_ECHO_CHARS = 512;
   private static readonly MAX_CLIENT_BUFFERED_BYTES = 1024 * 1024;
-  private static readonly MAX_BRIDGE_WIDGETS = 256;
-  private static readonly MAX_INCOMING_LINE_CHARS = 8192;
-  private static readonly MAX_CONSOLE_LOGS = 200;
-  private static readonly MAX_CONSOLE_LOG_CHARS = 512;
 
   public wsPort: number;
   public wsHost: string;
@@ -281,82 +146,7 @@ export class SerialMultiplexer {
   }
 
   private getHostTrustOptions(): HostTrustOptions {
-    const trustedHosts = [...this.publicHosts];
-    for (const origin of this.allowedOrigins) {
-      try {
-        trustedHosts.push(new URL(origin).hostname);
-      } catch {
-        // Ignore malformed configured origins
-      }
-    }
-    if (this.wsHost && this.wsHost !== '0.0.0.0' && this.wsHost !== '::') {
-      trustedHosts.push(this.wsHost);
-    }
-    return {
-      trustedHosts,
-      allowPrivateIpHosts: this.wsHost === '0.0.0.0' || this.wsHost === '::',
-    };
-  }
-
-  private isLoopbackRemoteAddress(remoteAddress: string | undefined): boolean {
-    if (!remoteAddress) return false;
-    return (
-      remoteAddress === '127.0.0.1' ||
-      remoteAddress === '::1' ||
-      remoteAddress === '::ffff:127.0.0.1'
-    );
-  }
-
-  private async handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (!isHostAllowed(req.headers.host, this.getHostTrustOptions())) {
-      sendJson(res, 403, { ok: false, error: 'Forbidden Host' }, req.method === 'HEAD');
-      return;
-    }
-
-    const rawPath = (req.url ?? '/').split('?')[0] || '/';
-
-    if (rawPath === '/api/health') {
-      if (req.method !== 'GET' && req.method !== 'HEAD') {
-        res.setHeader('Allow', 'GET, HEAD');
-        sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
-        return;
-      }
-      const isAuthed = !this.authToken || isTokenValid(this.authToken, null, req.headers.authorization);
-      if (!isAuthed) {
-        sendJson(res, 200, { ok: true }, req.method === 'HEAD');
-        return;
-      }
-      sendJson(
-        res,
-        200,
-        {
-          ok: true,
-          version: BRIDGE_VERSION,
-          status: this.status,
-          activePort: this.activePort,
-          clients: this.wsClients.size,
-          rfBench: this.getRfBenchStatus(),
-        },
-        req.method === 'HEAD',
-      );
-      return;
-    }
-
-    if (this.staticDir) {
-      await serveStatic(req, res, this.staticDir, rawPath);
-      return;
-    }
-
-    sendJson(
-      res,
-      404,
-      {
-        ok: false,
-        error: 'Not Found',
-        hint: 'Pass --static-dir dist to serve the Web UI on this port, or connect via WebSocket on /ws.',
-      },
-      req.method === 'HEAD',
-    );
+    return buildHostTrustOptions(this.wsHost, this.publicHosts, this.allowedOrigins);
   }
 
   /**
@@ -374,7 +164,15 @@ export class SerialMultiplexer {
           // Prevent unhandled WS server errors from terminating the bridge daemon
         });
         this.httpServer = createServer((req, res) => {
-          this.handleHttpRequest(req, res).catch(() => {
+          handleBridgeHttpRequest(req, res, {
+            authToken: this.authToken,
+            staticDir: this.staticDir,
+            status: this.status,
+            activePort: this.activePort,
+            clientCount: this.wsClients.size,
+            hostTrustOptions: this.getHostTrustOptions(),
+            getRfBenchStatus: () => this.getRfBenchStatus(),
+          }).catch(() => {
             if (!res.headersSent) {
               sendJson(res, 500, { ok: false, error: 'Internal Server Error' });
             } else {
@@ -395,7 +193,6 @@ export class SerialMultiplexer {
             }
           });
 
-          // Send immediate handshake with current status and enumerated ports
           this.listPorts().then(() => {
             this.sendToClient(ws, {
               type: 'status',
@@ -404,34 +201,7 @@ export class SerialMultiplexer {
           });
 
           ws.on('message', (data) => {
-            try {
-              const msg = JSON.parse(data.toString());
-              if (!msg || typeof msg !== 'object') return;
-              if (msg.type === 'tx_command' && typeof msg.payload === 'string') {
-                this.sendCommand(msg.payload, 'web');
-              } else if (msg.type === 'tx_raw_hex' && typeof msg.hex === 'string') {
-                if (msg.hex.length <= SerialMultiplexer.MAX_TX_BYTES * 3 + 64) {
-                  const rawBytes = parseHexInput(msg.hex);
-                  if (rawBytes) {
-                    this.sendRawBytes(rawBytes, 'web');
-                  }
-                }
-              } else if (msg.type === 'connect' && typeof msg.port === 'string') {
-                const baud = typeof msg.baudRate === 'number' ? msg.baudRate : 115200;
-                this.connectPort(msg.port, baud);
-              } else if (msg.type === 'release_port') {
-                this.releasePort();
-              } else if (msg.type === 'list_ports') {
-                this.listPorts().then((ports) => {
-                  this.sendToClient(ws, { type: 'ports_list', ports });
-                  this.broadcastStatus();
-                });
-              } else if (msg.type === 'disconnect') {
-                this.disconnect();
-              }
-            } catch {
-              // Ignore invalid client messages
-            }
+            this.handleClientWsMessage(ws, data.toString());
           });
 
           ws.on('close', () => {
@@ -448,59 +218,22 @@ export class SerialMultiplexer {
             }
           });
 
-          if (this.wsClients.size >= this.maxWsClients) {
-            socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
-            socket.destroy();
-            return;
-          }
+          const check = validateWsUpgradeRequest({
+            url: req.url,
+            hostHeader: req.headers.host,
+            originHeader: req.headers.origin,
+            authorizationHeader: req.headers.authorization,
+            forwardedHostHeader: req.headers['x-forwarded-host'],
+            remoteAddress: req.socket.remoteAddress,
+            clientCount: this.wsClients.size,
+            maxWsClients: this.maxWsClients,
+            authToken: this.authToken,
+            allowedOrigins: this.allowedOrigins,
+            hostTrustOptions: this.getHostTrustOptions(),
+          });
 
-          let parsedUrl: URL;
-          try {
-            parsedUrl = new URL(req.url ?? '/', 'http://localhost');
-          } catch {
-            socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
-            socket.destroy();
-            return;
-          }
-
-          if (parsedUrl.pathname !== '/ws' && parsedUrl.pathname !== '/') {
-            socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
-            socket.destroy();
-            return;
-          }
-
-          const hostOptions = this.getHostTrustOptions();
-          if (!isHostAllowed(req.headers.host, hostOptions)) {
-            socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-            socket.destroy();
-            return;
-          }
-
-          const rawForwardedHost = this.isLoopbackRemoteAddress(req.socket.remoteAddress)
-            ? req.headers['x-forwarded-host']
-            : undefined;
-          const forwardedHost = Array.isArray(rawForwardedHost)
-            ? rawForwardedHost.join(',')
-            : rawForwardedHost;
-
-          const allowLoopbackOrigins =
-            process.env.NODE_ENV !== 'production' && !forwardedHost;
-
-          if (
-            !isOriginAllowed(
-              req.headers.origin,
-              [req.headers.host, forwardedHost],
-              this.allowedOrigins,
-              { ...hostOptions, allowLoopbackOrigins },
-            )
-          ) {
-            socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-            socket.destroy();
-            return;
-          }
-
-          if (!isTokenValid(this.authToken, parsedUrl.searchParams.get('token'), req.headers.authorization)) {
-            socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+          if (!check.allowed) {
+            socket.write(`HTTP/1.1 ${check.httpStatus} ${check.statusText}\r\nConnection: close\r\n\r\n`);
             socket.destroy();
             return;
           }
@@ -562,6 +295,37 @@ export class SerialMultiplexer {
     });
   }
 
+  private handleClientWsMessage(ws: WebSocket, rawText: string): void {
+    try {
+      const msg = JSON.parse(rawText);
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'tx_command' && typeof msg.payload === 'string') {
+        this.sendCommand(msg.payload, 'web');
+      } else if (msg.type === 'tx_raw_hex' && typeof msg.hex === 'string') {
+        if (msg.hex.length <= SerialMultiplexer.MAX_TX_BYTES * 3 + 64) {
+          const rawBytes = parseHexInput(msg.hex);
+          if (rawBytes) {
+            this.sendRawBytes(rawBytes, 'web');
+          }
+        }
+      } else if (msg.type === 'connect' && typeof msg.port === 'string') {
+        const baud = typeof msg.baudRate === 'number' ? msg.baudRate : 115200;
+        this.connectPort(msg.port, baud);
+      } else if (msg.type === 'release_port') {
+        this.releasePort();
+      } else if (msg.type === 'list_ports') {
+        this.listPorts().then((ports) => {
+          this.sendToClient(ws, { type: 'ports_list', ports });
+          this.broadcastStatus();
+        });
+      } else if (msg.type === 'disconnect') {
+        this.disconnect();
+      }
+    } catch {
+      // Ignore invalid client messages
+    }
+  }
+
   public stopServer(): Promise<void> {
     return new Promise((resolve) => {
       this.disconnect();
@@ -605,57 +369,12 @@ export class SerialMultiplexer {
     });
   }
 
-  /**
-   * Lists available physical COM ports (including stable Linux /dev/serial/by-id symlinks)
-   * and virtual simulation channels.
-   */
   public async listPorts(): Promise<SerialPortInfo[]> {
-    const ports: SerialPortInfo[] = [
-      { path: 'sim://dsp_harmonics', manufacturer: 'OpenSerial Simulation', isVirtual: true },
-      { path: 'sim://pid_motor', manufacturer: 'OpenSerial Simulation', isVirtual: true },
-      { path: 'sim://iot_env', manufacturer: 'OpenSerial Simulation', isVirtual: true },
-      { path: 'sim://raymarcher_gpu', manufacturer: 'OpenSerial Simulation', isVirtual: true },
-      { path: 'sim://wireless_rf', manufacturer: 'OpenSerial Simulation', isVirtual: true },
-      { path: 'sim://virtual_shield', manufacturer: 'OpenSerial Simulation', isVirtual: true },
-    ];
-
-    try {
-      // Dynamically load serialport if installed in environment
-      // @ts-ignore
-      const { SerialPort } = await import('serialport').catch(() => ({ SerialPort: null }));
-      if (SerialPort && typeof SerialPort.list === 'function') {
-        const physical = await SerialPort.list();
-        for (const p of physical) {
-          ports.push({
-            path: p.path,
-            manufacturer: p.manufacturer,
-            serialNumber: p.serialNumber,
-            vendorId: p.vendorId,
-            productId: p.productId,
-            pnpId: p.pnpId,
-            isVirtual: false,
-          });
-        }
-      }
-    } catch {
-      // serialport not available; virtual ports always available
-    }
-
-    const byIdMap = await readLinuxSerialById();
-    const realTtyS = this.showAllPorts ? new Set<string>() : await probeLinuxTtySRealDriverSet(ports);
-    const filteredPorts = filterPhysicalLinuxPorts(ports, byIdMap, {
-      showAll: this.showAllPorts,
-      hasRealDriver: (portPath) => realTtyS.has(portPath),
-    });
-    const mergedPorts = mergeLinuxByIdPorts(filteredPorts, byIdMap);
-
+    const mergedPorts = await enumerateBridgePorts(this.showAllPorts);
     this.cachedPorts = mergedPorts;
     return mergedPorts;
   }
 
-  /**
-   * Connects to a physical COM port or a virtual simulator channel.
-   */
   public async connect(portName: string, baudRate = 115200): Promise<boolean> {
     return this.connectPort(portName, baudRate);
   }
@@ -671,7 +390,7 @@ export class SerialMultiplexer {
     this.disconnect();
     const seq = this.connectSeq;
     this.demuxer.reset();
-    this.resetSessionDomainState();
+    this.telemetry.resetSession();
 
     if (normalizedPort.startsWith('sim://')) {
       const scenario = normalizedPort.slice('sim://'.length);
@@ -696,37 +415,17 @@ export class SerialMultiplexer {
       return true;
     }
 
-    // Physical Serial Port connection: strictly allowlist against enumerated ports
     const ports = await this.listPorts();
     if (seq !== this.connectSeq) return false;
 
-    const matchedPort = ports.find(
-      (p) => !p.isVirtual && (p.path === normalizedPort || p.byIdPath === normalizedPort),
-    );
-    if (!matchedPort) {
-      console.warn('[OpenSerial Bridge] Rejected unenumerated serial port path:', normalizedPort);
+    const targetAllowed = await verifyPhysicalSerialPortTarget(normalizedPort, ports);
+    if (!targetAllowed) {
       this.status = 'error';
       this.broadcastStatus();
       return false;
     }
-
-    if (process.platform === 'linux') {
-      try {
-        const realDev = await realpath(normalizedPort);
-        if (!isAllowedLinuxRealDevicePath(realDev)) {
-          console.warn('[OpenSerial Bridge] Rejected disallowed Linux device target:', realDev);
-          this.status = 'error';
-          this.broadcastStatus();
-          return false;
-        }
-      } catch {
-        this.status = 'error';
-        this.broadcastStatus();
-        return false;
-      }
-    }
-
     if (seq !== this.connectSeq) return false;
+
     this.activePort = normalizedPort;
     this.baudRate = baudRate;
     this.status = 'connecting';
@@ -747,50 +446,23 @@ export class SerialMultiplexer {
         autoOpen: true,
       });
 
-      this.physicalPort.on('open', () => {
-        this.status = 'connected';
-        this.broadcastStatus();
+      attachPhysicalPortStreamHandlers(this.physicalPort, this.demuxer, {
+        onOpen: () => {
+          this.status = 'connected';
+          this.broadcastStatus();
+        },
+        onRawPixelsOnly: (rawHex, timestamp) => {
+          this.broadcast({ type: 'rx_raw', rawHex, timestamp });
+        },
+        onLine: (frameLine, rawBytes) => {
+          this.handleIncomingData(frameLine, rawBytes);
+        },
+        onError: (err) => {
+          console.error('Physical Port Error:', err.message);
+          this.status = 'error';
+          this.broadcastStatus();
+        },
       });
-
-      let lineBuffer = '';
-      const textDecoder = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true });
-
-      this.physicalPort.on('data', (chunk: Buffer) => {
-        const rawBytes = new Uint8Array(chunk);
-        const { pixels, cleanTextBytes } = this.demuxer.push(rawBytes);
-
-        // If binary pixel packets were extracted and there are no text lines, broadcast raw chunk immediately
-        if (pixels.length > 0 && cleanTextBytes.length === 0) {
-          this.broadcast({
-            type: 'rx_raw',
-            rawHex: toHexString(rawBytes),
-            timestamp: Date.now(),
-          });
-        }
-
-        if (cleanTextBytes.length > 0) {
-          lineBuffer += textDecoder.decode(cleanTextBytes, { stream: true });
-          const { frames, remainder } = splitSerialFrames(lineBuffer);
-          lineBuffer = remainder;
-
-          for (const frameLine of frames) {
-            this.handleIncomingData(frameLine, rawBytes);
-          }
-
-          if (lineBuffer.length > 0 && shouldFlushUnframedBuffer(lineBuffer)) {
-            const flushed = lineBuffer;
-            lineBuffer = '';
-            this.handleIncomingData(flushed, rawBytes);
-          }
-        }
-      });
-
-      this.physicalPort.on('error', (err: Error) => {
-        console.error('Physical Port Error:', err.message);
-        this.status = 'error';
-        this.broadcastStatus();
-      });
-
       return true;
     } catch (err: any) {
       console.warn('Could not open physical serial port:', err?.message || err);
@@ -800,10 +472,6 @@ export class SerialMultiplexer {
     }
   }
 
-  /**
-   * Releases port lock temporarily (for flashing firmware with external tool)
-   * without destroying multiplexer state.
-   */
   public async releasePortForFlash(): Promise<boolean> {
     return this.releasePort();
   }
@@ -844,13 +512,9 @@ export class SerialMultiplexer {
     this.broadcastStatus();
   }
 
-  /**
-   * Sends command down to device/simulator and notifies all WebSocket clients.
-   */
   public sendCommand(commandText: string, origin: 'web' | 'mcp' = 'web'): boolean {
     const now = Date.now();
     if (now - this.lastCommandTimestamp < this.minCommandIntervalMs) {
-      // Throttle excessive command bursts
       return false;
     }
 
@@ -859,7 +523,6 @@ export class SerialMultiplexer {
       return false;
     }
     this.lastCommandTimestamp = now;
-
     this.totalCommandsSent++;
 
     if (this.isVirtual && this.simulator) {
@@ -874,14 +537,13 @@ export class SerialMultiplexer {
         ? `${redactedCommand.slice(0, SerialMultiplexer.MAX_TX_ECHO_CHARS)}…`
         : redactedCommand;
 
-    this.appendConsoleLog({
+    this.telemetry.appendConsoleLog({
       timestamp: now,
       direction: 'tx',
       origin,
       text: echoText,
     });
 
-    // Broadcast TX notification to all Web UI clients
     this.broadcast({
       type: 'tx_echo',
       origin,
@@ -892,9 +554,6 @@ export class SerialMultiplexer {
     return true;
   }
 
-  /**
-   * Sends raw binary bytes (e.g. Modbus RTU, custom bootloader frames) without UTF-8 loss.
-   */
   public sendRawBytes(bytes: Uint8Array, origin: 'web' | 'mcp' = 'web'): boolean {
     if (!bytes || bytes.length === 0 || bytes.length > SerialMultiplexer.MAX_TX_BYTES) {
       return false;
@@ -910,13 +569,12 @@ export class SerialMultiplexer {
       this.physicalPort.write(Buffer.from(bytes));
     }
 
-    const previewBytes =
-      bytes.length > 128 ? bytes.subarray(0, 128) : bytes;
+    const previewBytes = bytes.length > 128 ? bytes.subarray(0, 128) : bytes;
     const hex = toHexString(previewBytes);
     const suffix = bytes.length > 128 ? ` … (+${bytes.length - 128}B)` : '';
     const hexText = `[HEX] ${hex}${suffix}`;
 
-    this.appendConsoleLog({
+    this.telemetry.appendConsoleLog({
       timestamp: now,
       direction: 'tx',
       origin,
@@ -934,237 +592,23 @@ export class SerialMultiplexer {
     return true;
   }
 
-  private resetSessionDomainState(): void {
-    this.frameBuffer = [];
-    this.widgetsMap = new Map();
-    this.rawBytesBuffer = [];
-    this.studioDevice = null;
-    this.virtualShieldState = null;
-    this.rfState = null;
-    this.consoleLogs = [];
-    this.droppedConsoleLogs = 0;
-    this.droppedFrames = 0;
-  }
-
-  private appendConsoleLog(entry: ConsoleLogEntry): void {
-    const scrubbed = redactSensitiveSerialText(entry.text);
-    const boundedText =
-      scrubbed.length > SerialMultiplexer.MAX_CONSOLE_LOG_CHARS
-        ? `${scrubbed.slice(0, SerialMultiplexer.MAX_CONSOLE_LOG_CHARS)}…`
-        : scrubbed;
-
-    this.consoleLogs.push({
-      ...entry,
-      text: boundedText,
-    });
-
-    if (this.consoleLogs.length > SerialMultiplexer.MAX_CONSOLE_LOGS) {
-      const evictCount = this.consoleLogs.length - SerialMultiplexer.MAX_CONSOLE_LOGS;
-      this.consoleLogs = this.consoleLogs.slice(evictCount);
-      this.droppedConsoleLogs += evictCount;
-    }
-  }
-
-  /**
-   * Public ingestion entry point for tests or stream adapters feeding a single serial line.
-   */
   public ingestIncomingLine(data: string, rawBytes?: Uint8Array): void {
     this.handleIncomingData(data, rawBytes);
   }
 
-  /**
-   * Ingests line of telemetry from physical UART or simulator.
-   */
   private handleIncomingData(data: string, rawBytes?: Uint8Array): void {
-    const now = Date.now();
-    this.totalFramesReceived++;
-
-    if (rawBytes) {
-      this.rawBytesBuffer.push(rawBytes);
-      if (this.rawBytesBuffer.length > 50) {
-        this.rawBytesBuffer = this.rawBytesBuffer.slice(-25);
-      }
-    }
-
-    const safeLine =
-      data.length > SerialMultiplexer.MAX_INCOMING_LINE_CHARS
-        ? data.slice(0, SerialMultiplexer.MAX_INCOMING_LINE_CHARS)
-        : data;
-
-    if (safeLine.trim().length > 0) {
-      this.appendConsoleLog({
-        timestamp: now,
-        direction: 'rx',
-        text: safeLine,
-      });
-    }
-
-    const studioAnnouncement = parseStudioAnnouncement(safeLine, now);
-    if (studioAnnouncement) {
-      this.studioDevice = studioAnnouncement;
-    } else {
-      const vsPatch = parseVirtualShieldEvent(safeLine);
-      if (vsPatch) {
-        const baseShield = this.virtualShieldState ?? createInitialShieldOutputState('16x2');
-        this.virtualShieldState = applyVirtualShieldPatch(baseShield, vsPatch, '16x2', now);
-      } else {
-        const rfEvent = parseRfEvent(safeLine);
-        if (rfEvent) {
-          const baseRf = this.rfState ?? createInitialRfDataState();
-          this.rfState = applyRfBatch(baseRf, [rfEvent], now);
-        }
-      }
-    }
-
-    const frame = parseSerialPayloadDetailed(safeLine);
-    if (frame) {
-      this.frameBuffer.push(frame);
-      if (this.frameBuffer.length > this.maxBufferedFrames) {
-        this.frameBuffer = this.frameBuffer.slice(-Math.floor(this.maxBufferedFrames / 2));
-        this.droppedFrames += Math.floor(this.maxBufferedFrames / 2);
-      }
-      this.widgetsMap = extractWidgetsFromBatch(
-        [frame],
-        this.widgetsMap,
-        128,
-        SerialMultiplexer.MAX_BRIDGE_WIDGETS,
-      );
-    }
-
-    // Broadcast raw and line stream to Web UI clients
+    const { safeLine, frame, timestamp } = this.telemetry.ingestLine(data, rawBytes);
     this.broadcast({
       type: 'rx_data',
       line: safeLine,
       rawHex: rawBytes ? toHexString(rawBytes) : undefined,
       frame,
-      timestamp: now,
+      timestamp,
     });
   }
 
-  /**
-   * Computes comprehensive telemetry, RF, Virtual Shield, Studio Auto-Sync, console logs,
-   * and DSP metrics according to rea-tool-design contract.
-   */
   public getTelemetry(detail: 'summary' | 'complete' = 'summary'): TelemetrySummaryResponse {
-    const channels: TelemetrySummaryResponse['channels'] = {};
-
-    for (const [key, widget] of this.widgetsMap.entries()) {
-      let metrics: SignalMetrics | undefined;
-      if (widget.type === 'chart' && widget.history.length >= 8) {
-        const dspResult = analyzeSignalAndSpectrum(widget.history, 'hann');
-        metrics = dspResult.metrics;
-      }
-
-      channels[key] = {
-        latestValue: widget.value,
-        unit: widget.unit,
-        metrics,
-        sampleCount: widget.history.length,
-      };
-    }
-
-    const recentFrames = detail === 'complete' ? this.frameBuffer.slice(-20) : this.frameBuffer.slice(-5);
-    const logLimit = detail === 'complete' ? 50 : 10;
-    const recentLogs = this.consoleLogs.slice(-logLimit);
-
-    const virtualShield: VirtualShieldTelemetrySummary | null = this.virtualShieldState
-      ? {
-          lcdRows: [...this.virtualShieldState.lcdRows],
-          lcdBacklight: this.virtualShieldState.lcdBacklight,
-          seg7: this.virtualShieldState.seg7,
-          leds: [...this.virtualShieldState.leds],
-          rgb: [...this.virtualShieldState.rgb] as [number, number, number],
-          servoDeg: this.virtualShieldState.servoDeg,
-          buzzer: { ...this.virtualShieldState.buzzer },
-          rxPacketCount: this.virtualShieldState.rxPacketCount,
-          lastRxAtMs: this.virtualShieldState.lastRxAtMs,
-        }
-      : null;
-
-    let rf: RfTelemetrySummary | null = null;
-    if (this.rfState) {
-      const rfItemLimit = detail === 'complete' ? 40 : 10;
-      const allAps = Object.values(this.rfState.wifiAps).sort((a, b) => b.rssi - a.rssi);
-      const allBle = Object.values(this.rfState.bleDevices).sort((a, b) => b.rssi - a.rssi);
-      rf = {
-        mode: this.rfState.mode,
-        scanning: this.rfState.scanning,
-        autoScan: this.rfState.autoScan,
-        wifiSaved: this.rfState.wifiSaved,
-        savedSsid: this.rfState.savedSsid,
-        completedScans: this.rfState.completedScans,
-        totalRfEvents: this.rfState.totalRfEvents,
-        wifiApCount: allAps.length,
-        bleDeviceCount: allBle.length,
-        topWifiAps: allAps.slice(0, rfItemLimit).map((ap) => ({
-          ssid: ap.ssid,
-          bssid: ap.bssid,
-          ch: ap.ch,
-          bw: ap.bw,
-          rssi: ap.rssi,
-          auth: ap.auth,
-          stale: ap.stale,
-        })),
-        topBleDevices: allBle.slice(0, rfItemLimit).map((dev) => ({
-          mac: dev.mac,
-          name: dev.name,
-          rssi: dev.rssi,
-          advType: dev.advType,
-          packetCount: dev.packetCount,
-          stale: dev.stale,
-        })),
-        wifiApsTruncated: allAps.length > rfItemLimit,
-        bleDevicesTruncated: allBle.length > rfItemLimit,
-      };
-    }
-
-    const residualUnknowns: string[] = [];
-    if (this.status !== 'connected') {
-      residualUnknowns.push('Device not currently connected; metrics reflect retained historical samples');
-    }
-    if (this.droppedFrames > 0) {
-      residualUnknowns.push(
-        `${this.droppedFrames} telemetry frames evicted from fixed-capacity ring buffer`,
-      );
-    }
-    if (this.consoleLogs.length > recentLogs.length || this.droppedConsoleLogs > 0) {
-      residualUnknowns.push(
-        `Console logs truncated (${recentLogs.length} returned of ${this.consoleLogs.length} buffered, ${this.droppedConsoleLogs} evicted); request detail="complete" for wider history`,
-      );
-    }
-    if (rf && (rf.wifiApsTruncated || rf.bleDevicesTruncated)) {
-      residualUnknowns.push(
-        'RF AP/BLE tables truncated in summary view; request detail="complete" for up to 40 entries each',
-      );
-    }
-
-    return {
-      activePort: this.activePort,
-      status: this.status,
-      channels,
-      recentFrames,
-      studioDevice: this.studioDevice ? { ...this.studioDevice, caps: [...this.studioDevice.caps] } : null,
-      virtualShield,
-      rf,
-      recentLogs,
-      coverage: {
-        completeness: this.status === 'connected' ? 'complete' : 'partial',
-        bufferedFrames: this.frameBuffer.length,
-        droppedFrames: this.droppedFrames,
-        bufferedLogs: this.consoleLogs.length,
-        droppedLogs: this.droppedConsoleLogs,
-        hasStudioDevice: this.studioDevice !== null,
-        hasVirtualShield: virtualShield !== null,
-        hasRfState: rf !== null,
-      },
-      residual_unknowns: residualUnknowns,
-      _meta: {
-        provenance: {
-          untrusted_content: true,
-          source: 'uart_hardware_stream',
-        },
-      },
-    };
+    return this.telemetry.getTelemetry(this.activePort, this.status, detail);
   }
 
   public getRfBenchStatus(): RfBenchServerStatus {
@@ -1187,9 +631,9 @@ export class SerialMultiplexer {
       status: this.status,
       isVirtual: this.isVirtual,
       clientCount: this.wsClients.size,
-      totalFramesReceived: this.totalFramesReceived,
+      totalFramesReceived: this.telemetry.getTotalFramesReceived(),
       totalCommandsSent: this.totalCommandsSent,
-      droppedFrames: this.droppedFrames,
+      droppedFrames: this.telemetry.getDroppedFrames(),
       availablePorts: this.cachedPorts,
       rfBench: this.getRfBenchStatus(),
     };

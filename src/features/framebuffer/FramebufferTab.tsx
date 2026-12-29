@@ -18,7 +18,6 @@ import { EmptyState } from '../../components/shell/EmptyState';
 import { cn } from '../../lib/utils';
 
 interface FramebufferTabProps {
-  incomingPixels: any[];
   isActive: boolean;
   hasPixels: boolean;
   onClear: () => void;

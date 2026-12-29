@@ -529,7 +529,6 @@ function App() {
               <LazyChunkErrorBoundary label="Framebuffer">
                 <Suspense fallback={<TabLoadingFallback label="Loading Framebuffer..." />}>
                   <FramebufferTab
-                    incomingPixels={pipeline.incomingPixelsBatch}
                     isActive={activeTab === 'framebuffer'}
                     hasPixels={pipeline.hasPixels}
                     onClear={pipeline.handleClearCanvas}
@@ -549,7 +548,6 @@ function App() {
               <LazyChunkErrorBoundary label="Console & Sniffer">
                 <Suspense fallback={<TabLoadingFallback label="Loading Console..." />}>
                   <ConsoleTab
-                    logs={pipeline.logs}
                     isActive={activeTab === 'console'}
                     onClear={pipeline.handleClearConsole}
                     onSend={pipeline.handleWrite}
