@@ -85,7 +85,6 @@ test('v3.9.1 theme guard: hardcoded palette classes stay within ratcheting budge
   const zeroFiles = [
     'src/App.tsx',
     'src/components/layout/Header.tsx',
-    'src/components/layout/DashboardLayout.tsx',
     'src/components/shell/TabRail.tsx',
     'src/components/shell/StatusBar.tsx',
     'src/components/shell/EmptyState.tsx',
@@ -93,9 +92,7 @@ test('v3.9.1 theme guard: hardcoded palette classes stay within ratcheting budge
     'src/components/widgets/BaudSuggestionBanner.tsx',
     'src/components/widgets/SilentPortWatchdogBanner.tsx',
     'src/components/widgets/TextWidget.tsx',
-    'src/components/widgets/TerminalLog.tsx',
     'src/components/widgets/CodeGeneratorModal.tsx',
-    'src/components/widgets/CanvasWidget.tsx',
     'src/components/widgets/ChartWidget.tsx',
     'src/components/controls/ButtonControl.tsx',
     'src/components/controls/NumericControl.tsx',

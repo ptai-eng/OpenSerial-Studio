@@ -222,9 +222,10 @@ export class BridgeTelemetryState {
     if (frame) {
       this.frameBuffer.push(frame);
       if (this.frameBuffer.length > this.maxBufferedFrames) {
-        const evictCount = Math.floor(this.maxBufferedFrames / 2);
-        this.frameBuffer = this.frameBuffer.slice(-evictCount);
-        this.droppedFrames += evictCount;
+        const keepCount = Math.max(1, Math.floor(this.maxBufferedFrames / 2));
+        const evictedCount = this.frameBuffer.length - keepCount;
+        this.frameBuffer = this.frameBuffer.slice(-keepCount);
+        this.droppedFrames += evictedCount;
       }
       this.widgetsMap = extractWidgetsFromBatch(
         [frame],

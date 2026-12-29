@@ -24,7 +24,7 @@ import { hasOpenOverlay } from '../../lib/overlayStack';
 import { getOverlaySnapshot } from '../../hooks/useAnyOverlayOpen';
 import { pushToast } from '../../store/toastStore';
 import { useStudioStore } from '../../store/useStudioStore';
-import type { TerminalLogItem, TerminalLogEntry } from '../../components/widgets/TerminalLog';
+import type { TerminalLogItem, TerminalLogEntry } from './terminalTypes';
 import { cn } from '../../lib/utils';
 
 type LineEnding = '\n' | '\r\n' | '\r' | '';

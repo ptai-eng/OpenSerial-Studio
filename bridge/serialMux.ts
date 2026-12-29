@@ -21,8 +21,10 @@ import {
   createDefaultVirtualPorts,
   enumerateBridgePorts,
   handleBridgeHttpRequest,
+  loadOptionalSerialPort,
   validateWsUpgradeRequest,
   verifyPhysicalSerialPortTarget,
+  type OptionalSerialPortInstance,
   type SerialPortInfo,
 } from './muxTransport.ts';
 import {
@@ -83,7 +85,7 @@ export class SerialMultiplexer {
   private wss: WebSocketServer | null = null;
   private wsClients: Set<WebSocket> = new Set();
   private simulator: VirtualMcuSimulator | null = null;
-  private physicalPort: any = null;
+  private physicalPort: OptionalSerialPortInstance | null = null;
   private demuxer: StatefulBinaryDemuxer = new StatefulBinaryDemuxer();
   private cachedPorts: SerialPortInfo[] = createDefaultVirtualPorts();
   private telemetry = new BridgeTelemetryState(256);
@@ -419,12 +421,12 @@ export class SerialMultiplexer {
     if (seq !== this.connectSeq) return false;
 
     const targetAllowed = await verifyPhysicalSerialPortTarget(normalizedPort, ports);
+    if (seq !== this.connectSeq) return false;
     if (!targetAllowed) {
       this.status = 'error';
       this.broadcastStatus();
       return false;
     }
-    if (seq !== this.connectSeq) return false;
 
     this.activePort = normalizedPort;
     this.baudRate = baudRate;
@@ -432,32 +434,37 @@ export class SerialMultiplexer {
     this.broadcastStatus();
 
     try {
-      // @ts-ignore
-      const { SerialPort } = await import('serialport').catch(() => ({ SerialPort: null }));
+      const SerialPort = await loadOptionalSerialPort();
+      if (seq !== this.connectSeq) return false;
       if (!SerialPort) {
         throw new Error('serialport package not installed for physical COM ports');
       }
-      if (seq !== this.connectSeq) return false;
 
       this.isVirtual = false;
-      this.physicalPort = new SerialPort({
+      const portInstance = new SerialPort({
         path: normalizedPort,
         baudRate,
         autoOpen: true,
       });
+      this.physicalPort = portInstance;
+      const isStale = () => seq !== this.connectSeq || this.physicalPort !== portInstance;
 
-      attachPhysicalPortStreamHandlers(this.physicalPort, this.demuxer, {
+      attachPhysicalPortStreamHandlers(portInstance, this.demuxer, {
         onOpen: () => {
+          if (isStale()) return;
           this.status = 'connected';
           this.broadcastStatus();
         },
         onRawPixelsOnly: (rawHex, timestamp) => {
+          if (isStale()) return;
           this.broadcast({ type: 'rx_raw', rawHex, timestamp });
         },
         onLine: (frameLine, rawBytes) => {
+          if (isStale()) return;
           this.handleIncomingData(frameLine, rawBytes);
         },
         onError: (err) => {
+          if (isStale()) return;
           console.error('Physical Port Error:', err.message);
           this.status = 'error';
           this.broadcastStatus();
@@ -465,6 +472,7 @@ export class SerialMultiplexer {
       });
       return true;
     } catch (err: any) {
+      if (seq !== this.connectSeq) return false;
       console.warn('Could not open physical serial port:', err?.message || err);
       this.status = 'error';
       this.broadcastStatus();
@@ -477,12 +485,12 @@ export class SerialMultiplexer {
   }
 
   public async releasePort(): Promise<boolean> {
-    if (this.physicalPort) {
+    this.connectSeq++;
+    const port = this.physicalPort;
+    this.physicalPort = null;
+    if (port) {
       await new Promise<void>((resolve) => {
-        this.physicalPort.close(() => {
-          this.physicalPort = null;
-          resolve();
-        });
+        port.close(() => resolve());
       });
     }
     if (this.simulator) {

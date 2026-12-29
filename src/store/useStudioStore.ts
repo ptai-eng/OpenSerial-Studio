@@ -19,7 +19,7 @@ import {
   type StudioDeviceState,
   type StudioModeOverride,
 } from '../lib/studioSync';
-import type { TerminalLogEntry } from '../components/widgets/TerminalLog';
+import type { TerminalLogEntry } from '../features/console/terminalTypes';
 import {
   detectInitialThemePref,
   mergeUiPrefs,

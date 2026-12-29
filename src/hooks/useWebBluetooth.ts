@@ -18,82 +18,12 @@ import {
   updateRfc3550Jitter,
 } from '../lib/rfBench';
 import { useRfBenchStore } from '../store/rfBenchStore';
-
-interface WebBluetoothCharacteristicLike extends EventTarget {
-  value?: DataView | null;
-  properties?: {
-    write?: boolean;
-    writeWithoutResponse?: boolean;
-    notify?: boolean;
-  };
-  startNotifications(): Promise<WebBluetoothCharacteristicLike>;
-  stopNotifications(): Promise<WebBluetoothCharacteristicLike>;
-  writeValueWithResponse?: (value: BufferSource) => Promise<void>;
-  writeValueWithoutResponse?: (value: BufferSource) => Promise<void>;
-  writeValue?: (value: BufferSource) => Promise<void>;
-}
-
-interface WebBluetoothServiceLike {
-  getCharacteristic(uuid: string): Promise<WebBluetoothCharacteristicLike>;
-}
-
-interface WebBluetoothGattServerLike {
-  connected: boolean;
-  connect(): Promise<WebBluetoothGattServerLike>;
-  disconnect(): void;
-  getPrimaryService(uuid: string): Promise<WebBluetoothServiceLike>;
-}
-
-interface WebBluetoothDeviceLike extends EventTarget {
-  id: string;
-  name?: string;
-  gatt?: WebBluetoothGattServerLike;
-}
-
-interface WebBluetoothApiLike {
-  requestDevice(options: {
-    filters: Array<{ services?: string[]; namePrefix?: string }>;
-    optionalServices?: string[];
-  }): Promise<WebBluetoothDeviceLike>;
-}
-
-function getWebBluetoothApi(): WebBluetoothApiLike | null {
-  if (typeof navigator === 'undefined') return null;
-  const nav = navigator as Navigator & { bluetooth?: WebBluetoothApiLike };
-  if (!nav.bluetooth || typeof nav.bluetooth.requestDevice !== 'function') {
-    return null;
-  }
-  return nav.bluetooth;
-}
-
-async function writeCharacteristic(
-  char: WebBluetoothCharacteristicLike,
-  payload: Uint8Array,
-  preferWithoutResponse: boolean,
-): Promise<void> {
-  const buf = payload.buffer.slice(
-    payload.byteOffset,
-    payload.byteOffset + payload.byteLength,
-  ) as ArrayBuffer;
-
-  if (
-    preferWithoutResponse &&
-    typeof char.writeValueWithoutResponse === 'function' &&
-    char.properties?.writeWithoutResponse !== false
-  ) {
-    await char.writeValueWithoutResponse(buf);
-    return;
-  }
-  if (typeof char.writeValueWithResponse === 'function') {
-    await char.writeValueWithResponse(buf);
-    return;
-  }
-  if (typeof char.writeValue === 'function') {
-    await char.writeValue(buf);
-    return;
-  }
-  throw new Error('GATT characteristic does not support writes');
-}
+import {
+  type WebBluetoothCharacteristicLike,
+  type WebBluetoothDeviceLike,
+  getWebBluetoothApi,
+  writeGattCharacteristic,
+} from '../lib/bleGattTransport';
 
 function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -305,7 +235,7 @@ export function useWebBluetooth() {
 
       // Query ESP32 negotiated ATT MTU (OSBQ -> OSBM); keep safe 20 B default until OSBM arrives
       try {
-        await writeCharacteristic(rxChar, encodeBleMtuQuery(), true);
+        await writeGattCharacteristic(rxChar, encodeBleMtuQuery(), true);
       } catch {
         // Non-fatal: device keeps safe 20 B payload cap
       }
@@ -331,7 +261,7 @@ export function useWebBluetooth() {
     const rxChar = rxCharRef.current;
     if (rxChar && deviceRef.current?.gatt?.connected) {
       try {
-        await writeCharacteristic(rxChar, encodeBleRxStopFrame(), true);
+        await writeGattCharacteristic(rxChar, encodeBleRxStopFrame(), true);
       } catch {
         // Ignore stop errors during teardown
       }
@@ -381,7 +311,7 @@ export function useWebBluetooth() {
           });
         });
 
-        await writeCharacteristic(rxChar, frame, true);
+        await writeGattCharacteristic(rxChar, frame, true);
         const rttMs = await rttPromise;
 
         if (rttMs !== null) {
@@ -479,7 +409,7 @@ export function useWebBluetooth() {
         seq += 1;
         const effectiveChunk = clampChunkToNegotiatedMtu(chunkBytes, maxPayloadRef.current, 8);
         const pkt = encodeBleTxFrame(seq, effectiveChunk, maxPayloadRef.current);
-        await writeCharacteristic(rxChar, pkt, true);
+        await writeGattCharacteristic(rxChar, pkt, true);
         sentBytes += effectiveChunk;
         windowBytes += effectiveChunk;
 
@@ -529,8 +459,8 @@ export function useWebBluetooth() {
       });
 
       if (deviceRef.current?.gatt?.connected) {
-        await writeCharacteristic(rxChar, encodeBleTxEndFrame(seq), false).catch(() =>
-          writeCharacteristic(rxChar, encodeBleTxEndFrame(seq), true),
+        await writeGattCharacteristic(rxChar, encodeBleTxEndFrame(seq), false).catch(() =>
+          writeGattCharacteristic(rxChar, encodeBleTxEndFrame(seq), true),
         );
       }
       const report = await reportPromise;
@@ -633,8 +563,8 @@ export function useWebBluetooth() {
       });
 
       const startFrame = encodeBleRxStartFrame(chunkBytes, durationMs, paceMs, maxPayloadRef.current);
-      await writeCharacteristic(rxChar, startFrame, false).catch(() =>
-        writeCharacteristic(rxChar, startFrame, true),
+      await writeGattCharacteristic(rxChar, startFrame, false).catch(() =>
+        writeGattCharacteristic(rxChar, startFrame, true),
       );
       await donePromise;
 

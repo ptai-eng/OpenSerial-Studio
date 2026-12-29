@@ -19,7 +19,7 @@ interface TelemetryTabProps {
 }
 
 export const TelemetryTab: React.FC<TelemetryTabProps> = ({
-  isActive: _isActive,
+  isActive,
   onClearDashboard,
   onOpenCodeGen,
   canAutoScanBaud = false,
@@ -184,6 +184,7 @@ export const TelemetryTab: React.FC<TelemetryTabProps> = ({
                     }
                   >
                     <LazyChartWidget
+                      isActive={isActive}
                       label={widget.label}
                       value={widget.value as number}
                       unit={widget.unit}

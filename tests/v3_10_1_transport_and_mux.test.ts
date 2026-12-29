@@ -460,9 +460,26 @@ describe('v3.10.1: BridgeTelemetryState & validateWsUpgradeRequest security', ()
     assert.equal(summary._meta.provenance.untrusted_content, true);
     assert.equal(summary._meta.provenance.source, 'uart_hardware_stream');
     assert.equal(summary.recentLogs.length, 10);
+    assert.equal(
+      summary.coverage.bufferedFrames + summary.coverage.droppedFrames,
+      240,
+      'bufferedFrames + droppedFrames must equal total parsed frames (240)',
+    );
+    assert.equal(
+      summary.coverage.bufferedLogs + summary.coverage.droppedLogs,
+      241,
+      'bufferedLogs + droppedLogs must equal total appended logs (241)',
+    );
     assert.ok(summary.coverage.droppedFrames > 0);
     assert.ok(summary.coverage.droppedLogs > 0);
-    assert.ok(summary.residual_unknowns.some((r) => r.includes('evicted')));
+    assert.ok(
+      summary.residual_unknowns.some((r) => r.includes('telemetry frames evicted')),
+      'residual_unknowns must report telemetry frames evicted',
+    );
+    assert.ok(
+      summary.residual_unknowns.some((r) => r.includes('Console logs truncated')),
+      'residual_unknowns must report Console logs truncated',
+    );
 
     const complete = state.getTelemetry('sim://iot_env', 'connected', 'complete');
     assert.equal(complete.recentLogs.length, 50);
@@ -555,11 +572,16 @@ describe('v3.10.1: Structural LOC ceiling & unused root prop removal', () => {
     const fbSrc = fs.readFileSync(path.resolve('src/features/framebuffer/FramebufferTab.tsx'), 'utf8');
     const conSrc = fs.readFileSync(path.resolve('src/features/console/ConsoleTab.tsx'), 'utf8');
 
+    const fbPropsMatch = fbSrc.match(/interface\s+FramebufferTabProps\s*\{([\s\S]*?)\}/);
+    const conPropsMatch = conSrc.match(/interface\s+ConsoleTabProps\s*\{([\s\S]*?)\}/);
+    assert.ok(fbPropsMatch, 'Expected interface FramebufferTabProps block');
+    assert.ok(conPropsMatch, 'Expected interface ConsoleTabProps block');
+
     assert.ok(!appSrc.includes('incomingPixels='));
     assert.ok(!appSrc.includes('logs={pipeline.logs}'));
     assert.ok(!pipeSrc.includes('incomingPixelsBatch'));
     assert.ok(!pipeSrc.includes('logsBuffer'));
-    assert.ok(!fbSrc.includes('incomingPixels:'));
-    assert.ok(!conSrc.includes('logs: TerminalLogItem[]'));
+    assert.doesNotMatch(fbPropsMatch[1], /\bincomingPixels\??\s*:/);
+    assert.doesNotMatch(conPropsMatch[1], /\blogs\??\s*:/);
   });
 });

@@ -1,4 +1,4 @@
-import type { TerminalLogEntry } from '../../components/widgets/TerminalLog.tsx';
+import type { TerminalLogEntry } from './terminalTypes.ts';
 
 export type StreamFilter = 'all' | 'rx' | 'tx' | 'mcp';
 

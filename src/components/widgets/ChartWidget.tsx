@@ -25,7 +25,10 @@ import type { CanvasPalette } from '../../lib/theme/canvasPalette';
 
 export type { ChartType };
 
+const INACTIVE_SIGNAL_ANALYSIS = analyzeSignalAndSpectrum([], 'hann');
+
 interface ChartWidgetProps {
+  isActive?: boolean;
   label: string;
   value: number;
   unit?: string;
@@ -106,6 +109,7 @@ const CHART_MODE_LABELS: Record<ChartType, string> = {
 };
 
 export const ChartWidget: React.FC<ChartWidgetProps> = ({
+  isActive = true,
   label,
   value,
   unit,
@@ -158,8 +162,11 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
   };
 
   const { metrics, spectrum } = useMemo(
-    () => analyzeSignalAndSpectrum(activeData, windowType, undefined, interpMethod),
-    [activeData, windowType, interpMethod]
+    () =>
+      isActive
+        ? analyzeSignalAndSpectrum(activeData, windowType, undefined, interpMethod)
+        : INACTIVE_SIGNAL_ANALYSIS,
+    [isActive, activeData, windowType, interpMethod]
   );
 
   // Exclude DC bin (k=0) from AC spectral bar plot since zero-mean subtraction is applied
@@ -168,7 +175,8 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
     [spectrum]
   );
 
-  const gaugeCeiling = resolveGaugeCeiling(activeValue, activeData);
+  const gaugeCeiling =
+    isActive && displayType === 'gauge' ? resolveGaugeCeiling(activeValue, activeData) : 100;
 
   return (
     <div
@@ -325,7 +333,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
 
       {/* Main Chart Canvas */}
       <div className="flex-1 w-full min-h-0 relative">
-        {displayType === 'line' && (
+        {isActive && displayType === 'line' && (
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={activeData}>
               <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} vertical={false} />
@@ -361,7 +369,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
           </ResponsiveContainer>
         )}
 
-        {displayType === 'bar' && (
+        {isActive && displayType === 'bar' && (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={activeData}>
               <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} vertical={false} />
@@ -391,11 +399,11 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({
           </ResponsiveContainer>
         )}
 
-        {displayType === 'gauge' && (
+        {isActive && displayType === 'gauge' && (
           <GaugeChart value={activeValue} ceiling={gaugeCeiling} palette={palette} />
         )}
 
-        {displayType === 'fft' && (
+        {isActive && displayType === 'fft' && (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={acSpectrum}>
               <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} vertical={false} />

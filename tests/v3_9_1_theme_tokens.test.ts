@@ -299,9 +299,31 @@ describe('v3.9.1 CSP, headers, index.html, and PWA config', () => {
     assert.equal(html.includes('virtual:pwa-register'), false);
   });
 
-  it('precaches theme-init.js and updates manifest theme colors in vite.config.ts', () => {
+  it('precaches theme-init.js via Workbox JS glob without duplicating it in includeAssets and keeps manifest theme colors', () => {
     const viteCfg = fs.readFileSync(path.join(repoRoot, 'vite.config.ts'), 'utf8');
-    assert.ok(viteCfg.includes("'theme-init.js'"), 'vite.config.ts includeAssets must contain theme-init.js');
+    const includeMatch = viteCfg.match(/includeAssets\s*:\s*\[([^\]]*)\]/);
+    assert.ok(includeMatch, 'vite.config.ts must declare includeAssets');
+    assert.equal(
+      includeMatch[1].includes('theme-init.js'),
+      false,
+      'vite.config.ts includeAssets must NOT duplicate theme-init.js (precached by Workbox JS glob)',
+    );
+    const globIgnoresMatch = viteCfg.match(/globIgnores\s*:\s*\[([^\]]*)\]/);
+    if (globIgnoresMatch) {
+      assert.equal(
+        globIgnoresMatch[1].includes('theme-init.js'),
+        false,
+        'vite.config.ts globIgnores must NOT exclude theme-init.js',
+      );
+    }
+    const globPatternsMatch = viteCfg.match(/globPatterns\s*:\s*\[([^\]]*)\]/);
+    if (globPatternsMatch) {
+      assert.match(
+        globPatternsMatch[1],
+        /\bjs\b/,
+        'Custom workbox.globPatterns must include js so theme-init.js stays precached',
+      );
+    }
     assert.ok(viteCfg.includes("theme_color: '#08090b'"), 'PWA manifest theme_color must be #08090b');
     assert.ok(viteCfg.includes("background_color: '#08090b'"), 'PWA manifest background_color must be #08090b');
   });

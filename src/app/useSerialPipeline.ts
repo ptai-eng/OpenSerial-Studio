@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { TerminalLogEntry } from '../components/widgets/TerminalLog';
+import type { TerminalLogEntry } from '../features/console/terminalTypes';
 import type {
   ConnectionStatus,
   SerialDataCallback,

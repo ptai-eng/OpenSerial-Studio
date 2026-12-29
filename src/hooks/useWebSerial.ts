@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { toHexString } from '../lib/parser';
-import { openBridgeWebSocketSession } from '../lib/bridgeWsMessages';
+import { closeAndDetachBridgeSocket, openBridgeWebSocketSession, type BridgeWebSocketLike } from '../lib/bridgeWsMessages';
 import {
   runUsbAutoBaudScan,
   type AutoScanAbortState,
@@ -77,7 +77,7 @@ export function useWebSerial() {
   const bridgeStatusRef = useRef<any | null>(null);
   const isAutoScanningRef = useRef<boolean>(false);
   const scanTokenRef = useRef<number>(0);
-  const autoScanAbortRef = useRef<AutoScanAbortState>({ cancelled: false, cancelReader: null });
+  const autoScanAbortRef = useRef<AutoScanAbortState>({ cancelled: false, cancelReader: null, settlePromise: null });
 
   statusRef.current = status;
   bridgeStatusRef.current = bridgeStatus;
@@ -144,6 +144,7 @@ export function useWebSerial() {
     keepReadingRef.current = false;
     if (readerRef.current) await readerRef.current.cancel().catch(() => {});
     if (readLoopPromiseRef.current) await readLoopPromiseRef.current.catch(() => {});
+    if (autoScanAbortRef.current.settlePromise) await autoScanAbortRef.current.settlePromise.catch(() => {});
     releaseLockRef(readerRef);
     releaseLockRef(writerRef);
     const targetPort = portToClose ?? portRef.current;
@@ -151,59 +152,35 @@ export function useWebSerial() {
   }, []);
 
   const connectBridge = useCallback((customWsUrl?: string, wsToken?: string) => {
-    const loc = typeof window !== 'undefined' ? window.location : null;
-    wsRef.current = openBridgeWebSocketSession({
+    openBridgeWebSocketSession({
       customWsUrl,
       wsToken,
-      location: loc,
-      onConnecting: () => {
-        statusRef.current = 'connecting';
-        setStatus('connecting');
-        setError(null);
-      },
-      onOpen: () => {
-        statusRef.current = 'connected';
-        setStatus('connected');
-        setError(null);
-        setSessionId((n) => n + 1);
-      },
+      location: typeof window !== 'undefined' ? window.location : null,
+      socketRef: wsRef as { current: BridgeWebSocketLike | null },
+      onConnecting: () => { statusRef.current = 'connecting'; setStatus('connecting'); setError(null); },
+      onOpen: () => { statusRef.current = 'connected'; setStatus('connected'); setError(null); setSessionId((n) => n + 1); },
       onMessageEffect: (effect) => {
         if (effect.type === 'rx_data') {
-          if (effect.rawBytes && callbacksRef.current.onRawData) {
-            callbacksRef.current.onRawData(effect.rawBytes);
-          }
-          if (callbacksRef.current.onData) {
-            callbacksRef.current.onData(effect.line, false, effect.rawBytes);
-          }
+          if (effect.rawBytes && callbacksRef.current.onRawData) callbacksRef.current.onRawData(effect.rawBytes);
+          if (callbacksRef.current.onData) callbacksRef.current.onData(effect.line, false, effect.rawBytes);
         } else if (effect.type === 'rx_raw') {
           callbacksRef.current.onRawData?.(effect.rawBytes);
         } else if (effect.type === 'tx_echo') {
-          if (effect.isMcp && callbacksRef.current.onData) {
-            callbacksRef.current.onData(effect.text, true);
-          }
+          if (effect.isMcp && callbacksRef.current.onData) callbacksRef.current.onData(effect.text, true);
         } else if (effect.type === 'ports_list') {
           setBridgeStatus((prev: any) => ({ ...(prev ?? {}), availablePorts: effect.ports }));
         } else if (effect.type === 'status') {
           setBridgeStatus(effect.data);
-          if (effect.nextConnectionStatus) {
-            statusRef.current = effect.nextConnectionStatus;
-            setStatus(effect.nextConnectionStatus);
-          }
+          if (effect.nextConnectionStatus) { statusRef.current = effect.nextConnectionStatus; setStatus(effect.nextConnectionStatus); }
         }
       },
       onParseError: (err) => console.error('[Bridge WS] Failed to parse message:', err),
-      onError: (msg) => {
-        statusRef.current = 'error';
-        setStatus('error');
-        setError(msg);
-      },
+      onError: (msg) => { statusRef.current = 'error'; setStatus('error'); setError(msg); },
       onCloseAfterOpen: () => {
+        if (statusRef.current === 'connected' || statusRef.current === 'released_for_flash') statusRef.current = 'disconnected';
         setStatus((prev) => (prev === 'connected' || prev === 'released_for_flash' ? 'disconnected' : prev));
       },
-      onSocketCleared: () => {
-        wsRef.current = null;
-      },
-    }) as WebSocket | null;
+    });
   }, []);
 
   const connectUsb = useCallback(
@@ -291,10 +268,8 @@ export function useWebSerial() {
     else scanTokenRef.current += 1;
 
     if (transportModeRef.current === 'bridge') {
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
+      closeAndDetachBridgeSocket(wsRef.current);
+      wsRef.current = null;
       isFlashingRef.current = false;
       statusRef.current = 'disconnected';
       setStatus('disconnected');
@@ -342,6 +317,7 @@ export function useWebSerial() {
       previousStatus,
       existingPort,
       stopPort: stopUsbReaderAndClose,
+      isPortDetached: () => usbReenumeratedDuringFlashRef.current || portRef.current !== existingPort,
       sendBridgeRelease: () => {
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
           wsRef.current.send(JSON.stringify({ type: 'release_port' }));
@@ -361,6 +337,7 @@ export function useWebSerial() {
       },
       onClearFlashing: () => {
         isFlashingRef.current = false;
+        usbReenumeratedDuringFlashRef.current = false;
       },
     });
   }, [stopUsbReaderAndClose]);
@@ -433,7 +410,7 @@ export function useWebSerial() {
       setError(null);
       pendingReplayBytesRef.current = null;
       setRxFramingErrorCount(0);
-      autoScanAbortRef.current = { cancelled: false, cancelReader: null };
+      autoScanAbortRef.current = { cancelled: false, cancelReader: null, settlePromise: null };
 
       const reopenAtBaud = (baud: number) =>
         openUsbPortAndReleaseBoot(existingPort, baud, {

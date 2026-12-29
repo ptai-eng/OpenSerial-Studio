@@ -212,12 +212,56 @@ export function validateWsUpgradeRequest(
   return { allowed: true };
 }
 
+export interface OptionalSerialPortInstance {
+  on(event: string, listener: (...args: any[]) => void): void;
+  write(data: string | Uint8Array | Buffer): unknown;
+  close(cb?: (err?: Error | null) => void): void;
+}
+
+export type OptionalSerialPortConstructor = {
+  new (options: {
+    path: string;
+    baudRate: number;
+    autoOpen?: boolean;
+  }): OptionalSerialPortInstance;
+  list?: () => Promise<
+    Array<{
+      path: string;
+      manufacturer?: string;
+      serialNumber?: string;
+      vendorId?: string;
+      productId?: string;
+      pnpId?: string;
+    }>
+  >;
+};
+
+let serialPortLoaderOverride: (() => Promise<OptionalSerialPortConstructor | null>) | null = null;
+
+export function setSerialPortLoaderForTest(
+  loader: (() => Promise<OptionalSerialPortConstructor | null>) | null,
+): void {
+  serialPortLoaderOverride = loader;
+}
+
+export async function loadOptionalSerialPort(): Promise<OptionalSerialPortConstructor | null> {
+  if (serialPortLoaderOverride) {
+    return await serialPortLoaderOverride();
+  }
+  try {
+    const moduleName: string = 'serialport';
+    const mod = (await import(moduleName)) as { SerialPort?: OptionalSerialPortConstructor };
+    return mod.SerialPort ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function enumerateBridgePorts(showAllPorts: boolean): Promise<SerialPortInfo[]> {
   const ports = createDefaultVirtualPorts();
 
   try {
-    // @ts-ignore
-    const { SerialPort } = await import('serialport').catch(() => ({ SerialPort: null }));
+    const SerialPort = await loadOptionalSerialPort();
     if (SerialPort && typeof SerialPort.list === 'function') {
       const physical = await SerialPort.list();
       for (const p of physical) {

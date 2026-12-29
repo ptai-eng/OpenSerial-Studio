@@ -146,12 +146,31 @@ export interface BridgeWebSocketLike {
   onmessage: ((event: any) => any) | null;
   onerror: ((ev: any) => any) | null;
   onclose: ((ev: any) => any) | null;
+  close?: () => void;
+}
+
+/**
+ * Detaches all event handlers from a bridge WebSocket and closes it safely
+ * so late close/error callbacks cannot clobber a newer session.
+ */
+export function closeAndDetachBridgeSocket(socket: BridgeWebSocketLike | null): void {
+  if (!socket) return;
+  socket.onopen = null;
+  socket.onmessage = null;
+  socket.onerror = null;
+  socket.onclose = null;
+  try {
+    socket.close?.();
+  } catch {
+    // Ignore close errors during socket teardown
+  }
 }
 
 export interface OpenBridgeWebSocketParams {
   customWsUrl?: string;
   wsToken?: string;
   location: LocationLike | null;
+  socketRef?: { current: BridgeWebSocketLike | null };
   createSocket?: (url: string) => BridgeWebSocketLike;
   onConnecting: () => void;
   onOpen: () => void;
@@ -159,16 +178,23 @@ export interface OpenBridgeWebSocketParams {
   onParseError?: (err: unknown) => void;
   onError: (message: string) => void;
   onCloseAfterOpen: () => void;
-  onSocketCleared: () => void;
+  onSocketCleared?: () => void;
 }
 
 /**
  * Validates the target Bridge URL, opens a WebSocket session, routes parsed
- * messages through `parseBridgeWsMessage`, and guards against pre-open close races.
+ * messages through `parseBridgeWsMessage`, and guards against pre-open close races
+ * and stale socket callbacks when `socketRef` is supplied.
  */
 export function openBridgeWebSocketSession(
   params: OpenBridgeWebSocketParams,
 ): BridgeWebSocketLike | null {
+  if (params.socketRef?.current) {
+    const prevSocket = params.socketRef.current;
+    params.socketRef.current = null;
+    closeAndDetachBridgeSocket(prevSocket);
+  }
+
   params.onConnecting();
 
   const baseUrl = resolveEffectiveBridgeWsUrl(params.customWsUrl, params.location);
@@ -187,13 +213,19 @@ export function openBridgeWebSocketSession(
 
   try {
     const socket = factory(fullUrl);
+    if (params.socketRef) {
+      params.socketRef.current = socket;
+    }
+    const isStale = () => Boolean(params.socketRef && params.socketRef.current !== socket);
 
     socket.onopen = () => {
+      if (isStale()) return;
       didOpen = true;
       params.onOpen();
     };
 
     socket.onmessage = (event: { data: unknown }) => {
+      if (isStale()) return;
       try {
         params.onMessageEffect(parseBridgeWsMessage(event.data));
       } catch (err) {
@@ -202,16 +234,21 @@ export function openBridgeWebSocketSession(
     };
 
     socket.onerror = () => {
+      if (isStale()) return;
       params.onError(describeBridgeConnectionError(baseUrl, pageProtocol, hasToken));
     };
 
     socket.onclose = () => {
+      if (isStale()) return;
       if (!didOpen) {
         params.onError(describeBridgeConnectionError(baseUrl, pageProtocol, hasToken));
       } else {
         params.onCloseAfterOpen();
       }
-      params.onSocketCleared();
+      if (params.socketRef) {
+        params.socketRef.current = null;
+      }
+      params.onSocketCleared?.();
     };
 
     return socket;

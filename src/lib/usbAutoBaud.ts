@@ -21,6 +21,7 @@ export interface AutoScanResult {
 export interface AutoScanAbortState {
   cancelled: boolean;
   cancelReader: (() => void) | null;
+  settlePromise?: Promise<void> | null;
 }
 
 export interface UsbSerialPortLike {
@@ -96,21 +97,36 @@ export async function runUsbAutoBaudScan(params: RunUsbAutoBaudParams): Promise<
     typeof port.getInfo === 'function' ? port.getInfo() : null,
   );
 
+  const canTouchPort = () => isTokenValid() && isPortStillCurrent();
+  const safeFinishScan = () => {
+    if (isTokenValid()) onScanFinished();
+  };
+  let resolveSettle: (() => void) | null = null;
+
   try {
     await stopExistingReader();
+    if (!canTouchPort()) {
+      safeFinishScan();
+      return { matchedBaud: null, cancelled: true };
+    }
+    abortState.settlePromise = new Promise<void>((resolve) => {
+      resolveSettle = resolve;
+    });
     await delay(100);
 
     for (let i = 0; i < candidates.length; i++) {
-      if (abortState.cancelled || !isTokenValid()) {
+      if (abortState.cancelled || !canTouchPort()) {
         break;
       }
 
       const candidateBaud = candidates[i];
-      onProgress?.({
-        currentBaud: candidateBaud,
-        index: i + 1,
-        total: candidates.length,
-      });
+      if (isTokenValid()) {
+        onProgress?.({
+          currentBaud: candidateBaud,
+          index: i + 1,
+          total: candidates.length,
+        });
+      }
 
       let opened = false;
       try {
@@ -118,12 +134,14 @@ export async function runUsbAutoBaudScan(params: RunUsbAutoBaudParams): Promise<
         opened = true;
       } catch {
         // Skip baud rates rejected by the host UART driver
+        if (!canTouchPort()) break;
         await port.close().catch(() => {});
         await delay(100);
         continue;
       }
 
       if (!opened) {
+        if (!canTouchPort()) break;
         await port.close().catch(() => {});
         await delay(100);
         continue;
@@ -165,7 +183,7 @@ export async function runUsbAutoBaudScan(params: RunUsbAutoBaudParams): Promise<
         while (
           !didCancelProbe &&
           !abortState.cancelled &&
-          isTokenValid() &&
+          canTouchPort() &&
           now() < armedDeadlineMs
         ) {
           let readableWait = 0;
@@ -174,7 +192,7 @@ export async function runUsbAutoBaudScan(params: RunUsbAutoBaudParams): Promise<
             readableWait < 10 &&
             !didCancelProbe &&
             !abortState.cancelled &&
-            isTokenValid() &&
+            canTouchPort() &&
             now() < armedDeadlineMs
           ) {
             await delay(40);
@@ -190,7 +208,7 @@ export async function runUsbAutoBaudScan(params: RunUsbAutoBaudParams): Promise<
           let gotStreamEof = false;
 
           try {
-            while (!didCancelProbe && !abortState.cancelled && isTokenValid()) {
+            while (!didCancelProbe && !abortState.cancelled && canTouchPort()) {
               const { value, done } = await probeReader.read();
               if (done) {
                 gotStreamEof = true;
@@ -223,7 +241,7 @@ export async function runUsbAutoBaudScan(params: RunUsbAutoBaudParams): Promise<
             if (
               isExpectedReaderReleaseError(
                 probeErr,
-                !didCancelProbe && !abortState.cancelled && isTokenValid(),
+                !didCancelProbe && !abortState.cancelled && canTouchPort(),
               )
             ) {
               break;
@@ -277,9 +295,11 @@ export async function runUsbAutoBaudScan(params: RunUsbAutoBaudParams): Promise<
         }
       }
 
-      if (!isTokenValid()) {
-        await port.close().catch(() => {});
-        onScanFinished();
+      if (!canTouchPort()) {
+        if (!isPortStillCurrent()) {
+          await port.close().catch(() => {});
+        }
+        safeFinishScan();
         return { matchedBaud: null, cancelled: true };
       }
 
@@ -293,8 +313,13 @@ export async function runUsbAutoBaudScan(params: RunUsbAutoBaudParams): Promise<
       if (shouldTryBootReset) {
         didRecoverDownloadMode = true;
         await onRecoverFromDownloadMode();
+        if (!canTouchPort()) {
+          if (!isPortStillCurrent()) await port.close().catch(() => {});
+          break;
+        }
         await port.close().catch(() => {});
         await delay(150);
+        if (!canTouchPort()) break;
         // Retry this candidate once now that the MCU is booted cleanly
         i -= 1;
         continue;
@@ -315,28 +340,44 @@ export async function runUsbAutoBaudScan(params: RunUsbAutoBaudParams): Promise<
 
       if (matched) {
         if (didCancelProbe || !port.readable) {
+          if (!canTouchPort()) {
+            safeFinishScan();
+            return { matchedBaud: null, cancelled: true };
+          }
           await port.close().catch(() => {});
           await delay(120);
+          if (!canTouchPort()) {
+            safeFinishScan();
+            return { matchedBaud: null, cancelled: true };
+          }
           await reopenAtBaud(candidateBaud);
         }
-        onScanFinished();
+        if (!canTouchPort()) {
+          safeFinishScan();
+          return { matchedBaud: null, cancelled: true };
+        }
+        safeFinishScan();
         onMatched(candidateBaud, replayBytes && replayBytes.length > 0 ? replayBytes : null);
         return { matchedBaud: candidateBaud, cancelled: false };
       }
 
+      if (!canTouchPort()) break;
       await port.close().catch(() => {});
       await delay(120);
     }
 
     const wasCancelled = abortState.cancelled;
-    onScanFinished();
+    safeFinishScan();
 
-    if (!isTokenValid() || !isPortStillCurrent()) {
+    if (!canTouchPort()) {
       return { matchedBaud: null, cancelled: true };
     }
 
     if (!wasCancelled && weakBootMatch) {
       await reopenAtBaud(weakBootMatch.baud);
+      if (!canTouchPort()) {
+        return { matchedBaud: null, cancelled: true };
+      }
       onMatched(
         weakBootMatch.baud,
         weakBootMatch.bytes.length > 0 ? weakBootMatch.bytes : null,
@@ -345,30 +386,52 @@ export async function runUsbAutoBaudScan(params: RunUsbAutoBaudParams): Promise<
     }
 
     await reopenAtBaud(fallbackBaud);
+    if (!canTouchPort()) {
+      return { matchedBaud: null, cancelled: true };
+    }
     onFallbackRestored(wasCancelled);
     return { matchedBaud: null, cancelled: wasCancelled };
   } catch (err: unknown) {
-    onScanFinished();
+    safeFinishScan();
 
     if (isDeviceLostError(err)) {
-      await port.close().catch(() => {});
-      onDeviceLost();
-      return { matchedBaud: null, cancelled: false, error: 'Device was physically unplugged' };
+      if (canTouchPort()) {
+        await port.close().catch(() => {});
+        if (!canTouchPort()) {
+          return { matchedBaud: null, cancelled: true, error: 'Device was physically unplugged' };
+        }
+        onDeviceLost();
+        return { matchedBaud: null, cancelled: false, error: 'Device was physically unplugged' };
+      }
+      return { matchedBaud: null, cancelled: true, error: 'Device was physically unplugged' };
     }
 
     const msg = err instanceof Error ? err.message : 'Baud auto-scan failed';
-    if (isPortStillCurrent() && isTokenValid()) {
+    if (canTouchPort()) {
       try {
         await port.close().catch(() => {});
         await delay(50);
+        if (!canTouchPort()) {
+          return { matchedBaud: null, cancelled: true, error: msg };
+        }
         await reopenAtBaud(fallbackBaud);
+        if (!canTouchPort()) {
+          return { matchedBaud: null, cancelled: true, error: msg };
+        }
         onError(msg, true);
       } catch {
+        if (!canTouchPort()) {
+          return { matchedBaud: null, cancelled: true, error: msg };
+        }
         onError(msg, false);
       }
-    } else {
-      onError(msg, false);
+      return { matchedBaud: null, cancelled: false, error: msg };
     }
-    return { matchedBaud: null, cancelled: false, error: msg };
+    return { matchedBaud: null, cancelled: true, error: msg };
+  } finally {
+    if (resolveSettle) {
+      abortState.settlePromise = null;
+      resolveSettle();
+    }
   }
 }

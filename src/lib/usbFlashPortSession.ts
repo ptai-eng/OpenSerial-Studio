@@ -128,6 +128,7 @@ export interface ExecuteFlashAcquireParams {
   previousStatus: 'disconnected' | 'connecting' | 'connected' | 'released_for_flash' | 'error';
   existingPort: any | null;
   stopPort: (port: any) => Promise<void>;
+  isPortDetached?: () => boolean;
   sendBridgeRelease: () => void;
   requestPort: () => Promise<any>;
   onStatusChange: (status: 'disconnected' | 'connecting' | 'connected' | 'released_for_flash' | 'error') => void;
@@ -143,6 +144,12 @@ export async function executeFlashPortAcquire(
     params.onSetFlashPort(params.existingPort);
     params.onStatusChange('released_for_flash');
     await params.stopPort(params.existingPort);
+    if (params.isPortDetached?.()) {
+      params.onStatusChange('disconnected');
+      params.onSetFlashPort(null);
+      params.onClearFlashing();
+      throw new Error('USB device disconnected while preparing port for flash');
+    }
     const portInfo = extractUsbPortInfo(params.existingPort);
     params.onSetUsbPort(params.existingPort, portInfo);
     return { port: params.existingPort, portInfo };

@@ -60,7 +60,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'logo.svg', 'theme-init.js'],
+      includeAssets: ['apple-touch-icon.png', 'logo.svg'],
       workbox: {
         globIgnores: ['**/firmware/**'],
         navigateFallbackDenylist: [/^\/api\//, /^\/ws(?:\/|$|\?)/, /^\/firmware\//],
@@ -77,17 +77,19 @@ export default defineConfig({
             src: 'pwa-192x192.png',
             sizes: '192x192',
             type: 'image/png',
+            purpose: 'any',
           },
           {
             src: 'pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png',
+            purpose: 'any',
           },
           {
-            src: 'pwa-512x512.png',
+            src: 'pwa-maskable-512x512.png',
             sizes: '512x512',
             type: 'image/png',
-            purpose: 'any maskable',
+            purpose: 'maskable',
           },
         ],
       },

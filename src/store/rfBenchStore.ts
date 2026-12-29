@@ -12,7 +12,7 @@ import {
   appendBleBenchSample,
   applyRfBenchEvent,
   createInitialRfBenchState,
-} from '../lib/rfBench';
+} from '../lib/rfBench.ts';
 
 export interface RfBenchStoreState extends RfBenchDataState {
   ingestWifiEvents: (events: readonly RfBenchEvent[], nowMs?: number) => void;

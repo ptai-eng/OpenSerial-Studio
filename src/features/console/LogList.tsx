@@ -1,6 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import type { TerminalLogEntry } from '../../components/widgets/TerminalLog';
+import type { TerminalLogEntry } from './terminalTypes';
 import { useStudioStore } from '../../store/useStudioStore';
 import { highlightMatches, formatLogTimestamp } from './logFilter';
 import { formatConsoleAsciiText, toHexString } from '../../lib/parser';
