@@ -68,7 +68,8 @@ export default defineConfig({
       manifest: {
         name: 'OpenSerial Studio',
         short_name: 'OpenSerial',
-        description: 'Universal Hardware Dashboard using Web Serial & Homelab Bridge',
+        description:
+          'Browser serial workbench with live telemetry, FFT, 2.4 GHz Wi-Fi/BLE analyzer, virtual UART shield, framebuffer, web flasher, and MCP bridge.',
         theme_color: '#08090b',
         background_color: '#08090b',
         display: 'standalone',

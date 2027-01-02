@@ -2,6 +2,32 @@
   "name": "openserial-studio",
   "private": true,
   "version": "3.10.3",
+  "description": "Browser serial workbench for embedded boards over Web Serial, Web Bluetooth, and MCP: live telemetry, Radix-2 FFT, 2.4 GHz Wi-Fi/BLE analyzer, virtual UART shield, framebuffer, and ESP/MicroPython/AVR flasher.",
+  "license": "MIT",
+  "homepage": "https://openserial-studio.pages.dev/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ptai-eng/OpenSerial-Studio.git"
+  },
+  "keywords": [
+    "web-serial",
+    "web-bluetooth",
+    "serial-plotter",
+    "web-flasher",
+    "esp32",
+    "esp8266",
+    "arduino",
+    "stm32",
+    "micropython",
+    "rp2040",
+    "dsp",
+    "fft",
+    "telemetry",
+    "hardware-in-the-loop",
+    "framebuffer",
+    "mcp",
+    "model-context-protocol"
+  ],
   "type": "module",
   "bin": {
     "openserial-bridge": "./bridge/cli.ts"
