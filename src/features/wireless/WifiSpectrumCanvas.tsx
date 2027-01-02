@@ -4,9 +4,9 @@ import {
   evaluateWifiSpectralMaskDbm,
   occupiedFreqCenterMhz,
   wifiChannelToFreqMhz,
-  type WifiApRecord,
   type WifiChannelAnalysis,
-} from '../../lib/rf';
+} from '../../lib/rfAnalytics';
+import type { WifiApRecord } from '../../lib/rfParser';
 import { useCanvasPalette } from '../../hooks/useCanvasPalette';
 import { hashSeriesColor } from '../../lib/theme/canvasPalette';
 import { withAlpha } from '../../lib/theme/colorUtils';

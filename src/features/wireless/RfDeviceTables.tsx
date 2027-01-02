@@ -1,6 +1,6 @@
 import React from 'react';
 import { Bluetooth, Wifi } from 'lucide-react';
-import type { BleDeviceRecord, WifiApRecord } from '../../lib/rf';
+import type { BleDeviceRecord, WifiApRecord } from '../../lib/rfParser';
 import { useRfStore } from '../../store/rfStore';
 import { formatAge, rssiPercent } from './wirelessUtils';
 import { cn } from '../../lib/utils';

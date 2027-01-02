@@ -6,7 +6,7 @@ import {
   applyRfBatch,
   createInitialRfDataState,
   pruneStaleRfState,
-} from '../lib/rf.ts';
+} from '../lib/rfParser.ts';
 
 export type RfViewMode = 'wifi' | 'ble' | 'coex' | 'bench';
 

@@ -5,7 +5,7 @@
  * Node's native `--test` runner execute identically without shims.
  */
 
-import { hasForbiddenKeysDeep, sanitizeRfString } from './rf.ts';
+import { hasForbiddenKeysDeep, sanitizeRfString } from './rfParser.ts';
 
 export const VS_MAX_LINE_LEN = 4096;
 export const VS_MAX_SHIELD_JSON_BYTES = 32_768;

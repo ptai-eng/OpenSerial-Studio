@@ -10,7 +10,7 @@ import {
 import {
   buildRfScanBleCommand,
   buildRfScanWifiCommand,
-} from '../../lib/rf';
+} from '../../lib/rfAnalytics';
 import type { CodegenPlatform } from '../../lib/codegen';
 import type {
   getWirelessUiCapabilities,

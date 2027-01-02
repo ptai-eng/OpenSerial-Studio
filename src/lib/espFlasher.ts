@@ -1,11 +1,8 @@
-import type { IEspLoaderTerminal, ResetConstructors } from 'esptool-js';
 import {
   ESP32_S3_VID,
   inspectLocalFirmwareBinary,
   isExpectedEsp32Chip,
   resolvePrebuiltTargetForChip,
-  validateFirmwareManifest,
-  verifyFirmwarePartSha256,
   type ExpectedChipGuard,
   type FirmwareFamily,
   type FirmwareManifest,
@@ -14,160 +11,62 @@ import {
   type SupportedEspChip,
 } from './firmwareManifest.ts';
 import {
-  pulseHardwareResetSignals,
-  type HardwareResetSignalOptions,
-  type SerialControlSignals,
-  type SerialSignalPortLike,
-} from './serialSignals.ts';
+  createEspTerminalAdapter,
+  fetchFirmwareManifest,
+  formatHexOffset,
+  getFlashErrorMessage,
+  isFlashAbortError,
+  preparePrebuiltParts,
+  resolveFlashAcquirePlan,
+  resolveFlashReleasePlan,
+  sleepMs,
+  throwIfFlashAborted,
+  type FlashAcquireDecisionInput,
+  type FlashExecutionResult,
+  type FlashPhase,
+  type FlashPortReleaseOptions,
+  type FlashPortReleaseResult,
+  type FlashProgress,
+  type FlashReleaseDecisionInput,
+  type ManifestLoadResult,
+  type PreparedPart,
+} from './espFlashManifestClient.ts';
+import {
+  createWebSerialClassicResetStrategy,
+  pulseUartHardReset,
+  type EsptoolLoaderAdapter,
+  type EsptoolModuleFactory,
+  type EsptoolTransportAdapter,
+  type WebSerialPortLike,
+  type WebSerialResetStrategyOptions,
+} from './espFlashReset.ts';
 
-export type FlashPhase =
-  | 'idle'
-  | 'fetching'
-  | 'connecting'
-  | 'erasing'
-  | 'writing'
-  | 'resetting'
-  | 'reconnecting'
-  | 'done'
-  | 'error';
+export {
+  createEspTerminalAdapter,
+  createWebSerialClassicResetStrategy,
+  fetchFirmwareManifest,
+  preparePrebuiltParts,
+  pulseUartHardReset,
+  resolveFlashAcquirePlan,
+  resolveFlashReleasePlan,
+};
 
-export type ManifestLoadResult =
-  | { status: 'ready'; manifest: FirmwareManifest }
-  | { status: 'unavailable'; reason: string };
-
-export interface FlashProgress {
-  phase: FlashPhase;
-  overallPct: number;
-  partIndex: number;
-  partCount: number;
-  partLabel: string;
-  message: string;
-}
-
-export interface FlashPortReleaseOptions {
-  reopen?: boolean;
-  reconnectBaud?: number;
-}
-
-export interface FlashPortReleaseResult {
-  reconnected: boolean;
-  needsUserReconnect: boolean;
-}
-
-export interface FlashExecutionResult {
-  ok: boolean;
-  aborted?: boolean;
-  chipName?: string;
-  resolvedChip?: SupportedEspChip;
-  resolvedTargetId?: string;
-  reconnected: boolean;
-  needsUserReconnect: boolean;
-  error?: string;
-}
-
-export interface FlashAcquireDecisionInput {
-  transportMode: 'usb' | 'bridge';
-  status: 'disconnected' | 'connecting' | 'connected' | 'released_for_flash' | 'error';
-  hasExistingPort: boolean;
-  hasActiveBridgePort: boolean;
-}
-
-export function resolveFlashAcquirePlan(input: FlashAcquireDecisionInput): {
-  reuseExistingUsbPort: boolean;
-  shouldSendBridgeRelease: boolean;
-} {
-  return {
-    reuseExistingUsbPort:
-      input.transportMode === 'usb' &&
-      input.status === 'connected' &&
-      input.hasExistingPort,
-    shouldSendBridgeRelease:
-      input.transportMode === 'bridge' && input.hasActiveBridgePort,
-  };
-}
-
-export interface FlashReleaseDecisionInput {
-  transportMode: 'usb' | 'bridge';
-  hasTargetPort: boolean;
-  didReenumerate: boolean;
-  reopenRequested: boolean;
-}
-
-export function resolveFlashReleasePlan(input: FlashReleaseDecisionInput): {
-  action: 'bridge_cleanup' | 'close_and_clear' | 'reopen_usb';
-  clearPortRef: boolean;
-  needsUserReconnect: boolean;
-} {
-  if (input.transportMode !== 'usb') {
-    return {
-      action: 'bridge_cleanup',
-      clearPortRef: true,
-      needsUserReconnect: false,
-    };
-  }
-  if (!input.reopenRequested || !input.hasTargetPort || input.didReenumerate) {
-    return {
-      action: 'close_and_clear',
-      clearPortRef: true,
-      needsUserReconnect: input.reopenRequested,
-    };
-  }
-  return {
-    action: 'reopen_usb',
-    clearPortRef: false,
-    needsUserReconnect: false,
-  };
-}
-
-export interface EsptoolLoaderAdapter {
-  IS_STUB: boolean;
-  main: (mode?: 'default_reset' | 'no_reset' | 'no_reset_no_sync') => Promise<string>;
-  eraseFlash: () => Promise<unknown>;
-  writeFlash: (options: {
-    fileArray: Array<{ data: Uint8Array; address: number }>;
-    flashSize: 'keep';
-    flashMode: 'keep';
-    flashFreq: 'keep';
-    eraseAll: boolean;
-    compress: boolean;
-    reportProgress?: (fileIndex: number, written: number, total: number) => void;
-  }) => Promise<void>;
-  after: (mode?: 'hard_reset' | 'soft_reset' | 'no_reset' | 'no_reset_stub') => Promise<void>;
-}
-
-export interface EsptoolTransportAdapter {
-  device?: WebSerialPortLike;
-  _DTR_state?: boolean;
-  setDTR?: (state: boolean) => Promise<void>;
-  setRTS?: (state: boolean) => Promise<void>;
-  setSignals?: (dtr: boolean, rts: boolean, breakSignal?: boolean) => Promise<void>;
-  disconnect: () => Promise<void>;
-}
-
-export type EsptoolModuleFactory = () => Promise<{
-  ESPLoader: new (options: {
-    transport: any;
-    baudrate: number;
-    romBaudrate: number;
-    terminal?: IEspLoaderTerminal;
-    debugLogging?: boolean;
-    resetConstructors?: ResetConstructors;
-  }) => EsptoolLoaderAdapter;
-  Transport: new (device: any, tracing?: boolean) => EsptoolTransportAdapter;
-}>;
-
-export interface WebSerialPortLike {
-  readable?: ReadableStream<Uint8Array> | null;
-  writable?: WritableStream<Uint8Array> | null;
-  open?: (options: { baudRate: number }) => Promise<void>;
-  close?: () => Promise<void>;
-  getInfo?: () => { usbVendorId?: number; usbProductId?: number };
-  setSignals?: (signals: {
-    dataTerminalReady?: boolean;
-    requestToSend?: boolean;
-    break?: boolean;
-  }) => Promise<void>;
-}
+export type {
+  EsptoolLoaderAdapter,
+  EsptoolModuleFactory,
+  EsptoolTransportAdapter,
+  FlashAcquireDecisionInput,
+  FlashExecutionResult,
+  FlashPhase,
+  FlashPortReleaseOptions,
+  FlashPortReleaseResult,
+  FlashProgress,
+  FlashReleaseDecisionInput,
+  ManifestLoadResult,
+  PreparedPart,
+  WebSerialPortLike,
+  WebSerialResetStrategyOptions,
+};
 
 export interface FlashPrebuiltOptions {
   target: FirmwareTarget;
@@ -213,430 +112,7 @@ export interface FlashLocalBinaryOptions {
   loadEsptool?: EsptoolModuleFactory;
 }
 
-interface PreparedPart {
-  offset: number;
-  data: Uint8Array;
-  label: string;
-}
-
 const BOOT_READINESS_DELAY_MS = 1200;
-
-function formatHexOffset(offset: number): string {
-  return `0x${offset.toString(16)}`;
-}
-
-function getErrorMessage(err: unknown): string {
-  if (err instanceof Error && err.message) return err.message;
-  return String(err || 'Unknown flasher error');
-}
-
-function createFlashAbortError(): DOMException {
-  return new DOMException('Flash aborted by user before modifying device flash.', 'AbortError');
-}
-
-function isAbortError(err: unknown): boolean {
-  return Boolean(
-    err &&
-      typeof err === 'object' &&
-      'name' in err &&
-      (err as { name?: unknown }).name === 'AbortError',
-  );
-}
-
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    throw createFlashAbortError();
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-export async function fetchFirmwareManifest(signal?: AbortSignal): Promise<ManifestLoadResult> {
-  try {
-    const res = await fetch('/firmware/manifest.json', {
-      cache: 'no-cache',
-      signal,
-    });
-    if (!res.ok) {
-      return {
-        status: 'unavailable',
-        reason: `Prebuilt manifest unavailable (HTTP ${res.status}). Build locally via \`npm run firmware:build\` or use Local .bin File Picker.`,
-      };
-    }
-
-    const contentType = res.headers.get('content-type') || '';
-    const text = await res.text();
-    const trimmed = text.trimStart();
-    if (contentType.includes('text/html') || trimmed.startsWith('<!') || trimmed.startsWith('<html')) {
-      return {
-        status: 'unavailable',
-        reason:
-          'Prebuilt ESP32-S3 reference binaries are not published on this host yet. Run `npm run firmware:build` locally or flash a local .bin file.',
-      };
-    }
-
-    let rawJson: unknown;
-    try {
-      rawJson = JSON.parse(text);
-    } catch {
-      return {
-        status: 'unavailable',
-        reason: 'Invalid JSON in /firmware/manifest.json.',
-      };
-    }
-
-    const parsed = validateFirmwareManifest(rawJson);
-    if (!parsed.ok) {
-      return {
-        status: 'unavailable',
-        reason: `Firmware manifest rejected by security validator: ${parsed.error}`,
-      };
-    }
-
-    return { status: 'ready', manifest: parsed.manifest };
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      return { status: 'unavailable', reason: 'Manifest load aborted.' };
-    }
-    return {
-      status: 'unavailable',
-      reason: `Unable to load /firmware/manifest.json (${getErrorMessage(err)}).`,
-    };
-  }
-}
-
-async function preparePrebuiltParts(
-  target: FirmwareTarget,
-  onProgress: (progress: FlashProgress) => void,
-  onLog: (line: string) => void,
-  signal?: AbortSignal,
-): Promise<PreparedPart[]> {
-  const parts: PreparedPart[] = [];
-  const totalParts = target.parts.length;
-
-  for (let i = 0; i < totalParts; i++) {
-    throwIfAborted(signal);
-    const part = target.parts[i];
-    const label = `${formatHexOffset(part.offset)} (${part.url.split('/').pop() ?? 'part.bin'})`;
-    onProgress({
-      phase: 'fetching',
-      overallPct: Math.round((i / totalParts) * 100),
-      partIndex: i + 1,
-      partCount: totalParts,
-      partLabel: label,
-      message: `Downloading ${label}...`,
-    });
-    onLog(`[fetch] GET ${part.url} @ ${formatHexOffset(part.offset)} (${part.size} bytes)`);
-
-    const res = await fetch(part.url, { cache: 'default', signal });
-    if (!res.ok) {
-      throw new Error(`Failed to fetch ${part.url}: HTTP ${res.status}`);
-    }
-    const ct = res.headers.get('content-type') || '';
-    if (ct.includes('text/html')) {
-      throw new Error(`Unexpected HTML response instead of binary for ${part.url}`);
-    }
-
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.byteLength !== part.size) {
-      throw new Error(
-        `Size mismatch for ${part.url}: expected ${part.size} bytes, got ${bytes.byteLength} bytes`,
-      );
-    }
-
-    const shaCheck = await verifyFirmwarePartSha256(bytes, part.sha256);
-    if (!shaCheck.valid) {
-      throw new Error(
-        `SHA-256 integrity verification failed for ${part.url} (got ${shaCheck.actualSha256.slice(0, 12)}...) — aborting before touching device flash`,
-      );
-    }
-    onLog(`[sha256] Verified ${part.sha256.slice(0, 12)}... (${bytes.byteLength} B)`);
-
-    parts.push({
-      offset: part.offset,
-      data: bytes,
-      label,
-    });
-  }
-
-  return parts;
-}
-
-function isWindowsHost(): boolean {
-  if (typeof navigator === 'undefined') {
-    return false;
-  }
-  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
-  const platform = nav.userAgentData?.platform ?? nav.platform ?? '';
-  const ua = nav.userAgent ?? '';
-  return /Win/i.test(`${platform} ${ua}`);
-}
-
-async function applySingleControlSignal(
-  transport: EsptoolTransportAdapter,
-  signal: { requestToSend?: boolean; dataTerminalReady?: boolean },
-): Promise<void> {
-  if (typeof transport.device?.setSignals === 'function') {
-    if (signal.dataTerminalReady !== undefined) {
-      transport._DTR_state = signal.dataTerminalReady;
-    }
-    await transport.device.setSignals(signal);
-    return;
-  }
-  if (signal.requestToSend !== undefined && typeof transport.setRTS === 'function') {
-    await transport.setRTS(signal.requestToSend);
-  }
-  if (signal.dataTerminalReady !== undefined && typeof transport.setDTR === 'function') {
-    await transport.setDTR(signal.dataTerminalReady);
-  }
-}
-
-async function applyCombinedControlSignals(
-  transport: EsptoolTransportAdapter,
-  dtr: boolean,
-  rts: boolean,
-): Promise<void> {
-  if (typeof transport.setSignals === 'function') {
-    transport._DTR_state = dtr;
-    await transport.setSignals(dtr, rts);
-    return;
-  }
-  if (typeof transport.device?.setSignals === 'function') {
-    transport._DTR_state = dtr;
-    await transport.device.setSignals({ dataTerminalReady: dtr, requestToSend: rts });
-  }
-}
-
-async function runRtsBeforeDtrReset(
-  transport: EsptoolTransportAdapter,
-  resetDelay: number,
-  gapMs: number,
-): Promise<void> {
-  // Queue RTS=true before flushing with DTR=false -> atomic USB (DTR=0, RTS=1) so EN pulls LOW.
-  await applySingleControlSignal(transport, { requestToSend: true });
-  await sleep(gapMs);
-  await applySingleControlSignal(transport, { dataTerminalReady: false });
-  await sleep(100);
-  // Queue RTS=false before DTR=true; after >=2ms on Windows usbser.sys, DTR=true issues one atomic
-  // SET_CONTROL_LINE_STATE (DTR=1, RTS=0) instead of a transient (DTR=1, RTS=1) flash-boot glitch.
-  await applySingleControlSignal(transport, { requestToSend: false });
-  await sleep(gapMs);
-  await applySingleControlSignal(transport, { dataTerminalReady: true });
-  await sleep(resetDelay);
-  await applySingleControlSignal(transport, { dataTerminalReady: false });
-}
-
-async function runSimultaneousClassicReset(
-  transport: EsptoolTransportAdapter,
-  resetDelay: number,
-): Promise<void> {
-  await applyCombinedControlSignals(transport, false, true);
-  await sleep(100);
-  await applyCombinedControlSignals(transport, true, false);
-  await sleep(resetDelay);
-  await applyCombinedControlSignals(transport, false, false);
-}
-
-/**
- * Create a ClassicReset strategy tuned for Chromium Web Serial on Windows (`usbser.sys` / CH343)
- * while retaining simultaneous ClassicReset fallback on odd retries and non-Windows hosts.
- */
-export function createWebSerialClassicResetStrategy<T extends EsptoolTransportAdapter>(
-  transport: T,
-  resetDelay: number,
-  options: WebSerialResetStrategyOptions = {},
-): { transport: T; resetDelay: number; reset: () => Promise<void> } {
-  const preferRtsBeforeDtr = options.preferRtsBeforeDtr ?? isWindowsHost();
-  const rtsToDtrGapMs = options.rtsToDtrGapMs ?? 5;
-
-  return {
-    transport,
-    resetDelay,
-    reset: async () => {
-      const useRtsBeforeDtr = preferRtsBeforeDtr ? resetDelay <= 100 : resetDelay > 100;
-      if (useRtsBeforeDtr) {
-        await runRtsBeforeDtrReset(transport, Math.min(resetDelay, 100), rtsToDtrGapMs);
-        return;
-      }
-      await runSimultaneousClassicReset(transport, resetDelay);
-    },
-  };
-}
-
-/**
- * Trigger an explicit USB-CDC-safe EN reset pulse on external UART bridges so
- * ESP chips (including CH343 on Windows `usbser.sys`) leave download mode cleanly
- * and boot into normal flash execution without stranding EN=LOW.
- */
-export async function pulseUartHardReset(
-  transport: EsptoolTransportAdapter,
-  options: HardwareResetSignalOptions = {},
-): Promise<void> {
-  const hasDeviceSignals = typeof transport.device?.setSignals === 'function';
-  const hasCombinedSignals = typeof transport.setSignals === 'function';
-  const hasSplitSignals =
-    typeof transport.setRTS === 'function' || typeof transport.setDTR === 'function';
-  if (!hasDeviceSignals && !hasCombinedSignals && !hasSplitSignals) {
-    return;
-  }
-
-  let currentDtr = typeof transport._DTR_state === 'boolean' ? transport._DTR_state : false;
-  let currentRts = false;
-
-  const signalPort: SerialSignalPortLike = {
-    getInfo: () => transport.device?.getInfo?.() ?? null,
-    setSignals: async (signals: SerialControlSignals) => {
-      if (hasDeviceSignals) {
-        if (signals.dataTerminalReady !== undefined) {
-          currentDtr = signals.dataTerminalReady;
-          transport._DTR_state = currentDtr;
-        }
-        if (signals.requestToSend !== undefined) {
-          currentRts = signals.requestToSend;
-        }
-        await transport.device!.setSignals!(signals);
-        return;
-      }
-
-      if (hasCombinedSignals) {
-        if (signals.dataTerminalReady !== undefined) {
-          currentDtr = signals.dataTerminalReady;
-          transport._DTR_state = currentDtr;
-        }
-        if (signals.requestToSend !== undefined) {
-          currentRts = signals.requestToSend;
-        }
-        await transport.setSignals!(currentDtr, currentRts, signals.break);
-        return;
-      }
-
-      // Split setDTR / setRTS adapter: order transitions so RTS updates always execute
-      // while DTR=true or immediately before a DTR drop, avoiding usbser.sys CLRRTS drops.
-      const hasDtr = signals.dataTerminalReady !== undefined;
-      const hasRts = signals.requestToSend !== undefined;
-      if (hasDtr && hasRts) {
-        const nextDtr = signals.dataTerminalReady!;
-        const nextRts = signals.requestToSend!;
-        if (nextDtr) {
-          currentDtr = true;
-          transport._DTR_state = true;
-          if (typeof transport.setDTR === 'function') {
-            await transport.setDTR(true);
-          }
-          currentRts = nextRts;
-          if (typeof transport.setRTS === 'function') {
-            await transport.setRTS(nextRts);
-          }
-        } else {
-          currentRts = nextRts;
-          if (typeof transport.setRTS === 'function') {
-            await transport.setRTS(nextRts);
-          }
-          currentDtr = false;
-          transport._DTR_state = false;
-          if (typeof transport.setDTR === 'function') {
-            await transport.setDTR(false);
-          }
-        }
-        return;
-      }
-
-      if (hasRts) {
-        currentRts = signals.requestToSend!;
-        if (typeof transport.setRTS === 'function') {
-          await transport.setRTS(currentRts);
-        }
-      }
-      if (hasDtr) {
-        currentDtr = signals.dataTerminalReady!;
-        transport._DTR_state = currentDtr;
-        if (typeof transport.setDTR === 'function') {
-          await transport.setDTR(currentDtr);
-        }
-      }
-    },
-  };
-
-  await pulseHardwareResetSignals(signalPort, options);
-}
-
-export interface WebSerialResetStrategyOptions {
-  /** Override host OS detection for RTS-before-DTR signal sequencing. */
-  preferRtsBeforeDtr?: boolean;
-  /** Gap in ms between setting RTS and flushing via DTR (default: 5 ms). */
-  rtsToDtrGapMs?: number;
-}
-
-function createTerminalAdapter(onLog: (line: string) => void): {
-  terminal: IEspLoaderTerminal;
-  flush: () => void;
-  getDiagnostics: () => string[];
-} {
-  let lineBuffer = '';
-  const diagnostics: string[] = [];
-  const pushDiag = (line: string) => {
-    if (diagnostics[diagnostics.length - 1] === line) {
-      return;
-    }
-    diagnostics.push(line);
-    if (diagnostics.length > 24) {
-      diagnostics.shift();
-    }
-  };
-  const flushLine = (raw: string) => {
-    const clean = raw.trim();
-    if (!clean) {
-      return;
-    }
-    if (clean.startsWith('Debug:')) {
-      pushDiag(clean);
-      return;
-    }
-    onLog(clean);
-  };
-  return {
-    terminal: {
-      clean: () => {
-        lineBuffer = '';
-        diagnostics.length = 0;
-      },
-      writeLine: (data: string) => {
-        if (data.trimStart().startsWith('Debug:') && lineBuffer.trim()) {
-          flushLine(lineBuffer);
-          lineBuffer = '';
-        }
-        const combined = lineBuffer + data;
-        lineBuffer = '';
-        for (const seg of combined.split(/\r?\n|\r/)) {
-          flushLine(seg);
-        }
-      },
-      write: (data: string) => {
-        if (data.trimStart().startsWith('Debug:') && lineBuffer.trim()) {
-          flushLine(lineBuffer);
-          lineBuffer = '';
-        }
-        lineBuffer += data;
-        if (lineBuffer.includes('\n') || lineBuffer.includes('\r')) {
-          const lines = lineBuffer.split(/\r?\n|\r/);
-          lineBuffer = lines.pop() ?? '';
-          for (const seg of lines) {
-            flushLine(seg);
-          }
-        }
-      },
-    },
-    flush: () => {
-      if (lineBuffer.trim()) {
-        flushLine(lineBuffer);
-      }
-      lineBuffer = '';
-    },
-    getDiagnostics: () => [...diagnostics],
-  };
-}
 
 const defaultLoadEsptool: EsptoolModuleFactory = () => import('esptool-js');
 
@@ -682,7 +158,7 @@ async function runEsptoolFlashCore(params: {
   let transport: EsptoolTransportAdapter | null = null;
   let released = false;
   let abortListener: (() => void) | null = null;
-  const terminalHandle = createTerminalAdapter(onLog);
+  const terminalHandle = createEspTerminalAdapter(onLog);
 
   const detachAbortListener = () => {
     if (signal && abortListener) {
@@ -692,7 +168,7 @@ async function runEsptoolFlashCore(params: {
   };
 
   try {
-    throwIfAborted(signal);
+    throwIfFlashAborted(signal);
 
     onProgress({
       phase: 'connecting',
@@ -712,7 +188,7 @@ async function runEsptoolFlashCore(params: {
     });
 
     const { ESPLoader, Transport } = await loadEsptool();
-    throwIfAborted(signal);
+    throwIfFlashAborted(signal);
 
     if (port.readable || port.writable) {
       await port.close?.().catch(() => {});
@@ -745,7 +221,7 @@ async function runEsptoolFlashCore(params: {
     const detectedChip = await loader.main('default_reset');
     // Stop allowing signal-triggered transport disconnects before chip checks / flash mutation
     detachAbortListener();
-    throwIfAborted(signal);
+    throwIfFlashAborted(signal);
     onLog(`[chip] Detected target: ${detectedChip}`);
 
     if (!isExpectedEsp32Chip(detectedChip, expectedChip)) {
@@ -764,7 +240,7 @@ async function runEsptoolFlashCore(params: {
       resolvedChip = resolved.resolvedChip;
       resolvedTargetId = resolved.target?.id;
       totalParts = Math.max(1, activeParts.length);
-      throwIfAborted(signal);
+      throwIfFlashAborted(signal);
     }
 
     if (activeParts.length === 0) {
@@ -783,7 +259,7 @@ async function runEsptoolFlashCore(params: {
     }
 
     if (eraseAll) {
-      throwIfAborted(signal);
+      throwIfFlashAborted(signal);
       onProgress({
         phase: 'erasing',
         overallPct: 10,
@@ -797,7 +273,7 @@ async function runEsptoolFlashCore(params: {
         await loader.eraseFlash();
       }
     } else {
-      throwIfAborted(signal);
+      throwIfFlashAborted(signal);
     }
 
     onProgress({
@@ -854,7 +330,7 @@ async function runEsptoolFlashCore(params: {
     await transport.disconnect().catch(() => {});
     transport = null;
 
-    await sleep(BOOT_READINESS_DELAY_MS);
+    await sleepMs(BOOT_READINESS_DELAY_MS);
 
     let reconnected = false;
     let needsUserReconnect = false;
@@ -909,7 +385,7 @@ async function runEsptoolFlashCore(params: {
   } catch (err) {
     detachAbortListener();
     terminalHandle.flush();
-    if (signal?.aborted || isAbortError(err)) {
+    if (signal?.aborted || isFlashAbortError(err)) {
       const abortMessage = 'Flash cancelled before writing to flash.';
       onLog(`[warn] ${abortMessage}`);
       onProgress({
@@ -929,7 +405,7 @@ async function runEsptoolFlashCore(params: {
       };
     }
 
-    const message = getErrorMessage(err);
+    const message = getFlashErrorMessage(err);
     const diagnostics = terminalHandle.getDiagnostics();
     for (const diagLine of diagnostics.slice(-12)) {
       onLog(`[diag] ${diagLine}`);
@@ -982,7 +458,7 @@ export async function flashPrebuiltTarget(
   } = options;
 
   try {
-    throwIfAborted(signal);
+    throwIfFlashAborted(signal);
     const parts = await preparePrebuiltParts(target, onProgress, onLog, signal);
     const result = await runEsptoolFlashCore({
       parts,
@@ -999,7 +475,7 @@ export async function flashPrebuiltTarget(
     });
     return result.ok ? { ...result, resolvedChip: target.chip, resolvedTargetId: target.id } : result;
   } catch (err) {
-    if (signal?.aborted || isAbortError(err)) {
+    if (signal?.aborted || isFlashAbortError(err)) {
       const abortMessage = 'Flash cancelled before writing to flash.';
       onLog(`[warn] ${abortMessage}`);
       onProgress({
@@ -1020,7 +496,7 @@ export async function flashPrebuiltTarget(
       };
     }
 
-    const message = getErrorMessage(err);
+    const message = getFlashErrorMessage(err);
     onLog(`[error] ${message}`);
     onProgress({
       phase: 'error',

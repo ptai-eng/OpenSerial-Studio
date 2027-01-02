@@ -5,7 +5,7 @@
  * Node's native `--test` runner execute identically without shims.
  */
 
-import { escapeRfCsvCell, sanitizeRfString } from './rf.ts';
+import { escapeRfCsvCell, sanitizeRfString } from './rfParser.ts';
 
 export const RF_BENCH_MAX_LINE_LEN = 8192;
 export const RF_BENCH_MAX_SAMPLES = 120;

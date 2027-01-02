@@ -23,7 +23,7 @@ import {
   parseSerialPayloadDetailed,
   type ParsedTelemetryFrame,
 } from '../lib/parser';
-import { parseRfEvent, type RfEvent } from '../lib/rf';
+import { parseRfEvent, type RfEvent } from '../lib/rfParser';
 import { parseRfBenchEvent, type RfBenchEvent } from '../lib/rfBench';
 import {
   hasStudioBoardChanged,

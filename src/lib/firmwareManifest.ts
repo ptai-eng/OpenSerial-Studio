@@ -1,4 +1,4 @@
-import { hasForbiddenKeysDeep, sanitizeRfString } from './rf.ts';
+import { hasForbiddenKeysDeep, sanitizeRfString } from './rfParser.ts';
 import type { StudioCapability } from './studioSync.ts';
 
 export const ESP32_IMAGE_MAGIC_BYTE = 0xe9;

@@ -15,7 +15,7 @@ import {
   clampChunkToNegotiatedMtu,
   exportBleBenchToCsv,
 } from '../../lib/rfBench';
-import { buildRfModeCommand } from '../../lib/rf';
+import { buildRfModeCommand } from '../../lib/rfAnalytics';
 import {
   getWirelessUiCapabilities,
   shouldAutoWakeBleAdvertising,

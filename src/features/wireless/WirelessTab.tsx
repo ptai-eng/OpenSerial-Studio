@@ -21,9 +21,8 @@ import {
   buildRfScanWifiCommand,
   exportBleDevicesToCsv,
   exportWifiApsToCsv,
-  type BleDeviceRecord,
-  type WifiApRecord,
-} from '../../lib/rf';
+} from '../../lib/rfAnalytics';
+import type { BleDeviceRecord, WifiApRecord } from '../../lib/rfParser';
 import type { CodegenPlatform } from '../../lib/codegen';
 import {
   getWirelessUiCapabilities,
